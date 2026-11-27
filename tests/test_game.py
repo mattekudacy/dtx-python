@@ -203,22 +203,14 @@ def _headless_play(monkeypatch, tmp_path, overrides=None, size=None):
     return PlayScreen(screen, rock_beat(bars=8, bpm=600), cfg, hits, keyboard, "test"), pygame
 
 
-def test_song_fails_when_gauge_empties(monkeypatch, tmp_path):
+def test_song_plays_to_the_end_when_the_gauge_empties(monkeypatch, tmp_path):
     play, pygame = _headless_play(monkeypatch, tmp_path)
     try:
         play.run(max_seconds=1.2)  # nobody plays: every note is missed
-        assert play.failed and play.finished and play.clock.paused
-        assert play.judge.gauge.empty
-        assert play.judge.stats.miss < play.judge.stats.total  # it stopped early
-    finally:
-        pygame.quit()
-
-
-def test_no_fail_plays_to_the_end(monkeypatch, tmp_path):
-    play, pygame = _headless_play(monkeypatch, tmp_path, {"judge": {"can_fail": False}})
-    try:
-        play.run(max_seconds=1.2)
-        assert not play.failed and play.judge.gauge.empty
+        assert play.judge.gauge.value == 0.0
+        # Nine straight misses empty the gauge; the song kept going well past that.
+        assert play.judge.stats.miss > 15
+        assert play.clock.running
     finally:
         pygame.quit()
 
