@@ -42,7 +42,6 @@ class Config:
     keyboard: dict[str, str]  # key name -> lane
     midi_map: dict[int, str]
     windows: HitWindows
-    can_fail: bool
     sample_rate: int
     audio_buffer: int
     audio_offset_s: float
@@ -86,7 +85,6 @@ class Config:
             windows=HitWindows(
                 float(judge["perfect_ms"]) / 1000, float(judge["good_ms"]) / 1000
             ),
-            can_fail=bool(judge["can_fail"]),
             sample_rate=int(audio["sample_rate"]),
             audio_buffer=int(audio["buffer"]),
             audio_offset_s=float(audio["offset_ms"]) / 1000,

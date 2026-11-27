@@ -30,7 +30,6 @@ END_PAD_S = 2.0
 MARGIN = 32
 GAUGE_W = 16
 GAUGE_CELLS = 24
-GAUGE_LOW = 0.25  # below this the gauge turns to the warning colour
 PANEL_MIN_W = 400
 PANEL_MAX_W = 470
 MAX_LANE_W = 96
@@ -85,7 +84,6 @@ class PlayScreen(Screen):
         self.judge = Judge(self.notes, config.windows)
         self.deltas: deque[float] = deque(maxlen=TIMING_HISTORY)
         self.finished = False
-        self.failed = False
         super().__init__(screen, config)
 
     # -- layout --------------------------------------------------------------
@@ -175,7 +173,6 @@ class PlayScreen(Screen):
         self.deltas.clear()
         self.highway.hits.clear()
         self.finished = False
-        self.failed = False
         if self.click_channel is not None:
             self.click_channel.stop()
         if self.click_sound is not None:
@@ -194,13 +191,6 @@ class PlayScreen(Screen):
             self.clock.pause()
             if self.click_channel is not None:
                 self.click_channel.pause()
-
-    def _fail(self) -> None:
-        """The gauge ran out: stop the song where it is."""
-        self.failed = self.finished = True
-        self.clock.pause()
-        if self.click_channel is not None:
-            self.click_channel.stop()
 
     def run(self, max_seconds: float | None = None) -> Stats:
         """Run until the player quits. `max_seconds` caps wall time (for tests)."""
@@ -233,9 +223,7 @@ class PlayScreen(Screen):
             if not self.finished:
                 for res in self.judge.update(now):
                     self.highway.register(res.lane, res.judgement, wall)
-                if self.config.can_fail and self.judge.gauge.empty:
-                    self._fail()
-                elif now >= self.end_time:
+                if now >= self.end_time:
                     self.finished = True
 
             self.draw(now, wall)
@@ -282,20 +270,16 @@ class PlayScreen(Screen):
             self._draw_count_in(now)
 
     def _draw_gauge(self) -> None:
-        """Segmented meter of recent form, lit from the bottom. It turns to
-        the warning colour when nearly empty, which is when the song fails."""
+        """Segmented meter of recent form, lit from the bottom. Display only."""
         r, value = self.gauge_rect, self.judge.gauge.value
         cell_h = r.height / GAUGE_CELLS
         lit = round(value * GAUGE_CELLS)
-        low = self.config.can_fail and value < GAUGE_LOW
         for i in range(GAUGE_CELLS):
             cell = pygame.Rect(
                 r.left, round(r.bottom - (i + 1) * cell_h) + 1, r.width, max(2, round(cell_h) - 2)
             )
             if i >= lit:
                 color = ui.TRACK
-            elif low:
-                color = ui.JUDGE_COLORS[Judgement.MISS]
             elif i >= GAUGE_CELLS * 0.8:
                 color = ui.JUDGE_COLORS[Judgement.PERFECT]
             else:
@@ -430,12 +414,6 @@ class PlayScreen(Screen):
             line("No notes to play", ui.VALUE, 110)
             line("This chart has no notes in the lanes shown.", ui.CAPTION, 160, ui.TEXT_DIM)
             line("Check the import warnings.", ui.CAPTION, 186, ui.TEXT_DIM)
-        elif self.failed:
-            line("Failed", ui.SCORE, 92, ui.JUDGE_COLORS[Judgement.MISS])
-            bars = max(len(self.bar_times) - 1, 1)
-            reached = min(self._bar_number(max(now, 0.0)), bars)
-            line(f"The gauge ran out at bar {reached} of {bars}", ui.BODY, 170)
-            line(summary, ui.CAPTION + 2, 212, ui.TEXT_DIM)
         else:
             letter = grade(stats.accuracy)
             line(letter, ui.GRADE, 92, GRADE_COLORS[letter])

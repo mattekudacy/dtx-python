@@ -36,9 +36,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--ui-scale", type=float, metavar="N", help="UI size multiplier, 0.5 to 2.0 (default 1.0)"
     )
-    p.add_argument(
-        "--no-fail", action="store_true", help="keep playing when the gauge empties (practice)"
-    )
     p.add_argument("--no-click", action="store_true", help="turn the metronome off")
     p.add_argument("--list-ports", action="store_true", help="list MIDI input ports and exit")
     p.add_argument(
@@ -240,8 +237,6 @@ def main(argv: list[str] | None = None) -> int:
         overrides.setdefault("video", {})["fullscreen"] = True
     if args.ui_scale is not None:
         overrides.setdefault("video", {})["ui_scale"] = args.ui_scale
-    if args.no_fail:
-        overrides["judge"] = {"can_fail": False}
     if args.no_click:
         overrides["audio"] = {"metronome": False}
     try:

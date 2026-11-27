@@ -63,9 +63,6 @@ l = "crash_r"
 # Starting values. Do not tune these from keyboard play.
 perfect_ms = 50
 good_ms = 100
-# The gauge beside the highway fills on hits and drains on misses. With
-# can_fail on, the song ends when it empties. Turn it off to practise.
-can_fail = true
 
 [audio]
 sample_rate = 44100
