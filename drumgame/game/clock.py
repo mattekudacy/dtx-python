@@ -36,6 +36,10 @@ class SongClock:
         self._anchor: float | None = None
         self._paused_at: float | None = None  # perf time when paused
         self._observed: deque[float] = deque(maxlen=OBSERVE_WINDOW)
+        # How far the song clock was from the sound card at the last report, in
+        # seconds, before it was corrected. For the diagnostics overlay. The first
+        # report after a start is the clock locking on, not drift, so it is skipped.
+        self.last_error_s = 0.0
 
     @property
     def running(self) -> bool:
@@ -50,6 +54,7 @@ class SongClock:
         self._anchor = self._time_fn() - start_at / self.rate
         self._paused_at = None
         self._observed.clear()
+        self.last_error_s = 0.0
 
     def to_song_time(self, perf_time: float) -> float:
         """Convert a perf_counter stamp (e.g. a HitEvent time) to song time."""
@@ -73,6 +78,8 @@ class SongClock:
         first = not self._observed
         self._observed.append(perf_time - song_time / self.rate)
         error = min(self._observed) - self._anchor
+        if not first:
+            self.last_error_s = error
         if first or abs(error) > OBSERVE_SNAP_S:
             self._anchor += error
         else:

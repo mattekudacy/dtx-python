@@ -47,7 +47,7 @@ drumgame song.mid --save-chart songs/song.json   # convert, do not play
 Default keys, left to right: `Q` left crash, `S` hi-hat, `Z` hi-hat pedal,
 `D` snare, `F` high tom, `Space` kick, `J` mid tom, `K` floor tom, `L` right
 crash, `;` ride. `Esc` or `Enter` pauses, `Esc` again quits, `Backspace`
-restarts, `F11` switches fullscreen.
+restarts, `F11` switches fullscreen, `F3` shows the diagnostics overlay.
 
 The window can be resized and the whole screen scales to fit it. The gauge
 beside the highway fills on hits and drains on misses; when it empties the
@@ -116,6 +116,23 @@ Your best score for each chart is kept in `~/.local/share/drumgame/scores.json`
 and shown beside the chart. Only an ordinary finished run counts: not one that
 failed, was quit early, or used slowed-down or looped practice. When a song ends,
 Esc returns to the menu.
+
+## Diagnostics overlay
+
+`F3` while playing shows what the timing is actually doing, from live
+measurements:
+
+| Line | Means |
+|---|---|
+| frame | how long frames take (average and worst of the last 240) |
+| audio buffer | the sound buffer's size and the delay it adds |
+| jitter | how far the sound card's requests stray from perfectly even; `late` counts requests that came more than one and a half buffers after the last |
+| render uses | how much of each buffer's time the mixing took; near 100% means crackling |
+| clock | how far the song clock was from the sound card's before it corrected itself (the first lock-on at the start is left out) |
+| input | how long a hit waited between the pad and the game picking it up |
+
+The clock and input lines are the ones to check after changing the buffer size
+or the offset.
 
 ## Practice mode
 
@@ -271,8 +288,14 @@ the SIL Open Font License (see `drumgame/data/fonts/OFL.txt`).
 ## Development
 
 ```bash
-pytest
+uv run pytest                 # the tests
+uv run ruff check .           # lint
+uv run ruff format --check .  # formatting
+uv run mypy                   # types
 ```
+
+GitHub Actions runs all four on every push and pull request, and the tests on
+Linux, macOS and Windows.
 
 Game logic (`chart/`, `game/judge.py`, `game/clock.py`, `game/metronome.py`,
 `input/mapping.py`, `input/midi_in.py`) has no pygame imports and is covered by

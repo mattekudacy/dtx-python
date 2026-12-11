@@ -22,6 +22,7 @@ from drumgame.config import Config
 from drumgame.game import ui
 from drumgame.game.audio import AudioEngine, build_program
 from drumgame.game.clock import SongClock
+from drumgame.game.diagnostics import Diagnostics
 from drumgame.game.display import current_surface, open_display
 from drumgame.game.highway import Highway
 from drumgame.game.judge import Judge, Judgement, Stats, grade
@@ -111,6 +112,7 @@ class PlayScreen:
         self.clock = SongClock(config.audio_offset_s, rate=self.practice.speed)
         self.judge = Judge(self.notes, config.windows)
         self.deltas: deque[float] = deque(maxlen=TIMING_HISTORY)
+        self.diagnostics = Diagnostics()
         self.finished = False
         self.failed = False
         self.set_screen(screen)
@@ -252,10 +254,12 @@ class PlayScreen:
             return
         for song_time, perf_time in self.audio.drain_observations():
             self.clock.observe(song_time, perf_time)
+            self.diagnostics.clock_error(self.clock.last_error_s)
 
     # -- running -------------------------------------------------------------
 
     def start(self) -> None:
+        self.diagnostics.reset()  # a restart or a loop wrap is a fresh measurement
         while True:  # drop hits made before the song started
             try:
                 self.hits.get_nowait()
@@ -401,6 +405,8 @@ class PlayScreen:
                     self.start()
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
                     self.toggle_fullscreen()
+                elif event.type == pygame.KEYDOWN and event.key == pygame.K_F3:
+                    self.diagnostics.toggle()
                 elif (
                     event.type == pygame.KEYDOWN
                     and event.key not in self.keyboard.keymap  # a drum key wins
@@ -411,6 +417,7 @@ class PlayScreen:
                     self.keyboard.handle_event(event)
 
             wall = time.perf_counter()
+            self.diagnostics.frame(wall)
             self._sync_audio()
             self._drain_hits(wall)
             now = self._check_practice(wall, self.clock.now())
@@ -438,6 +445,7 @@ class PlayScreen:
                 hit = self.hits.get_nowait()
             except queue.Empty:
                 return
+            self.diagnostics.input_delay(wall - hit.time)
             lane = self.layout.resolve(hit.lane)
             if lane is None:
                 continue
@@ -467,6 +475,24 @@ class PlayScreen:
             self._draw_paused()
         elif now < 0:
             self._draw_count_in(now)
+        if self.diagnostics.visible:
+            self._draw_diagnostics()
+
+    def _draw_diagnostics(self) -> None:
+        """The F3 overlay: small, top left, over everything else."""
+        text, px = self.text, self.px
+        lines = self.diagnostics.lines(self.audio)
+        sizes = [text.font(ui.CAPTION).size(line) for line in lines]
+        pad = px(10)
+        w = max(s[0] for s in sizes) + 2 * pad
+        line_h = max(s[1] for s in sizes) + px(2)
+        card = pygame.Surface((w, line_h * len(lines) + 2 * pad), pygame.SRCALPHA)
+        card.fill((*ui.BG, 215))
+        self.screen.blit(card, (px(8), px(8)))
+        for i, line in enumerate(lines):
+            text.draw(
+                self.screen, line, ui.CAPTION, (px(8) + pad, px(8) + pad + i * line_h), ui.TEXT_DIM
+            )
 
     def _draw_gauge(self) -> None:
         """Segmented meter of recent form, lit from the bottom. It turns to

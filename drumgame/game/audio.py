@@ -25,6 +25,8 @@ import numpy as np
 from drumgame.game.metronome import Click, render_click_track
 
 CHANNELS = 2
+CALLBACKS_KEPT = 512
+LATE_FACTOR = 1.5  # a callback this many buffers after the last one was late
 OBSERVATIONS_KEPT = 256  # more than a frame ever needs; old ones are stale anyway
 
 
@@ -103,6 +105,10 @@ class AudioEngine:
         self._pos = 0  # frames of the program already handed to the device
         self._playing = False
         self._observations: deque[tuple[float, float]] = deque(maxlen=OBSERVATIONS_KEPT)
+        # For the diagnostics overlay: (start time, seconds spent, frames asked for)
+        # of recent callbacks, and how many arrived late.
+        self._callbacks: deque[tuple[float, float, int]] = deque(maxlen=CALLBACKS_KEPT)
+        self.late_callbacks = 0
 
     @property
     def latency_s(self) -> float:
@@ -207,9 +213,22 @@ class AudioEngine:
         while True:
             frames = yield self.render(frames)
 
+    def callback_log(self) -> tuple[tuple[float, float, int], ...]:
+        """Recent callbacks as (start time, seconds spent, frames asked for)."""
+        return tuple(self._callbacks)
+
     def render(self, frames: int) -> np.ndarray:
         """The next `frames` frames. Runs on the audio thread; keep it cheap."""
         stamp = self._time_fn()
+        if self._callbacks:
+            last_stamp, _, last_frames = self._callbacks[-1]
+            if stamp - last_stamp > LATE_FACTOR * last_frames / self.sample_rate:
+                self.late_callbacks += 1
+        out = self._render(frames, stamp)
+        self._callbacks.append((stamp, self._time_fn() - stamp, frames))
+        return out
+
+    def _render(self, frames: int, stamp: float) -> np.ndarray:
         out = np.zeros((frames, CHANNELS), dtype=np.int16)
         with self._lock:
             if not self._playing:
