@@ -242,3 +242,119 @@ def test_layout_scales_and_stays_on_screen(monkeypatch, tmp_path, size):
         assert play.text.scale == pytest.approx(1.0)
     finally:
         pygame.quit()
+
+
+def _simulate_audio(clock, ft, seconds, drift=1e-4, jitter=0.008, seed=3, period=0.0116):
+    """A sound card whose clock runs `drift` fast, whose callbacks fire late by
+    up to `jitter` seconds, reporting to the clock like the real engine will."""
+    import random
+
+    rng = random.Random(seed)
+    start = ft.t
+    while ft.t - start < seconds:
+        ft.t += period
+        true_song = (ft.t - start) * (1 + drift)  # what the card is really playing
+        late = rng.uniform(0, jitter)
+        clock.observe(true_song, ft.t + late)  # reported when the callback ran
+    return start
+
+
+def test_clock_observe_follows_a_drifting_audio_clock_through_jitter():
+    ft = FakeTime()
+    clock = SongClock(time_fn=ft)
+    clock.start()
+    start = _simulate_audio(clock, ft, seconds=120)
+    true_song = (ft.t - start) * (1 + 1e-4)
+    assert clock.now() == pytest.approx(true_song, abs=0.002)  # free-running would be 12 ms off
+
+
+def test_clock_observe_is_ignored_while_paused_and_after_resume_relearns():
+    ft = FakeTime()
+    clock = SongClock(time_fn=ft)
+    clock.start()
+    ft.t += 1.0
+    clock.pause()
+    before = clock.now()
+    clock.observe(99.0, ft.t)  # a stale callback arriving after the pause
+    assert clock.now() == before
+    ft.t += 5.0
+    clock.resume()
+    assert clock.now() == pytest.approx(before)
+    clock.observe(before + 0.5, ft.t)  # first reading after resume snaps
+    assert clock.now() == pytest.approx(before + 0.5)
+
+
+def test_clock_observe_before_start_does_nothing():
+    clock = SongClock(time_fn=FakeTime())
+    clock.observe(1.0, 51.0)
+    assert not clock.running
+
+
+def test_clock_observe_corrects_a_single_late_first_reading():
+    ft = FakeTime()
+    clock = SongClock(time_fn=ft)
+    clock.start()
+    clock.observe(0.0, ft.t + 0.020)  # first callback 20 ms late: clock now 20 ms behind
+    for _ in range(40):
+        ft.t += 0.0116
+        clock.observe(ft.t - 50.0, ft.t)  # then on time
+    assert clock.now() == pytest.approx(ft.t - 50.0, abs=0.0005)
+
+
+def test_needs_cjk_only_for_text_barlow_cannot_draw():
+    from drumgame.game.ui import needs_cjk
+
+    assert not needs_cjk("Rock Beat (built-in) - 100 BPM")
+    assert not needs_cjk("Café – Ünïcode")  # Latin accents are in Barlow
+    assert needs_cjk("紅蓮華") and needs_cjk("ひらがな") and needs_cjk("한국어") and needs_cjk("Ｆｕｌｌ")
+    assert needs_cjk("Mixed 曲 title")
+
+
+def test_cjk_text_renders_without_a_cjk_font_too(monkeypatch):
+    """With no system CJK font the text still draws (as Barlow's missing-glyph box)."""
+    import pygame
+
+    from drumgame.game import ui
+
+    monkeypatch.setattr(pygame.font, "match_font", lambda name: None)
+    pygame.font.init()
+    text = ui.Text(1.0)
+    assert text.render("紅蓮華", ui.TITLE).get_width() > 0
+    assert text.fit("紅蓮華" * 40, ui.TITLE, 200).endswith("...")
+
+
+def test_play_screen_draws_a_banner_and_ignores_a_broken_one(monkeypatch, tmp_path):
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    import queue
+
+    import pygame
+
+    from drumgame.game.display import open_display
+    from drumgame.game.screens.play import PlayScreen
+    from drumgame.input.keyboard_in import KeyboardInput
+
+    pygame.display.init()
+    pygame.font.init()
+    try:
+        image = pygame.Surface((414, 410))
+        image.fill((200, 30, 60))
+        pygame.image.save(image, str(tmp_path / "banner.png"))
+        (tmp_path / "broken.png").write_bytes(b"not an image")
+        cfg = load_config()
+        hits: queue.Queue = queue.Queue()
+        for name, expect_banner in (("banner.png", True), ("broken.png", False), (None, False)):
+            screen = PlayScreen(
+                open_display(1280, 720, False), rock_beat(bars=2), cfg, hits,
+                KeyboardInput(hits, {}), "t", False, None, None, tmp_path / name if name else None,
+            )  # fmt: skip
+            assert (screen._banner is not None) == expect_banner
+            screen.start()
+            screen.draw(0.0, 0.0)
+            if expect_banner:
+                side = screen._banner.get_height()
+                assert screen._banner.get_width() <= side + 2  # square-ish source stays in its box
+                x, y = screen.panel.left + 4, screen.panel.top + screen.px(60 + 74) + 4
+                assert screen.screen.get_at((x, y))[:3] != (10, 11, 16)  # painted, not background
+    finally:
+        pygame.quit()

@@ -69,8 +69,13 @@ can_fail = true
 
 [audio]
 sample_rate = 44100
-buffer = 256
+# Frames per audio buffer. The game reads the sound card's own clock and knows
+# how long a buffer is, so a bigger buffer costs nothing in timing accuracy:
+# it only delays the sound, and that is compensated. Too small a buffer
+# crackles, because the audio callback has to win the interpreter lock.
+buffer = 1024
 # Global calibration offset. Positive = judge and draw everything later.
+# Measure it with `drumgame --calibrate`, which can save it for you.
 offset_ms = 0
 metronome = true
 

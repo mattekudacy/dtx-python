@@ -18,11 +18,12 @@ from drumgame.chart.simplify import collapse_lanes
 from drumgame.chart.timing import beat_grid, chart_tempo_map, resolve_notes
 from drumgame.config import Config
 from drumgame.game import ui
+from drumgame.game.audio import AudioEngine, build_program
 from drumgame.game.clock import SongClock
 from drumgame.game.display import open_display
 from drumgame.game.highway import Highway
 from drumgame.game.judge import Judge, Judgement, Stats, grade
-from drumgame.game.metronome import click_schedule, render_click_track
+from drumgame.game.metronome import click_schedule
 from drumgame.input.events import HitEvent
 from drumgame.input.keyboard_in import KeyboardInput
 
@@ -36,6 +37,7 @@ PANEL_MAX_W = 470
 MAX_LANE_W = 96
 TIMING_HISTORY = 24
 MAP_H = 44  # song map height
+BANNER_SIDE = 76  # the banner fits a square this big, beside the title
 MAP_BIN = 6  # width of one song-map column, including its 2 px gap
 GRADE_COLORS = {"S": ui.JUDGE_COLORS[Judgement.PERFECT], "A": ui.OK, "B": ui.ACCENT,
                 "C": ui.WARN, "D": ui.JUDGE_COLORS[Judgement.MISS]}  # fmt: skip
@@ -51,7 +53,12 @@ class PlayScreen:
         keyboard: KeyboardInput,
         midi_status: str,
         midi_connected: bool = False,
+        audio: AudioEngine | None = None,
+        music=None,
+        banner_path=None,
     ) -> None:
+        """`audio` plays the click and `music` (decoded PCM, see
+        `audio.load_music`); without it the game runs silent on the CPU clock."""
         self.chart = chart
         self.config = config
         self.hits = hits
@@ -73,8 +80,11 @@ class PlayScreen:
         self.section_times = [tempo_map.tick_to_seconds(s.tick) for s in chart.sections]
         self.lead_in, clicks = click_schedule(chart, tempo_map)
         self.count_in = [t for t, _ in clicks if t < 0]
-        self.click_sound = self._make_click_sound(clicks)
-        self.click_channel: pygame.mixer.Channel | None = None
+        self.banner_src = self._load_banner(banner_path)
+        self.audio = audio
+        self.has_music = music is not None
+        if audio is not None:
+            self._load_audio(clicks, music)
 
         self.key_labels: dict[str, str] = {}
         for key_name, lane in config.keyboard.items():
@@ -119,6 +129,7 @@ class PlayScreen:
         self.gauge_rect = pygame.Rect(left, top, px(GAUGE_W), self.highway.hit_y - top)
         self.panel = pygame.Rect(hw_rect.right + px(MARGIN), top, panel_w, h - 2 * top)
         self._map_ahead, self._map_played = self._make_song_map(self.panel.width)
+        self._banner = self._fit_banner(px(BANNER_SIDE))
         self._shade = pygame.Surface(hw_rect.size, pygame.SRCALPHA)
         self._shade.fill((*ui.BG, 185))
         # Backdrop for the count-in number, so notes scrolling past stay out of it.
@@ -160,16 +171,44 @@ class PlayScreen:
             out.append(surf.convert())
         return out[0], out[1]
 
-    def _make_click_sound(self, clicks) -> "pygame.mixer.Sound | None":
-        if not self.config.metronome:
+    @staticmethod
+    def _load_banner(path) -> "pygame.Surface | None":
+        """The chart's banner image, or None. A bad image is not worth failing over."""
+        if path is None:
             return None
-        init = pygame.mixer.get_init()
-        if not init or init[1] != -16:
-            return None  # no audio device, or an unexpected sample format
-        rate, _, channels = init
-        return pygame.mixer.Sound(
-            buffer=render_click_track(clicks, self.lead_in, rate, channels)
+        try:
+            return pygame.image.load(str(path)).convert_alpha()
+        except (pygame.error, OSError):
+            return None
+
+    def _fit_banner(self, side: int) -> "pygame.Surface | None":
+        """The banner scaled to fit a `side` x `side` box, keeping its shape."""
+        src = self.banner_src
+        if src is None:
+            return None
+        w, h = src.get_size()
+        k = side / max(w, h)
+        return pygame.transform.smoothscale(src, (max(1, round(w * k)), max(1, round(h * k))))
+
+    def _load_audio(self, clicks, music) -> None:
+        """Mix the click and the backing song into the engine's one buffer.
+        With a backing song the click is only the count-in: over music it is noise."""
+        if not self.config.metronome:
+            clicks = []
+        elif music is not None:
+            clicks = [c for c in clicks if c[0] < 0]
+        offset_ms = self.chart.audio.offset_ms if self.chart.audio else 0.0
+        program = build_program(
+            self.audio.sample_rate, self.lead_in, clicks, music, offset_ms / 1000
         )
+        self.audio.load(program, self.lead_in)
+
+    def _sync_audio(self) -> None:
+        """Pull the clock onto the sound card's clock."""
+        if self.audio is None:
+            return
+        for song_time, perf_time in self.audio.drain_observations():
+            self.clock.observe(song_time, perf_time)
 
     # -- running -------------------------------------------------------------
 
@@ -184,11 +223,10 @@ class PlayScreen:
         self.highway.hits.clear()
         self.finished = False
         self.failed = False
-        if self.click_channel is not None:
-            self.click_channel.stop()
-        if self.click_sound is not None:
-            self.click_channel = self.click_sound.play()
-        # Anchor immediately after starting audio so the two stay aligned.
+        # Anchor immediately after starting audio; the first audio callback
+        # then pins the clock exactly (see _sync_audio).
+        if self.audio is not None:
+            self.audio.play()
         self.clock.start(-self.lead_in)
 
     def toggle_pause(self) -> None:
@@ -196,19 +234,19 @@ class PlayScreen:
             return
         if self.clock.paused:
             self.clock.resume()
-            if self.click_channel is not None:
-                self.click_channel.unpause()
+            if self.audio is not None:
+                self.audio.resume()
         else:
             self.clock.pause()
-            if self.click_channel is not None:
-                self.click_channel.pause()
+            if self.audio is not None:
+                self.audio.pause()
 
     def _fail(self) -> None:
         """The gauge ran out: stop the song where it is."""
         self.failed = self.finished = True
         self.clock.pause()
-        if self.click_channel is not None:
-            self.click_channel.stop()
+        if self.audio is not None:
+            self.audio.stop()
 
     def run(self, max_seconds: float | None = None) -> Stats:
         """Run until the player quits. `max_seconds` caps wall time (for tests)."""
@@ -238,6 +276,7 @@ class PlayScreen:
                     self.keyboard.handle_event(event)
 
             wall = time.perf_counter()
+            self._sync_audio()
             self._drain_hits(wall)
             now = self.clock.now()
             if not self.finished:
@@ -253,8 +292,8 @@ class PlayScreen:
             frame_clock.tick(self.config.fps)
             if max_seconds is not None and wall - started >= max_seconds:
                 running = False
-        if self.click_channel is not None:
-            self.click_channel.stop()
+        if self.audio is not None:
+            self.audio.stop()
         return self.judge.stats
 
     def _drain_hits(self, wall: float) -> None:
@@ -334,14 +373,21 @@ class PlayScreen:
 
         # The song: what it is, where its busy parts are, where we are in it.
         y += px(60)
-        text.draw(screen, text.fit(self.chart.title, ui.TITLE, p.width), ui.TITLE, (x, y))
+        banner = self._banner
+        tx, tw, top = x, p.width, y
+        if banner is not None:
+            screen.blit(banner, (x, y))
+            tx, tw = x + banner.get_width() + px(16), p.width - banner.get_width() - px(16)
+        text.draw(screen, text.fit(self.chart.title, ui.TITLE, tw), ui.TITLE, (tx, y))
         y += px(34)
         if self.chart.artist:
             text.draw(
-                screen, text.fit(self.chart.artist, ui.CAPTION, p.width), ui.CAPTION, (x, y),
+                screen, text.fit(self.chart.artist, ui.CAPTION, tw), ui.CAPTION, (tx, y),
                 ui.TEXT_DIM,
             )  # fmt: skip
         y += px(32)
+        if banner is not None:
+            y = max(y, top + banner.get_height() + px(12))
         t = max(now, 0.0)
         progress = min(t / self.last_note_time, 1.0) if self.last_note_time > 0 else 1.0
         map_h = self._map_ahead.get_height()
@@ -376,9 +422,9 @@ class PlayScreen:
 
         # Input status and the controls that apply right now, bottom-aligned.
         by = p.bottom - px(52)
-        if self.config.metronome and self.click_sound is None:
+        if (self.config.metronome or self.has_music) and self.audio is None:
             warning = text.fit(
-                "No audio device found, so the metronome is silent", ui.CAPTION, p.width
+                "No audio device found, so there is no click or music", ui.CAPTION, p.width
             )
             text.draw(screen, warning, ui.CAPTION, (x, by - px(28)), ui.WARN)
         dot = ui.OK if self.midi_connected else ui.WARN

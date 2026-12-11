@@ -65,6 +65,7 @@ class Chart:
     notes: list[Note] = field(default_factory=list)
     sections: list[Section] = field(default_factory=list)
     audio: AudioRef | None = None
+    image: str | None = None  # banner or cover art, relative to the chart file
 
     def __post_init__(self) -> None:
         self.validate()
@@ -96,6 +97,8 @@ class Chart:
         }
         if self.audio is not None:
             d["audio"] = {"file": self.audio.file, "offset_ms": self.audio.offset_ms}
+        if self.image:
+            d["image"] = self.image
         d["tempos"] = [{"tick": t.tick, "bpm": t.bpm} for t in self.tempos]
         d["time_signatures"] = [
             {"tick": t.tick, "numerator": t.numerator, "denominator": t.denominator}
@@ -130,6 +133,7 @@ class Chart:
             audio=AudioRef(audio["file"], float(audio.get("offset_ms", 0.0)))
             if audio and audio.get("file")
             else None,
+            image=d.get("image") or None,
         )
 
     def save(self, path: str | Path) -> None:

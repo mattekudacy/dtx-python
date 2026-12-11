@@ -3,7 +3,14 @@
 from __future__ import annotations
 
 import time
+from collections import deque
 from typing import Callable
+
+# Audio callbacks are only ever late, never early, so of the last few readings
+# of "where is the anchor" the smallest is the most truthful one.
+OBSERVE_WINDOW = 48
+OBSERVE_SLEW = 0.1  # share of the remaining error corrected per observation
+OBSERVE_SNAP_S = 0.25  # a bigger error than this is a restart, not drift
 
 
 class SongClock:
@@ -11,6 +18,10 @@ class SongClock:
 
     `offset_s` is the calibration offset: positive values make the game
     treat everything (hits and visuals) as happening later in the song.
+
+    On its own the clock free-runs on perf_counter. When audio is playing,
+    `observe` pulls it onto the sound card's sample clock, so the music and the
+    judging cannot drift apart however long the song is.
     """
 
     def __init__(
@@ -20,6 +31,7 @@ class SongClock:
         self._time_fn = time_fn
         self._anchor: float | None = None
         self._paused_at: float | None = None  # perf time when paused
+        self._observed: deque[float] = deque(maxlen=OBSERVE_WINDOW)
 
     @property
     def running(self) -> bool:
@@ -33,6 +45,7 @@ class SongClock:
         """Start now, with the song at `start_at` seconds (negative = lead-in)."""
         self._anchor = self._time_fn() - start_at
         self._paused_at = None
+        self._observed.clear()
 
     def to_song_time(self, perf_time: float) -> float:
         """Convert a perf_counter stamp (e.g. a HitEvent time) to song time."""
@@ -45,6 +58,22 @@ class SongClock:
             return self.to_song_time(self._paused_at)
         return self.to_song_time(self._time_fn())
 
+    def observe(self, song_time: float, perf_time: float) -> None:
+        """Report that at `perf_time` the speakers play `song_time`.
+
+        `song_time` is without the calibration offset, and should already have
+        the device's output latency taken off. Ignored while paused.
+        """
+        if self._anchor is None or self._paused_at is not None:
+            return
+        first = not self._observed
+        self._observed.append(perf_time - song_time)
+        error = min(self._observed) - self._anchor
+        if first or abs(error) > OBSERVE_SNAP_S:
+            self._anchor += error
+        else:
+            self._anchor += OBSERVE_SLEW * error
+
     def pause(self) -> None:
         if self.running:
             self._paused_at = self._time_fn()
@@ -53,3 +82,4 @@ class SongClock:
         if self._paused_at is not None and self._anchor is not None:
             self._anchor += self._time_fn() - self._paused_at
             self._paused_at = None
+            self._observed.clear()

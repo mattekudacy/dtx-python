@@ -1,0 +1,209 @@
+"""Audio: one pre-mixed buffer played on the sound card's own clock.
+
+The click track and the backing song are mixed into a single buffer before the
+song starts, so they cannot drift against each other. The device callback only
+copies slices of it out. Each callback also reports "at this moment the
+speakers play this part of the song", which `SongClock.observe` uses to keep
+the judging on the sound card's clock rather than the CPU's.
+
+`build_program` and the `AudioEngine` position logic have no device in them and
+are tested without one; only `AudioEngine.open` and `load_music` touch
+miniaudio.
+"""
+
+from __future__ import annotations
+
+import sys
+import threading
+import time
+from collections import deque
+from pathlib import Path
+from typing import Callable, Sequence
+
+import numpy as np
+
+from drumgame.game.metronome import Click, render_click_track
+
+CHANNELS = 2
+OBSERVATIONS_KEPT = 256  # more than a frame ever needs; old ones are stale anyway
+
+
+def _as_frames(pcm: bytes) -> np.ndarray:
+    return np.frombuffer(pcm, dtype=np.int16).reshape(-1, CHANNELS)
+
+
+def build_program(
+    rate: int,
+    lead_in_s: float,
+    clicks: Sequence[Click] = (),
+    music: np.ndarray | None = None,
+    music_start_s: float = 0.0,
+) -> np.ndarray:
+    """Mix the click track and the backing song into one (frames, 2) int16 buffer.
+
+    Frame 0 is song time -`lead_in_s`. The music's own first sample lands at
+    song time `music_start_s`; if that is before the buffer starts, the part
+    that would play before it is dropped.
+    """
+    click_pcm = _as_frames(render_click_track(clicks, lead_in_s, rate, CHANNELS)) if clicks else None
+    music_at = round((music_start_s + lead_in_s) * rate)
+    music_end = 0
+    if music is not None and len(music):
+        music_end = music_at + len(music)
+    total = max(len(click_pcm) if click_pcm is not None else 0, music_end, 0)
+    mix = np.zeros((total, CHANNELS), dtype=np.int32)
+    if click_pcm is not None:
+        mix[: len(click_pcm)] += click_pcm
+    if music is not None and len(music):
+        skip = max(0, -music_at)
+        start = max(0, music_at)
+        mix[start : start + len(music) - skip] += music[skip:]
+    return np.clip(mix, -32768, 32767).astype(np.int16)
+
+
+def load_music(path: str | Path, rate: int) -> np.ndarray:
+    """Decode an audio file (wav, mp3, ogg, flac) to (frames, 2) int16 at `rate`."""
+    import miniaudio
+
+    decoded = miniaudio.decode_file(
+        str(path),
+        output_format=miniaudio.SampleFormat.SIGNED16,
+        nchannels=CHANNELS,
+        sample_rate=rate,
+    )
+    return np.frombuffer(decoded.samples, dtype=np.int16).reshape(-1, CHANNELS)
+
+
+class AudioEngine:
+    """Plays one program (see `build_program`) and reports where it is.
+
+    Positions count frames handed to the device, so they are exact. The one
+    estimate is the output latency: the time between the callback filling a
+    buffer and the speakers playing it. `latency_s` uses the buffer length,
+    which is close; whatever is left over is what calibration measures.
+    """
+
+    def __init__(
+        self,
+        sample_rate: int = 44100,
+        buffer_frames: int = 1024,
+        time_fn: Callable[[], float] = time.perf_counter,
+    ) -> None:
+        self.sample_rate = sample_rate
+        self.buffer_frames = buffer_frames
+        self._time_fn = time_fn
+        self.error: str | None = None
+        self._device = None
+        self._lock = threading.Lock()
+        self._program = np.zeros((0, CHANNELS), dtype=np.int16)
+        self._lead_in_s = 0.0
+        self._pos = 0  # frames of the program already handed to the device
+        self._playing = False
+        self._observations: deque[tuple[float, float]] = deque(maxlen=OBSERVATIONS_KEPT)
+
+    @property
+    def latency_s(self) -> float:
+        return self.buffer_frames / self.sample_rate
+
+    # -- the device ---------------------------------------------------------
+
+    def open(self, backends: list | None = None) -> bool:
+        """Open the default output; never raises. On failure returns False and
+        sets `error`. `backends` is for tests (miniaudio's null backend)."""
+        try:
+            import miniaudio
+
+            # The callback needs the GIL. Python hands it over every 5 ms by
+            # default, which is as long as a small buffer, so shorten that.
+            sys.setswitchinterval(0.001)
+            device = miniaudio.PlaybackDevice(
+                output_format=miniaudio.SampleFormat.SIGNED16,
+                nchannels=CHANNELS,
+                sample_rate=self.sample_rate,
+                buffersize_msec=max(1, round(1000 * self.buffer_frames / self.sample_rate)),
+                backends=backends,
+                app_name="drumgame",
+            )
+            stream = self._stream()
+            next(stream)  # miniaudio wants the generator already started
+            device.start(stream)
+        except Exception as exc:  # no backend, no device, device busy...
+            self.error = str(exc) or type(exc).__name__
+            self._device = None
+            return False
+        self._device = device
+        self.error = None
+        return True
+
+    def close(self) -> None:
+        if self._device is not None:
+            self._device.close()
+            self._device = None
+
+    @property
+    def is_open(self) -> bool:
+        return self._device is not None
+
+    # -- the program --------------------------------------------------------
+
+    def load(self, program: np.ndarray, lead_in_s: float) -> None:
+        """Set what to play. Frame 0 of `program` is song time -`lead_in_s`."""
+        with self._lock:
+            self._program = program
+            self._lead_in_s = lead_in_s
+            self._pos = 0
+            self._playing = False
+            self._observations.clear()
+
+    def play(self) -> None:
+        """Start from the beginning."""
+        with self._lock:
+            self._pos = 0
+            self._playing = True
+            self._observations.clear()
+
+    def pause(self) -> None:
+        with self._lock:
+            self._playing = False
+            self._observations.clear()
+
+    def resume(self) -> None:
+        with self._lock:
+            self._playing = True
+            self._observations.clear()
+
+    def stop(self) -> None:
+        self.pause()
+
+    def drain_observations(self) -> list[tuple[float, float]]:
+        """(song time, perf time) pairs since the last call, oldest first: at
+        that perf time the speakers play that song time (latency taken off)."""
+        out = []
+        while True:
+            try:
+                out.append(self._observations.popleft())
+            except IndexError:
+                return out
+
+    # -- the audio thread ---------------------------------------------------
+
+    def _stream(self):
+        frames = yield b""  # miniaudio primes the generator, then sends frame counts
+        while True:
+            frames = yield self.render(frames)
+
+    def render(self, frames: int) -> np.ndarray:
+        """The next `frames` frames. Runs on the audio thread; keep it cheap."""
+        stamp = self._time_fn()
+        out = np.zeros((frames, CHANNELS), dtype=np.int16)
+        with self._lock:
+            if not self._playing:
+                return out
+            pos = self._pos
+            chunk = self._program[pos : pos + frames]
+            out[: len(chunk)] = chunk
+            self._pos = pos + frames  # keeps counting past the end, so the clock keeps going
+            self._observations.append(
+                (pos / self.sample_rate - self._lead_in_s - self.latency_s, stamp)
+            )
+        return out

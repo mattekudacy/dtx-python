@@ -6,8 +6,9 @@ Roland TD-17), with the computer keyboard as a full fallback so it is playable
 with no kit.
 
 Status: early. There is one play screen, a built-in rock beat, a metronome,
-judging and scoring, and a MIDI-file importer. Not built yet: learn mode,
-latency calibration, backing audio, Guitar Pro and `.dtx` import, menus.
+judging and scoring, latency calibration, backing audio, and importers for
+MIDI files and DTXMania `.dtx` charts. Not built yet: learn mode, Guitar Pro
+import, menus.
 
 ## Setup (Arch Linux)
 
@@ -24,8 +25,9 @@ pip install -e ".[dev]"
 ```
 
 `python-rtmidi` compiles against ALSA; if its build fails, `alsa-lib` or
-`base-devel` is usually what is missing. The game still runs without it, on
-the keyboard alone.
+`base-devel` is usually what is missing. It is a required dependency, so the
+install fails until it builds. If MIDI is unavailable when the game starts, it
+falls back to the keyboard.
 
 ## Running
 
@@ -33,6 +35,7 @@ the keyboard alone.
 drumgame                      # built-in rock beat
 drumgame songs/song.mid       # import a MIDI file and play its drum part
 drumgame songs/chart.json     # play a chart in the internal format
+drumgame songs/song.dtx       # import a DTXMania chart and play it, with its backing track
 drumgame --layout compact     # 6 lanes instead of 10
 drumgame --fullscreen         # or press F11 while playing
 drumgame --ui-scale 1.2       # bigger text and notes, for reading from the kit
@@ -71,9 +74,10 @@ TD-17 settings: USB driver mode **GENERIC**, MIDI Tx/Rx **ON**, connected
 directly rather than through a hub. If the port does not show up, check those
 first, then `amidi -l` and `aseqdump -l`.
 
-**The built-in TD-17 note map is an unverified draft.** Run `--monitor`, hit
-every pad and zone, and fix any line that says `unmapped` or shows the wrong
-lane by overriding it in your config.
+The built-in TD-17 note map has been checked against a real TD-17 with
+`--monitor`. If your kit is set up differently, run `--monitor`, hit every pad
+and zone, and fix any line that says `unmapped` or shows the wrong lane by
+overriding it in your config.
 
 To exercise the MIDI path with no kit, run the game with a virtual port and
 send it a beat:
@@ -85,6 +89,24 @@ drumgame --virtual-port
 ```bash
 python tools/send_test_notes.py --port drumgame
 ```
+
+## Calibrating latency
+
+```bash
+drumgame --calibrate
+```
+
+Hit any pad on every click for about 25 seconds. The game pairs each hit with
+the nearest click, takes the median gap, and suggests an `audio.offset_ms` that
+cancels it. Press Enter to save it to your config (`--config FILE` if you use
+one), R to run it again, Esc to leave without saving. If your timing is too
+uneven or you hit too few clicks it asks you to retry instead of guessing.
+
+The number covers audio output delay, input delay and your own habit together,
+because the judge cannot tell them apart. Do it on the kit, wearing whatever
+you play with: keyboard hits are only timed once per frame. The result is the
+absolute offset, not a change on top of the current one. If it is far from 0
+(say over 100 ms), look at the audio setup before trusting it.
 
 ## Configuration
 
@@ -105,6 +127,31 @@ midi_channel = 10
 [judge]
 perfect_ms = 40
 ```
+
+## Backing audio
+
+A chart can name an audio file (`"audio": {"file": "song.ogg", "offset_ms": 0}`
+in the JSON format; a `.dtx` file names its own). It is looked up next to the
+chart. wav, mp3, ogg and flac play. `offset_ms` is where the first sample of the
+file falls in the song: positive means it starts later. A file that is missing
+or cannot be decoded is a warning, and the chart still plays.
+
+A chart can also name a banner (`"image": "banner.png"`), shown beside the song
+title. Titles in Japanese, Chinese or Korean are drawn with a system CJK font
+(Noto Sans CJK, Source Han Sans and a few others are tried); without one they show
+as boxes.
+
+With a backing track the metronome only plays the count-in, because a click
+over music is noise.
+
+The click and the song are mixed into one buffer and played through
+[miniaudio](https://github.com/irmen/pyminiaudio). The song clock follows the
+sound card's own sample counter, so the music and the judging cannot drift apart
+however long the song, and a larger `audio.buffer` only delays the sound without
+making the timing less accurate. The game knows how long the buffer is and
+compensates, which leaves `audio.offset_ms` (see calibration above) for
+whatever the sound system adds on top. If audio cannot be opened the game says
+so and plays silently.
 
 ## Charts
 
@@ -127,6 +174,21 @@ The internal format is JSON with musical time in ticks plus a tempo map:
 
 Lanes: `crash_l, hihat, hh_pedal, snare, tom_hi, kick, tom_mid, tom_floor,
 crash_r, ride`.
+
+### DTXMania charts
+
+`drumgame song.dtx` reads the drum channels, tempo changes (`#BPM`,
+`#BASEBPM`, channels 03 and 08), measure lengths and the first backing track
+(channel 01), and prints how many notes landed on each lane so you can check it
+looks right. The banner named by `#PREIMAGE` is shown beside the title. Guitar and bass channels and drum samples are ignored, as are any
+backing samples after the first. File names are matched ignoring case, since
+charts made on Windows often get the case wrong.
+
+**The channel-to-lane table is unverified.** It is in
+`drumgame/chart/importers/dtx.py` (`DRUM_CHANNELS`), written from memory because
+the format specification could not be fetched. The tempo rules were checked
+against the spec. Open a real chart and look at the lanes: if the snare lands
+on the kick lane, correct that table.
 
 The MIDI importer reads channel 10 using the General MIDI drum map, keeps the
 file's own tick resolution, and prints a warning for notes it cannot map or

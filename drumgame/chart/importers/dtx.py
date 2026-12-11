@@ -1,0 +1,269 @@
+""".dtx (DTXMania) -> Chart.
+
+A .dtx file is text. Header lines look like `#TITLE: name`; chip lines look
+like `#00112: 0100020000000300`: a 3-digit measure, a 2-character channel, then
+the measure cut into equal slots of two characters each (`00` is empty, anything
+else is a chip, usually the id of the sample it plays).
+
+What is read: the drum channels, tempo (`#BPM`, `#BASEBPM`, channels 03 and 08),
+measure length (channel 02) and the first backing track (channel 01). What is
+ignored: guitar and bass channels, drum samples, volume and pan, anything
+conditional.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from drumgame.chart.model import AudioRef, Chart, Note, TempoEvent, TimeSigEvent
+from drumgame.chart.timing import chart_tempo_map
+
+RESOLUTION = 480
+DEFAULT_BPM = 120.0
+
+# !! UNVERIFIED !!  Channel -> lane. Written from memory of the DTXMania channel
+# list, NOT checked against the format specification (the spec site could not be
+# reached when this was written). The tempo rules were checked; this table was
+# not. If a lane is wrong on a real chart (the snare on the kick lane, say),
+# fix it here.
+DRUM_CHANNELS: dict[str, str] = {
+    "11": "hihat",  # hi-hat, closed
+    "12": "snare",
+    "13": "kick",  # bass drum
+    "14": "tom_hi",
+    "15": "tom_mid",  # "low tom"
+    "16": "crash_r",  # "cymbal"
+    "17": "tom_floor",
+    "18": "hihat",  # hi-hat, open
+    "19": "ride",
+    "1A": "crash_l",  # "left cymbal"
+    "1B": "hh_pedal",  # "left pedal"
+    "1C": "kick",  # "left bass drum"
+}
+
+BGM_CHANNEL = "01"
+MEASURE_LENGTH_CHANNEL = "02"
+BPM_CHANNEL = "03"  # value is hex, added to #BASEBPM
+BPM_TABLE_CHANNEL = "08"  # value names a #BPMzz header, which is added to #BASEBPM
+
+_OBJECT = re.compile(r"#(\d{3})([0-9A-Za-z]{2})\s*:\s*(\S+)")
+_HEADER = re.compile(r"#([A-Za-z_]\w*)\s*:?\s*(.*)")
+_COMMENT = re.compile(r"\s+;.*$")  # `#WAV01: bgm.ogg ;BGM` carries a trailing note
+_BASE36 = re.compile(r"[0-9A-Z]{2}")
+_HEX = re.compile(r"[0-9A-F]{2}")
+
+
+@dataclass
+class DtxImport:
+    chart: Chart
+    warnings: list[str] = field(default_factory=list)
+    ignored_chips: int = 0
+
+    def summary(self) -> str:
+        counts = Counter(n.lane for n in self.chart.notes)
+        lanes = ", ".join(f"{lane} {n}" for lane, n in sorted(counts.items(), key=lambda kv: -kv[1]))
+        return f"imported {len(self.chart.notes)} notes ({lanes or 'none'})"
+
+
+def _read_text(path: Path) -> str:
+    raw = path.read_bytes()
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16")  # newer tools write UTF-16; Shift-JIS would accept it as garbage
+    for encoding in ("utf-8-sig", "cp932"):  # older files are Shift-JIS
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("latin-1")
+
+
+def _signature(multiplier: float) -> tuple[int, int] | None:
+    """A measure `multiplier` times as long as 4/4, as a time signature."""
+    for denominator in (4, 8, 16, 32):
+        numerator = multiplier * denominator
+        if numerator >= 1 and abs(numerator - round(numerator)) < 1e-6:
+            return round(numerator), denominator
+    return None
+
+
+def _find_file(folder: Path, name: str) -> str | None:
+    """`name` as it is spelled on disk. Files named on Windows often differ in
+    case from the name in the chart, which matters on Linux."""
+    name = name.replace("\\", "/")
+    if (folder / name).is_file():
+        return name
+    parts = name.split("/")
+    current = folder
+    found: list[str] = []
+    for part in parts:
+        try:
+            match = next((e.name for e in current.iterdir() if e.name.lower() == part.lower()), None)
+        except OSError:
+            return None
+        if match is None:
+            return None
+        found.append(match)
+        current = current / match
+    return "/".join(found) if current.is_file() else None
+
+
+def import_dtx(path: str | Path) -> DtxImport:
+    path = Path(path)
+    warnings: list[str] = []
+    headers: dict[str, str] = {}
+    chips: list[tuple[int, str, str]] = []  # (measure, channel, data)
+
+    for raw in _read_text(path).splitlines():
+        line = raw.strip()
+        if not line.startswith("#"):
+            continue  # blank, or a `;` comment
+        m = _OBJECT.match(line)
+        if m:
+            chips.append((int(m.group(1)), m.group(2).upper(), m.group(3)))
+            continue
+        h = _HEADER.match(line)
+        if h:
+            headers.setdefault(h.group(1).upper(), _COMMENT.sub("", h.group(2)).strip())
+
+    base_bpm = _number(headers.get("BASEBPM"), 0.0, "#BASEBPM", warnings)
+    if "BPM" in headers:
+        start_bpm = _number(headers["BPM"], DEFAULT_BPM, "#BPM", warnings)
+    else:
+        start_bpm = DEFAULT_BPM
+        warnings.append(f"no #BPM in the file; assuming {DEFAULT_BPM:g}")
+    if start_bpm <= 0:
+        warnings.append(f"#BPM must be positive (got {start_bpm:g}); assuming {DEFAULT_BPM:g}")
+        start_bpm = DEFAULT_BPM
+
+    # Measure lengths and where each measure starts.
+    last_measure = max((m for m, _, _ in chips), default=0)
+    lengths = {m: 1.0 for m in range(last_measure + 1)}
+    for measure, channel, data in chips:
+        if channel == MEASURE_LENGTH_CHANNEL:
+            try:
+                value = float(data)
+            except ValueError:
+                value = 0.0
+            if value > 0:
+                lengths[measure] = value
+            else:
+                warnings.append(f"measure {measure}: bad length {data!r}; using 4/4")
+    starts: dict[int, int] = {}
+    measure_ticks: dict[int, int] = {}
+    tick = 0
+    for m in range(last_measure + 1):
+        starts[m] = tick
+        measure_ticks[m] = max(1, round(RESOLUTION * 4 * lengths[m]))
+        tick += measure_ticks[m]
+
+    time_sigs: list[TimeSigEvent] = []
+    previous: tuple[int, int] | None = None
+    for m in range(last_measure + 1):
+        sig = _signature(lengths[m])
+        if sig is None:
+            warnings.append(f"measure {m}: length {lengths[m]:g} is not a time signature; using 4/4")
+            sig = (4, 4)
+        if sig != previous:
+            time_sigs.append(TimeSigEvent(starts[m], *sig))
+            previous = sig
+
+    bpm_table = {
+        key[3:].upper(): _number(value, 0.0, f"#{key}", warnings)
+        for key, value in headers.items()
+        if key.startswith("BPM") and len(key) == 5
+    }
+
+    notes: set[tuple[int, str]] = set()
+    tempos: dict[int, float] = {0: start_bpm}
+    bgm: list[tuple[int, str]] = []
+    ignored = 0
+    bad_data = 0
+    for measure, channel, data in chips:
+        if channel == MEASURE_LENGTH_CHANNEL:
+            continue
+        data = data.upper()
+        if len(data) % 2 or not all(_BASE36.fullmatch(data[i : i + 2]) for i in range(0, len(data), 2)):
+            bad_data += 1
+            continue
+        slots = [data[i : i + 2] for i in range(0, len(data), 2)]
+        for i, slot in enumerate(slots):
+            if slot == "00":
+                continue
+            at = starts[measure] + round(i / len(slots) * measure_ticks[measure])
+            if channel in DRUM_CHANNELS:
+                notes.add((at, DRUM_CHANNELS[channel]))
+            elif channel == BGM_CHANNEL:
+                bgm.append((at, slot))
+            elif channel == BPM_CHANNEL:
+                if _HEX.fullmatch(slot):
+                    bpm = base_bpm + int(slot, 16)
+                    if bpm > 0:
+                        tempos[at] = bpm
+                    else:
+                        warnings.append(f"measure {measure}: tempo change to {bpm:g} skipped")
+                else:
+                    bad_data += 1
+            elif channel == BPM_TABLE_CHANNEL:
+                if slot in bpm_table and base_bpm + bpm_table[slot] > 0:
+                    tempos[at] = base_bpm + bpm_table[slot]
+                else:
+                    warnings.append(f"measure {measure}: tempo #BPM{slot} is not defined")
+            else:
+                ignored += 1
+    if bad_data:
+        warnings.append(f"skipped {bad_data} malformed chip lines")
+
+    chart = Chart(
+        title=headers.get("TITLE") or path.stem,
+        artist=headers.get("ARTIST", ""),
+        resolution=RESOLUTION,
+        tempos=[TempoEvent(t, b) for t, b in sorted(tempos.items())],
+        time_signatures=time_sigs or [TimeSigEvent(0, 4, 4)],
+        notes=[Note(t, lane) for t, lane in sorted(notes)],
+    )
+    if not chart.notes:
+        warnings.append("no drum notes found in this file")
+    chart.audio = _backing_track(path, chart, headers, bgm, warnings)
+    if headers.get("PREIMAGE"):  # the banner; a missing file just means no banner
+        chart.image = _find_file(path.parent, headers["PREIMAGE"])
+    return DtxImport(chart, warnings, ignored)
+
+
+def _number(text: str | None, default: float, what: str, warnings: list[str]) -> float:
+    if text is None or text == "":
+        return default
+    try:
+        return float(text.split()[0])
+    except (ValueError, IndexError):
+        warnings.append(f"{what}: could not read {text!r}; using {default:g}")
+        return default
+
+
+def _backing_track(
+    path: Path, chart: Chart, headers: dict[str, str], bgm: list[tuple[int, str]],
+    warnings: list[str],
+) -> AudioRef | None:  # fmt: skip
+    """The first backing-track chip's sample, placed where that chip falls."""
+    if not bgm:
+        return None
+    bgm.sort()
+    first_tick, wav_id = bgm[0]
+    name = headers.get(f"WAV{wav_id}")
+    if not name:
+        warnings.append(f"backing track #WAV{wav_id} is not defined; playing without it")
+        return None
+    others = {w for _, w in bgm if w != wav_id}
+    if others:
+        warnings.append(
+            f"{len(others)} more backing sample(s) are played later in the song; "
+            f"only the first ({name}) is used"
+        )
+    on_disk = _find_file(path.parent, name)
+    if on_disk is None:
+        warnings.append(f"backing track {name!r} was not found next to the chart")
+        on_disk = name.replace("\\", "/")  # keep the reference; the player will warn again
+    offset_ms = chart_tempo_map(chart).tick_to_seconds(first_tick) * 1000
+    return AudioRef(on_disk, round(offset_ms, 3))
