@@ -62,7 +62,10 @@ def test_bad_values_rejected():
 def test_resolve_notes_sorted_by_time():
     tm = TempoMap(480, [TempoEvent(0, 120)])
     notes = resolve_notes([Note(960, "snare"), Note(0, "kick", ghost=True)], tm)
-    assert [(n.time, n.lane, n.ghost) for n in notes] == [(0.0, "kick", True), (1.0, "snare", False)]
+    assert [(n.time, n.lane, n.ghost) for n in notes] == [
+        (0.0, "kick", True),
+        (1.0, "snare", False),
+    ]
 
 
 def test_beat_grid_4_4():

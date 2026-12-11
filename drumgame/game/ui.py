@@ -55,6 +55,28 @@ BOLD_FROM = VALUE  # sizes from here up use the bold cut
 # than the face the sizes were first tuned on.
 FONT_SIZE_FACTOR = 0.78
 
+# Barlow has no Japanese, Chinese or Korean glyphs, so text with any of those
+# (song titles, mostly) is drawn with a system CJK font if one is installed.
+# Bundling one would add many megabytes. Names are as pygame.font.match_font
+# spells them: lowercase, no spaces.
+CJK_FONT_NAMES = (
+    "notosanscjkjp", "notosanscjk", "sourcehansansjp", "sourcehansans", "ipaexgothic",
+    "ipagothic", "takaopgothic", "vlgothic", "wenquanyimicrohei", "droidsansfallback", "unifont",
+)  # fmt: skip
+CJK_SIZE_FACTOR = 0.9  # these fonts' glyphs sit smaller in their em box than Barlow's
+
+
+def needs_cjk(text: str) -> bool:
+    """True if any character is outside what Barlow covers: kana, CJK ideographs,
+    Hangul, CJK punctuation and full-width forms."""
+    return any(
+        0x1100 <= o <= 0x11FF
+        or 0x2E80 <= o <= 0xD7AF
+        or 0xF900 <= o <= 0xFAFF
+        or 0xFF00 <= o <= 0xFFEF
+        for o in map(ord, text)
+    )
+
 
 def fit_scale(width: int, height: int, ui_scale: float = 1.0) -> float:
     """Screen pixels per design pixel for a window of this size."""
@@ -90,7 +112,7 @@ JUDGE_COLORS: dict[Judgement, Color] = {
 
 def mix(a: Color, b: Color, t: float) -> Color:
     """Blend from `a` (t=0) to `b` (t=1)."""
-    return tuple(round(x + (y - x) * t) for x, y in zip(a, b))  # type: ignore[return-value]
+    return tuple(round(x + (y - x) * t) for x, y in zip(a, b, strict=True))  # type: ignore[return-value]
 
 
 class Text:
@@ -103,6 +125,7 @@ class Text:
     def __init__(self, scale: float = 1.0) -> None:
         self.scale = scale
         self._fonts: dict[int, pygame.font.Font] = {}
+        self._cjk: dict[int, pygame.font.Font] = {}
         self._cache: dict[tuple, pygame.Surface] = {}
         self._cells: dict[int, int] = {}
 
@@ -123,6 +146,19 @@ class Text:
                 self._fonts[size] = pygame.font.Font(None, round(size * self.scale))
         return self._fonts[size]
 
+    def font_for(self, text: str, size: int) -> pygame.font.Font:
+        """The font that can draw `text`: Barlow, or a system CJK font for CJK text."""
+        if not needs_cjk(text):
+            return self.font(size)
+        if size not in self._cjk:
+            path = next((p for p in map(pygame.font.match_font, CJK_FONT_NAMES) if p), None)
+            real = max(8, round(size * self.scale * FONT_SIZE_FACTOR * CJK_SIZE_FACTOR))
+            try:
+                self._cjk[size] = pygame.font.Font(path, real) if path else self.font(size)
+            except (OSError, pygame.error):
+                self._cjk[size] = self.font(size)
+        return self._cjk[size]
+
     def render(self, text: str, size: int, color: Color = TEXT, alpha: int = 255) -> pygame.Surface:
         alpha = min(255, alpha | 15)  # 16 steps are plenty and keep the cache small
         key = (text, size, color, alpha)
@@ -130,7 +166,7 @@ class Text:
         if surf is None:
             if len(self._cache) > 1500:
                 self._cache.clear()
-            surf = self.font(size).render(text, True, color)
+            surf = self.font_for(text, size).render(text, True, color)
             if alpha < 255:
                 surf.set_alpha(alpha)
             self._cache[key] = surf
@@ -153,7 +189,7 @@ class Text:
 
     def fit(self, text: str, size: int, width: int) -> str:
         """Shorten with an ellipsis until the text fits in `width` pixels."""
-        font = self.font(size)
+        font = self.font_for(text, size)
         if font.size(text)[0] <= width:
             return text
         while len(text) > 1 and font.size(text + "...")[0] > width:
@@ -184,7 +220,7 @@ class Text:
         widths = [cell if ch.isdigit() else font.size(ch)[0] for ch in text]
         x = round(pos[0]) - (sum(widths) if align == "right" else 0)
         y = round(pos[1])
-        for i, (ch, w) in enumerate(zip(text, widths)):
+        for i, (ch, w) in enumerate(zip(text, widths, strict=True)):
             surf = self.render(ch, size, TEXT_FAINT if i < faint else color)
             target.blit(surf, surf.get_rect(midtop=(x + w // 2, y)))
             x += w

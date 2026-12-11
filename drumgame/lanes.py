@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Mapping
 
 # Default display order, DTXMania XG-style.
 LANES: tuple[str, ...] = (
@@ -44,7 +44,7 @@ class Layout:
         lane = self.collapse.get(lane, lane)
         return lane if lane in self.lanes else None
 
-    def with_order(self, order: tuple[str, ...]) -> "Layout":
+    def with_order(self, order: tuple[str, ...]) -> Layout:
         if sorted(order) != sorted(self.lanes):
             raise ValueError(
                 f"lane_order must be a reordering of {list(self.lanes)}, got {list(order)}"

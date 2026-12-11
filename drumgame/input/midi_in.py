@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import queue
 import time
-from typing import Callable, Mapping
+from collections.abc import Callable, Mapping
 
 from drumgame.input.events import HitEvent
 from drumgame.input.mapping import Debouncer
@@ -24,7 +24,7 @@ def list_input_ports() -> list[str]:
 class MidiInput:
     def __init__(
         self,
-        out_queue: "queue.Queue[HitEvent]",
+        out_queue: queue.Queue[HitEvent],
         note_map: Mapping[int, str],
         debouncer: Debouncer | None = None,
         channel: int | None = None,
@@ -53,9 +53,7 @@ class MidiInput:
 
             if virtual_name:
                 name = virtual_name
-                self._port = mido.open_input(
-                    name, virtual=True, callback=self.handle_message
-                )
+                self._port = mido.open_input(name, virtual=True, callback=self.handle_message)
             else:
                 names = list(mido.get_input_names())
                 name = _choose_port(names, port_hint)
