@@ -97,16 +97,15 @@ def find_file(folder: Path, name: str) -> str | None:
     """`name` as it is spelled on disk. Files named on Windows often differ in
     case from the name in the chart, which matters on Linux."""
     name = name.replace("\\", "/")
-    if (folder / name).is_file():
-        return name
+    # No shortcut for an exact match: on a case-insensitive disk (macOS, Windows)
+    # it would "exist" under any spelling, and the caller wants the real one.
     parts = name.split("/")
     current = folder
     found: list[str] = []
     for part in parts:
         try:
-            match = next(
-                (e.name for e in current.iterdir() if e.name.lower() == part.lower()), None
-            )
+            names = [e.name for e in current.iterdir() if e.name.lower() == part.lower()]
+            match = part if part in names else (names[0] if names else None)
         except OSError:
             return None
         if match is None:

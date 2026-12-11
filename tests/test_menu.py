@@ -257,7 +257,7 @@ def test_a_score_is_recorded_only_for_an_ordinary_finished_run(
 
 
 def test_no_chart_argument_opens_the_menu_and_a_chart_goes_straight_to_play(
-    quiet_main, monkeypatch
+    quiet_main, monkeypatch, tmp_path
 ):
     main = quiet_main
     calls = []
@@ -266,6 +266,8 @@ def test_no_chart_argument_opens_the_menu_and_a_chart_goes_straight_to_play(
         main, "play", lambda config, args, chart, path=None: calls.append("play") or 0
     )
     assert main.main([]) == 0
-    assert main.main(["--save-chart", "/dev/null"]) == 0  # the built-in beat, saved: no menu
+    assert (
+        main.main(["--save-chart", str(tmp_path / "beat.json")]) == 0
+    )  # the built-in beat, saved: no menu
     assert main.main(["whatever-does-not-exist.dtx"]) == 2
     assert calls == ["menu"]
