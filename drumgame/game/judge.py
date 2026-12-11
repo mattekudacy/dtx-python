@@ -90,19 +90,29 @@ class Judge:
     def __init__(self, notes: Iterable[TimedNote], windows: HitWindows = HitWindows()) -> None:
         self.notes: list[TimedNote] = sorted(notes, key=lambda n: n.time)
         self.windows = windows
-        self.results: list[Judgement | None] = [None] * len(self.notes)
-        self.stats = Stats(total=len(self.notes))
-        self.gauge = Gauge()
         self._by_lane: dict[str, list[int]] = {}
         for i, n in enumerate(self.notes):
             self._by_lane.setdefault(n.lane, []).append(i)
+        self.restart()
+
+    def restart(self, window: tuple[float, float] | None = None) -> None:
+        """Forget everything judged so far. With `window` = (start, end) in song
+        time, only the notes from `start` up to `end` count: the rest are neither
+        judged nor missed (this is what looping a section uses)."""
+        lo, hi = window if window else (float("-inf"), float("inf"))
+        self._active = [lo <= n.time < hi for n in self.notes]
+        self.results: list[Judgement | None] = [None] * len(self.notes)
+        self.stats = Stats(total=sum(self._active))
+        self.gauge = Gauge()
         self._head: dict[str, int] = {lane: 0 for lane in self._by_lane}
         self._miss_cursor = 0
 
     @property
     def finished(self) -> bool:
         return self._miss_cursor >= len(self.notes) or all(
-            r is not None for r in self.results[self._miss_cursor :]
+            r is not None or not self._active[i]
+            for i, r in enumerate(self.results)
+            if i >= self._miss_cursor
         )
 
     def hit(self, lane: str, t: float) -> JudgeResult:
@@ -118,7 +128,7 @@ class Judge:
         best_delta = 0.0
         for k in range(head, len(idxs)):
             i = idxs[k]
-            if self.results[i] is not None:
+            if self.results[i] is not None or not self._active[i]:
                 continue
             delta = t - self.notes[i].time
             if delta < -good:
@@ -153,7 +163,7 @@ class Judge:
             note = self.notes[i]
             if note.time + good >= now:
                 break
-            if self.results[i] is None:
+            if self.results[i] is None and self._active[i]:
                 self.results[i] = Judgement.MISS
                 self.stats.miss += 1
                 self.stats.combo = 0

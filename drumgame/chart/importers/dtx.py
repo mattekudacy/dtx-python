@@ -24,11 +24,11 @@ from drumgame.chart.timing import chart_tempo_map
 RESOLUTION = 480
 DEFAULT_BPM = 120.0
 
-# !! UNVERIFIED !!  Channel -> lane. Written from memory of the DTXMania channel
-# list, NOT checked against the format specification (the spec site could not be
-# reached when this was written). The tempo rules were checked; this table was
-# not. If a lane is wrong on a real chart (the snare on the kick lane, say),
-# fix it here.
+# Channel -> lane. The channels match `EChannel.cs` in DTXMania's own source
+# (github.com/limyz/DTXmaniaNX): HiHatClose, Snare, BassDrum, HighTom, LowTom,
+# Cymbal, FloorTom, HiHatOpen, RideCymbal, LeftCymbal, LeftPedal, LeftBassDrum.
+# Which lane each lands on is our choice. Hidden chips (0x31 to 0x3C, the same
+# order) are deliberately not here: the game does not show those.
 DRUM_CHANNELS: dict[str, str] = {
     "11": "hihat",  # hi-hat, closed
     "12": "snare",
@@ -68,7 +68,7 @@ class DtxImport:
         return f"imported {len(self.chart.notes)} notes ({lanes or 'none'})"
 
 
-def _read_text(path: Path) -> str:
+def read_text(path: Path) -> str:
     raw = path.read_bytes()
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
         return raw.decode("utf-16")  # newer tools write UTF-16; Shift-JIS would accept it as garbage
@@ -89,7 +89,7 @@ def _signature(multiplier: float) -> tuple[int, int] | None:
     return None
 
 
-def _find_file(folder: Path, name: str) -> str | None:
+def find_file(folder: Path, name: str) -> str | None:
     """`name` as it is spelled on disk. Files named on Windows often differ in
     case from the name in the chart, which matters on Linux."""
     name = name.replace("\\", "/")
@@ -110,13 +110,27 @@ def _find_file(folder: Path, name: str) -> str | None:
     return "/".join(found) if current.is_file() else None
 
 
+def read_headers(path: str | Path) -> dict[str, str]:
+    """Just the `#NAME: value` lines of a .dtx, upper-cased names (first wins).
+    Cheap enough to run over a whole library; the notes are not read."""
+    headers: dict[str, str] = {}
+    for raw in read_text(Path(path)).splitlines():
+        line = raw.strip()
+        if not line.startswith("#") or _OBJECT.match(line):
+            continue
+        h = _HEADER.match(line)
+        if h:
+            headers.setdefault(h.group(1).upper(), _COMMENT.sub("", h.group(2)).strip())
+    return headers
+
+
 def import_dtx(path: str | Path) -> DtxImport:
     path = Path(path)
     warnings: list[str] = []
     headers: dict[str, str] = {}
     chips: list[tuple[int, str, str]] = []  # (measure, channel, data)
 
-    for raw in _read_text(path).splitlines():
+    for raw in read_text(path).splitlines():
         line = raw.strip()
         if not line.startswith("#"):
             continue  # blank, or a `;` comment
@@ -228,7 +242,7 @@ def import_dtx(path: str | Path) -> DtxImport:
         warnings.append("no drum notes found in this file")
     chart.audio = _backing_track(path, chart, headers, bgm, warnings)
     if headers.get("PREIMAGE"):  # the banner; a missing file just means no banner
-        chart.image = _find_file(path.parent, headers["PREIMAGE"])
+        chart.image = find_file(path.parent, headers["PREIMAGE"])
     return DtxImport(chart, warnings, ignored)
 
 
@@ -261,7 +275,7 @@ def _backing_track(
             f"{len(others)} more backing sample(s) are played later in the song; "
             f"only the first ({name}) is used"
         )
-    on_disk = _find_file(path.parent, name)
+    on_disk = find_file(path.parent, name)
     if on_disk is None:
         warnings.append(f"backing track {name!r} was not found next to the chart")
         on_disk = name.replace("\\", "/")  # keep the reference; the player will warn again

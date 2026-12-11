@@ -186,3 +186,9 @@ def test_banner_survives_json_and_is_found_next_to_the_chart(tmp_path):
     (tmp_path / "art" / "cover.png").write_bytes(b"x")
     assert find_chart_image(chart, str(tmp_path / "c.json")) == tmp_path / "art" / "cover.png"
     assert find_chart_image(Chart(), str(tmp_path / "c.json")) is None
+
+
+def test_hidden_chips_are_ignored(tmp_path):
+    body = "#BPM: 120\n" + "\n".join(f"#000{c:02X}: 01" for c in range(0x31, 0x3D)) + "\n#00013: 01\n"
+    r = import_dtx(dtx(tmp_path, body))
+    assert [lane for _, lane in notes(r)] == ["kick"] and r.ignored_chips == 12

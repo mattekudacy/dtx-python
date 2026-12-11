@@ -7,6 +7,8 @@ and go through `self.px`, so the whole screen scales with the window.
 from __future__ import annotations
 
 import queue
+import sys
+import threading
 import time
 from bisect import bisect_right
 from collections import deque
@@ -24,6 +26,8 @@ from drumgame.game.display import open_display
 from drumgame.game.highway import Highway
 from drumgame.game.judge import Judge, Judgement, Stats, grade
 from drumgame.game.metronome import click_schedule
+from drumgame.game.practice import Practice
+from drumgame.game.stretch import stretch
 from drumgame.input.events import HitEvent
 from drumgame.input.keyboard_in import KeyboardInput
 
@@ -38,6 +42,7 @@ MAX_LANE_W = 96
 TIMING_HISTORY = 24
 MAP_H = 44  # song map height
 BANNER_SIDE = 76  # the banner fits a square this big, beside the title
+STRETCH_CACHE = 3  # stretched copies of the song kept, most recent first out
 MAP_BIN = 6  # width of one song-map column, including its 2 px gap
 GRADE_COLORS = {"S": ui.JUDGE_COLORS[Judgement.PERFECT], "A": ui.OK, "B": ui.ACCENT,
                 "C": ui.WARN, "D": ui.JUDGE_COLORS[Judgement.MISS]}  # fmt: skip
@@ -56,9 +61,11 @@ class PlayScreen:
         audio: AudioEngine | None = None,
         music=None,
         banner_path=None,
+        speed: float = 1.0,
     ) -> None:
         """`audio` plays the click and `music` (decoded PCM, see
-        `audio.load_music`); without it the game runs silent on the CPU clock."""
+        `audio.load_music`); without it the game runs silent on the CPU clock.
+        `speed` (0.5 to 1) starts in practice mode at that fraction of full speed."""
         self.chart = chart
         self.config = config
         self.hits = hits
@@ -82,9 +89,16 @@ class PlayScreen:
         self.count_in = [t for t, _ in clicks if t < 0]
         self.banner_src = self._load_banner(banner_path)
         self.audio = audio
+        self.music = music
         self.has_music = music is not None
+        self._clicks = clicks
+        self.practice = Practice(self.bar_times, self.end_time, speed)
+        self._stretched: dict[float, object] = {}
+        self._prep: tuple[float, threading.Thread] | None = None  # a speed being prepared
+        self._prep_error: str | None = None
+        self.used_practice = False  # set once speed or a loop was in play; such a run sets no record
         if audio is not None:
-            self._load_audio(clicks, music)
+            self._load_audio()
 
         self.key_labels: dict[str, str] = {}
         for key_name, lane in config.keyboard.items():
@@ -92,7 +106,7 @@ class PlayScreen:
             if shown is not None:
                 self.key_labels.setdefault(shown, key_name.upper())
 
-        self.clock = SongClock(config.audio_offset_s)
+        self.clock = SongClock(config.audio_offset_s, rate=self.practice.speed)
         self.judge = Judge(self.notes, config.windows)
         self.deltas: deque[float] = deque(maxlen=TIMING_HISTORY)
         self.finished = False
@@ -190,18 +204,42 @@ class PlayScreen:
         k = side / max(w, h)
         return pygame.transform.smoothscale(src, (max(1, round(w * k)), max(1, round(h * k))))
 
-    def _load_audio(self, clicks, music) -> None:
-        """Mix the click and the backing song into the engine's one buffer.
-        With a backing song the click is only the count-in: over music it is noise."""
+    def _music_at(self, speed: float):
+        """The backing song stretched to `speed`, kept for next time. Slow: seconds."""
+        if self.music is None or speed == 1.0:
+            return self.music
+        if speed not in self._stretched:
+            self._stretched[speed] = stretch(self.music, speed)
+            while len(self._stretched) > STRETCH_CACHE:
+                del self._stretched[next(iter(self._stretched))]
+        return self._stretched[speed]
+
+    def _load_audio(self) -> None:
+        """Mix the click and the backing song into the engine's one buffer, at the
+        current practice speed. With a backing song the click is only the
+        count-in: over music it is noise."""
+        speed, clicks = self.practice.speed, self._clicks
         if not self.config.metronome:
             clicks = []
-        elif music is not None:
+        elif self.music is not None:
             clicks = [c for c in clicks if c[0] < 0]
-        offset_ms = self.chart.audio.offset_ms if self.chart.audio else 0.0
+        if speed < 1.0 and self.music is not None and speed not in self._stretched:
+            print(f"preparing {speed * 100:.0f}% speed ...", flush=True)
+        offset_s = (self.chart.audio.offset_ms if self.chart.audio else 0.0) / 1000
+        # Everything in the program is in real seconds, which at `speed` are
+        # 1/speed song seconds long.
         program = build_program(
-            self.audio.sample_rate, self.lead_in, clicks, music, offset_ms / 1000
+            self.audio.sample_rate,
+            self.lead_in / speed,
+            [(t / speed, accent) for t, accent in clicks],
+            self._music_at(speed),
+            offset_s / speed,
         )
-        self.audio.load(program, self.lead_in)
+        self.audio.load(program, self.lead_in / speed, speed)
+
+    def _frame_at(self, song_time: float) -> int:
+        """Where in the audio program a song time is."""
+        return round((song_time + self.lead_in) / self.practice.speed * self.audio.sample_rate)
 
     def _sync_audio(self) -> None:
         """Pull the clock onto the sound card's clock."""
@@ -218,7 +256,11 @@ class PlayScreen:
                 self.hits.get_nowait()
             except queue.Empty:
                 break
-        self.judge = Judge(self.notes, self.config.windows)
+        # A loop starts straight at its first bar; otherwise the song starts
+        # with its count-in.
+        window = self.practice.window
+        begin = window[0] if window else -self.lead_in
+        self.judge.restart(window)
         self.deltas.clear()
         self.highway.hits.clear()
         self.finished = False
@@ -226,8 +268,90 @@ class PlayScreen:
         # Anchor immediately after starting audio; the first audio callback
         # then pins the clock exactly (see _sync_audio).
         if self.audio is not None:
-            self.audio.play()
-        self.clock.start(-self.lead_in)
+            self.audio.play(self._frame_at(begin))
+        self.clock.start(begin)
+
+    # -- practice: speed and loop --------------------------------------------
+
+    @property
+    def practising(self) -> bool:
+        return self.practice.speed < 1.0 or self.practice.window is not None
+
+    def _practice_key(self, key: int) -> bool:
+        """[ and ] change the speed, 1 and 2 mark a loop, 3 clears it."""
+        keys = (pygame.K_LEFTBRACKET, pygame.K_RIGHTBRACKET, pygame.K_1, pygame.K_2, pygame.K_3)
+        if key not in keys:
+            return False
+        if self._prep is not None:
+            return True  # busy; the keys are ours, but ignored
+        p = self.practice
+        now = self.clock.now() if self.clock.running or self.clock.paused else 0.0
+        if key == pygame.K_LEFTBRACKET:
+            p.nudge_speed(-1, time.perf_counter())
+        elif key == pygame.K_RIGHTBRACKET:
+            p.nudge_speed(+1, time.perf_counter())
+        elif key == pygame.K_1:
+            p.mark_start(now)
+        elif key == pygame.K_2:
+            p.mark_end(now)
+        else:
+            p.clear_loop()
+        return True
+
+    def _change_speed(self, speed: float) -> None:
+        """Switch to `speed`. The song is stretched in the background first if it
+        has to be (seconds); the game waits, paused, until it is ready."""
+        if self.music is not None and speed < 1.0 and speed not in self._stretched:
+            if not self.clock.paused:
+                self.clock.pause()
+                if self.audio is not None:
+                    self.audio.pause()
+
+            def work() -> None:
+                try:
+                    self._music_at(speed)
+                except Exception as exc:  # a failed stretch must not take the game down
+                    self._prep_error = str(exc) or type(exc).__name__
+
+            thread = threading.Thread(target=work, daemon=True)
+            self._prep = (speed, thread)
+            thread.start()
+        else:
+            self._switch_speed(speed)
+
+    def _switch_speed(self, speed: float) -> None:
+        self.practice.speed = speed
+        self.clock.rate = speed
+        if self.audio is not None:
+            self._load_audio()
+        self.start()
+
+    def _check_practice(self, wall: float, now: float) -> float:
+        """Finish a speed change, start one the player has settled on, wrap the
+        loop. Returns the (possibly new) song time."""
+        if self._prep is not None:
+            speed, thread = self._prep
+            if thread.is_alive():
+                return now
+            self._prep = None
+            if self._prep_error is not None:
+                print(f"could not stretch the song: {self._prep_error}", file=sys.stderr)
+                self._prep_error = None
+                self.start()
+            else:
+                self._switch_speed(speed)
+            return self.clock.now()
+        if self.clock.paused or self.finished:
+            return now
+        due = self.practice.due_speed(wall)
+        if due is not None:
+            self._change_speed(due)
+            return self.clock.now()
+        if self.practice.wrap_due(now):
+            self.practice.passes += 1
+            self.start()
+            return self.clock.now()
+        return now
 
     def toggle_pause(self) -> None:
         if self.finished:
@@ -272,17 +396,24 @@ class PlayScreen:
                     self.start()
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
                     self.toggle_fullscreen()
+                elif (
+                    event.type == pygame.KEYDOWN
+                    and event.key not in self.keyboard.keymap  # a drum key wins
+                    and self._practice_key(event.key)
+                ):
+                    pass
                 else:
                     self.keyboard.handle_event(event)
 
             wall = time.perf_counter()
             self._sync_audio()
             self._drain_hits(wall)
-            now = self.clock.now()
-            if not self.finished:
+            now = self._check_practice(wall, self.clock.now())
+            self.used_practice = self.used_practice or self.practising
+            if not self.finished and self._prep is None:
                 for res in self.judge.update(now):
                     self.highway.register(res.lane, res.judgement, wall)
-                if self.config.can_fail and self.judge.gauge.empty:
+                if self.config.can_fail and not self.practising and self.judge.gauge.empty:
                     self._fail()
                 elif now >= self.end_time:
                     self.finished = True
@@ -323,7 +454,9 @@ class PlayScreen:
         hw.draw(screen, now, wall, self.judge.results, self.grid, combo)
         self._draw_gauge()
         self._draw_panel(now)
-        if self.finished:
+        if self._prep is not None:
+            self._draw_preparing()
+        elif self.finished:
             self._draw_results(now)
         elif self.clock.paused:
             self._draw_paused()
@@ -404,6 +537,11 @@ class PlayScreen:
             room = p.width - w - bw - px(32)
             name = text.fit(self.chart.sections[si].name, ui.CAPTION, room)
             text.draw(screen, name, ui.CAPTION, (x + w + px(16), y), ui.ACCENT)
+
+        practice = self.practice.describe()
+        if practice:
+            text.draw(screen, text.fit(practice, ui.CAPTION, p.width), ui.CAPTION,
+                      (x, y + px(26)), ui.ACCENT)  # fmt: skip
 
         # Judgement tallies: the count sits right beside its name.
         y += px(52)
@@ -491,17 +629,32 @@ class PlayScreen:
         else:
             self.text.draw(self.screen, "Get ready", ui.VALUE, center, anchor="center")
 
+    def _draw_preparing(self) -> None:
+        self.screen.blit(self._shade, self.highway.rect.topleft)
+        cx, cy = self._highway_point(0.4)
+        speed = self._prep[0] if self._prep else self.practice.speed
+        self.text.draw(
+            self.screen, f"Preparing {speed * 100:.0f}% speed", ui.VALUE, (cx, cy), anchor="center"
+        )
+        dots = "." * (int(time.perf_counter() * 3) % 4)
+        self.text.draw(
+            self.screen, f"Stretching the song{dots}", ui.CAPTION,
+            (cx - self.px(80), cy + self.px(44)), ui.TEXT_DIM,
+        )  # fmt: skip
+
     def _draw_paused(self) -> None:
         self.screen.blit(self._shade, self.highway.rect.topleft)
         cx, cy = self._highway_point(0.4)
         self.text.draw(self.screen, "Paused", ui.SCORE, (cx, cy), anchor="center")
-        hints = self.text.fit(
-            "Enter resume    Backspace restart    Esc quit", ui.CAPTION,
-            self.highway.rect.width - self.px(24),
-        )  # fmt: skip
-        self.text.draw(
-            self.screen, hints, ui.CAPTION, (cx, cy + self.px(60)), ui.TEXT_DIM, "center"
-        )
+        width = self.highway.rect.width - self.px(24)
+        for i, line in enumerate((
+            "Enter resume    Backspace restart    Esc quit",
+            "[ ] speed    1 2 loop start and end    3 clear loop",
+        )):  # fmt: skip
+            self.text.draw(
+                self.screen, self.text.fit(line, ui.CAPTION, width), ui.CAPTION,
+                (cx, cy + self.px(60 + 28 * i)), ui.TEXT_DIM, "center",
+            )  # fmt: skip
 
     def _draw_results(self, now: float) -> None:
         screen, text, stats, hw, px = self.screen, self.text, self.judge.stats, self.highway, self.px

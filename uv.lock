@@ -7,6 +7,28 @@ resolution-markers = [
 ]
 
 [[package]]
+name = "attrs"
+version = "26.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/9a/8e/82a0fe20a541c03148528be8cac2408564a6c9a0cc7e9171802bc1d26985/attrs-26.1.0.tar.gz", hash = "sha256:d03ceb89cb322a8fd706d4fb91940737b6642aa36998fe130a9bc96c985eff32", size = 952055, upload-time = "2026-03-19T14:22:25.026Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl", hash = "sha256:c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309", size = 67548, upload-time = "2026-03-19T14:22:23.645Z" },
+]
+
+[[package]]
+name = "audiotsm"
+version = "0.1.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/f8/b8/721a9c613641c938a6fb9c7c3efb173b7f77b519de066e9cd2eeb27c3289/audiotsm-0.1.2.tar.gz", hash = "sha256:8870af28fad0a76cac1d2bb2b55e7eac6ad5d1ad5416293eb16120dece6c0281", size = 6558897, upload-time = "2017-09-21T20:26:13.164Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/9c/7d/a214ff529fed9501452252d24231f54ab5afe8691b4f81e5d07d204070b4/audiotsm-0.1.2-py2.py3-none-any.whl", hash = "sha256:f6041b2a38326d1449ca84218c258c54ee126868fe864e12a17e425365ec93be", size = 32172, upload-time = "2017-09-21T20:26:05.689Z" },
+]
+
+[[package]]
 name = "cffi"
 version = "2.1.1"
 source = { registry = "https://pypi.org/simple" }
@@ -118,11 +140,13 @@ name = "drumgame"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "audiotsm" },
     { name = "mido" },
     { name = "miniaudio" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "pygame-ce" },
+    { name = "pyguitarpro" },
     { name = "python-rtmidi" },
 ]
 
@@ -133,10 +157,12 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "audiotsm", specifier = ">=0.1.2" },
     { name = "mido", specifier = ">=1.3" },
     { name = "miniaudio", specifier = ">=1.60" },
     { name = "numpy", specifier = ">=1.26" },
     { name = "pygame-ce", specifier = ">=2.4" },
+    { name = "pyguitarpro", specifier = ">=0.9" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
     { name = "python-rtmidi", specifier = ">=1.5" },
 ]
@@ -491,6 +517,18 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/49/2e/ced460408999b33da6b31b0021b0f37d329e202d4169aeb164493778f25b/pygments-2.21.0.tar.gz", hash = "sha256:610ca751c9bc2492b38eb9a38a7fbc93edbbb2d7182edaf34e66ae493dee5c8c", size = 5005329, upload-time = "2026-08-17T08:02:48.824Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/71/46/17f022dd3e953bf20a04a028a21ec746d942f8d2af30fa0f124fa0e6a684/pygments-2.21.0-py3-none-any.whl", hash = "sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9", size = 1250147, upload-time = "2026-08-17T08:02:44.912Z" },
+]
+
+[[package]]
+name = "pyguitarpro"
+version = "0.11"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "attrs" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/0f/79/24754b4088a0647dc6dbc641534991fc5cb25acb8bdd65654bef42c3da81/pyguitarpro-0.11.tar.gz", hash = "sha256:d8692f9510a80a7c22b43b1c40fcd5ff32ae861241ef95a51cc607c3610f9f01", size = 105427, upload-time = "2026-05-03T12:19:59.018Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/62/5e/58c0b0a61636316a77c1a5106a0a82198bba15f415cc8205fa334d561da9/pyguitarpro-0.11-py3-none-any.whl", hash = "sha256:747d01b580b147a0b726a8f7fafa9e5b0947030c886622831580ef1b6fa99a94", size = 45636, upload-time = "2026-05-03T12:19:57.519Z" },
 ]
 
 [[package]]

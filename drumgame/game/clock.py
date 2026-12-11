@@ -25,9 +25,13 @@ class SongClock:
     """
 
     def __init__(
-        self, offset_s: float = 0.0, time_fn: Callable[[], float] = time.perf_counter
+        self,
+        offset_s: float = 0.0,
+        time_fn: Callable[[], float] = time.perf_counter,
+        rate: float = 1.0,
     ) -> None:
         self.offset_s = offset_s
+        self.rate = rate  # song seconds per real second: 0.7 is practice at 70% speed
         self._time_fn = time_fn
         self._anchor: float | None = None
         self._paused_at: float | None = None  # perf time when paused
@@ -43,7 +47,7 @@ class SongClock:
 
     def start(self, start_at: float = 0.0) -> None:
         """Start now, with the song at `start_at` seconds (negative = lead-in)."""
-        self._anchor = self._time_fn() - start_at
+        self._anchor = self._time_fn() - start_at / self.rate
         self._paused_at = None
         self._observed.clear()
 
@@ -51,7 +55,7 @@ class SongClock:
         """Convert a perf_counter stamp (e.g. a HitEvent time) to song time."""
         if self._anchor is None:
             raise RuntimeError("clock not started")
-        return perf_time - self._anchor + self.offset_s
+        return (perf_time - self._anchor + self.offset_s) * self.rate
 
     def now(self) -> float:
         if self._paused_at is not None:
@@ -67,7 +71,7 @@ class SongClock:
         if self._anchor is None or self._paused_at is not None:
             return
         first = not self._observed
-        self._observed.append(perf_time - song_time)
+        self._observed.append(perf_time - song_time / self.rate)
         error = min(self._observed) - self._anchor
         if first or abs(error) > OBSERVE_SNAP_S:
             self._anchor += error

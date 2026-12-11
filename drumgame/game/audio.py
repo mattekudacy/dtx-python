@@ -97,6 +97,7 @@ class AudioEngine:
         self._lock = threading.Lock()
         self._program = np.zeros((0, CHANNELS), dtype=np.int16)
         self._lead_in_s = 0.0
+        self._speed = 1.0
         self._pos = 0  # frames of the program already handed to the device
         self._playing = False
         self._observations: deque[tuple[float, float]] = deque(maxlen=OBSERVATIONS_KEPT)
@@ -146,19 +147,22 @@ class AudioEngine:
 
     # -- the program --------------------------------------------------------
 
-    def load(self, program: np.ndarray, lead_in_s: float) -> None:
-        """Set what to play. Frame 0 of `program` is song time -`lead_in_s`."""
+    def load(self, program: np.ndarray, lead_in_s: float, speed: float = 1.0) -> None:
+        """Set what to play. Frame 0 of `program` is `lead_in_s` seconds of program
+        time before the song starts. If the program was stretched to `speed`
+        (0.7 = 70%), its seconds are longer than the song's by 1/speed."""
         with self._lock:
             self._program = program
             self._lead_in_s = lead_in_s
+            self._speed = speed
             self._pos = 0
             self._playing = False
             self._observations.clear()
 
-    def play(self) -> None:
-        """Start from the beginning."""
+    def play(self, start_frame: int = 0) -> None:
+        """Start from `start_frame` of the program (the beginning by default)."""
         with self._lock:
-            self._pos = 0
+            self._pos = max(0, int(start_frame))
             self._playing = True
             self._observations.clear()
 
@@ -174,6 +178,15 @@ class AudioEngine:
 
     def stop(self) -> None:
         self.pause()
+
+    @property
+    def playing(self) -> bool:
+        return self._playing
+
+    @property
+    def at_end(self) -> bool:
+        """True once everything in the program has been handed to the device."""
+        return self._pos >= len(self._program)
 
     def drain_observations(self) -> list[tuple[float, float]]:
         """(song time, perf time) pairs since the last call, oldest first: at
@@ -204,6 +217,6 @@ class AudioEngine:
             out[: len(chunk)] = chunk
             self._pos = pos + frames  # keeps counting past the end, so the clock keeps going
             self._observations.append(
-                (pos / self.sample_rate - self._lead_in_s - self.latency_s, stamp)
+                ((pos / self.sample_rate - self._lead_in_s - self.latency_s) * self._speed, stamp)
             )
         return out

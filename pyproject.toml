@@ -13,6 +13,8 @@ dependencies = [
     "python-rtmidi>=1.5",
     "miniaudio>=1.60",
     "numpy>=1.26",
+    "audiotsm>=0.1.2",
+    "PyGuitarPro>=0.9",
 ]
 
 [project.optional-dependencies]
