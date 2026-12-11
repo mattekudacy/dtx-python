@@ -306,7 +306,12 @@ def test_needs_cjk_only_for_text_barlow_cannot_draw():
 
     assert not needs_cjk("Rock Beat (built-in) - 100 BPM")
     assert not needs_cjk("Café – Ünïcode")  # Latin accents are in Barlow
-    assert needs_cjk("紅蓮華") and needs_cjk("ひらがな") and needs_cjk("한국어") and needs_cjk("Ｆｕｌｌ")
+    assert (
+        needs_cjk("紅蓮華")
+        and needs_cjk("ひらがな")
+        and needs_cjk("한국어")
+        and needs_cjk("Ｆｕｌｌ")
+    )
     assert needs_cjk("Mixed 曲 title")
 
 

@@ -35,15 +35,25 @@ def test_parse_set_def_blocks_labels_and_gaps():
 
 def test_set_def_pack_with_metadata_from_the_charts(tmp_path):
     pack = tmp_path / "pack"
-    write(pack / "set.def", "#TITLE: My Song\n#L1LABEL: Basic\n#L1FILE: a.dtx\n#L2LABEL: Master\n#L2FILE: B.DTX\n", "utf-16")
-    write(pack / "a.dtx", "#TITLE: ignored\n#ARTIST: The Band\n#BPM: 140\n#PREIMAGE: Banner.png\n#PREVIEW: pre.ogg\n#00013: 01\n")
+    write(
+        pack / "set.def",
+        "#TITLE: My Song\n#L1LABEL: Basic\n#L1FILE: a.dtx\n#L2LABEL: Master\n#L2FILE: B.DTX\n",
+        "utf-16",
+    )
+    write(
+        pack / "a.dtx",
+        "#TITLE: ignored\n#ARTIST: The Band\n#BPM: 140\n#PREIMAGE: Banner.png\n#PREVIEW: pre.ogg\n#00013: 01\n",
+    )
     write(pack / "b.dtx", "#BPM: 140\n#00013: 01\n")
     (pack / "banner.png").write_bytes(b"x")
     lib = scan(tmp_path)
     assert lib.warnings == []
     (song,) = lib.songs
     assert (song.title, song.artist, song.bpm) == ("My Song", "The Band", 140.0)
-    assert [(c.label, c.path.name) for c in song.charts] == [("Basic", "a.dtx"), ("Master", "b.dtx")]
+    assert [(c.label, c.path.name) for c in song.charts] == [
+        ("Basic", "a.dtx"),
+        ("Master", "b.dtx"),
+    ]
     assert song.banner == pack / "banner.png" and song.preview is None  # no pre.ogg on disk
 
 
@@ -69,7 +79,10 @@ def test_loose_dtx_files_group_by_title_and_other_formats_stand_alone(tmp_path):
 
 
 def test_missing_files_and_unreadable_headers_warn_but_do_not_stop_the_scan(tmp_path):
-    write(tmp_path / "p" / "set.def", "#TITLE: Broken\n#L1FILE: gone.dtx\n#TITLE: Fine\n#L1FILE: ok.dtx\n")
+    write(
+        tmp_path / "p" / "set.def",
+        "#TITLE: Broken\n#L1FILE: gone.dtx\n#TITLE: Fine\n#L1FILE: ok.dtx\n",
+    )
     write(tmp_path / "p" / "ok.dtx", "#BPM: 100\n#00013: 01\n")
     lib = scan(tmp_path)
     assert [s.title for s in lib.songs] == ["Fine"]

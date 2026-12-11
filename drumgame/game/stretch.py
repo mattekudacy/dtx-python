@@ -43,9 +43,9 @@ def stretch(music: np.ndarray, speed: float) -> np.ndarray:
     channels = music.shape[1]
     analysis, synthesis = hops(speed)
     writer = ArrayWriter(channels)
-    wsola(
-        channels, frame_length=2 * synthesis, analysis_hop=analysis, synthesis_hop=synthesis
-    ).run(ArrayReader(music.T.astype(np.float32) / 32768.0), writer)
+    wsola(channels, frame_length=2 * synthesis, analysis_hop=analysis, synthesis_hop=synthesis).run(
+        ArrayReader(music.T.astype(np.float32) / 32768.0), writer
+    )
     wanted = round(len(music) / speed)
     out = np.zeros((wanted, channels), dtype=np.int16)  # padded with silence if short
     got = min(wanted, writer.data.shape[1])

@@ -277,3 +277,6 @@ pytest
 Game logic (`chart/`, `game/judge.py`, `game/clock.py`, `game/metronome.py`,
 `input/mapping.py`, `input/midi_in.py`) has no pygame imports and is covered by
 unit tests. Rendering lives in `game/highway.py` and `game/screens/`.
+
+# Download Songs:
+You can download songs through here: https://docs.google.com/spreadsheets/d/1OVqANm4Ws-tw8BQt-Oe5LZ57mXUdzMoQ6QA7LpXYxU4/edit?gid=923480281#gid=923480281

@@ -32,7 +32,9 @@ def test_every_mapped_channel_produces_its_lane(tmp_path):
 
 
 def test_header_with_and_without_colon_and_comments(tmp_path):
-    r = import_dtx(dtx(tmp_path, "; a comment\n#TITLE My Song\n#ARTIST: Someone\n#BPM 90\n#00013: 01\n"))
+    r = import_dtx(
+        dtx(tmp_path, "; a comment\n#TITLE My Song\n#ARTIST: Someone\n#BPM 90\n#00013: 01\n")
+    )
     assert (r.chart.title, r.chart.artist) == ("My Song", "Someone")
     assert r.chart.tempos[0].bpm == 90
     assert r.warnings == []
@@ -108,7 +110,9 @@ def test_windows_path_separators_in_wav_names(tmp_path):
 
 
 def test_shift_jis_titles(tmp_path):
-    r = import_dtx(dtx(tmp_path, "#TITLE: 日本語のタイトル\n#BPM: 120\n#00013: 01\n", encoding="cp932"))
+    r = import_dtx(
+        dtx(tmp_path, "#TITLE: 日本語のタイトル\n#BPM: 120\n#00013: 01\n", encoding="cp932")
+    )
     assert r.chart.title == "日本語のタイトル"
 
 
@@ -154,14 +158,21 @@ def test_imported_chart_round_trips_through_json(tmp_path):
 
 def test_utf16_files_with_a_byte_order_mark(tmp_path):
     path = tmp_path / "u16.dtx"
-    path.write_bytes("#TITLE: 紅蓮華\r\n#BPM: 135\r\n#00113: 01\r\n".encode("utf-16"))  # adds the BOM
+    path.write_bytes(
+        "#TITLE: 紅蓮華\r\n#BPM: 135\r\n#00113: 01\r\n".encode("utf-16")
+    )  # adds the BOM
     r = import_dtx(path)
     assert r.chart.title == "紅蓮華" and r.chart.tempos[0].bpm == 135 and len(r.chart.notes) == 1
 
 
 def test_trailing_comments_on_headers_are_dropped(tmp_path):
     (tmp_path / "song.ogg").write_bytes(b"x")
-    r = import_dtx(dtx(tmp_path, "#TITLE: Name ;a note\n#BPM: 120 ;tempo\n#WAV01: song.ogg\t;BGM\n#00001: 01\n#00013: 01\n"))
+    r = import_dtx(
+        dtx(
+            tmp_path,
+            "#TITLE: Name ;a note\n#BPM: 120 ;tempo\n#WAV01: song.ogg\t;BGM\n#00001: 01\n#00013: 01\n",
+        )
+    )
     assert r.chart.title == "Name" and r.chart.tempos[0].bpm == 120
     assert r.chart.audio.file == "song.ogg" and r.warnings == []
 
@@ -189,6 +200,8 @@ def test_banner_survives_json_and_is_found_next_to_the_chart(tmp_path):
 
 
 def test_hidden_chips_are_ignored(tmp_path):
-    body = "#BPM: 120\n" + "\n".join(f"#000{c:02X}: 01" for c in range(0x31, 0x3D)) + "\n#00013: 01\n"
+    body = (
+        "#BPM: 120\n" + "\n".join(f"#000{c:02X}: 01" for c in range(0x31, 0x3D)) + "\n#00013: 01\n"
+    )
     r = import_dtx(dtx(tmp_path, body))
     assert [lane for _, lane in notes(r)] == ["kick"] and r.ignored_chips == 12

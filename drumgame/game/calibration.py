@@ -18,9 +18,9 @@ import statistics
 import tempfile
 import tomllib
 from bisect import bisect_left
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Sequence
 
 WINDOW_S = 0.300  # a hit further than this from every click is not a try at one
 MIN_HITS = 12

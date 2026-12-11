@@ -42,7 +42,7 @@ def test_offset_puts_the_player_on_the_beat_through_the_real_clock():
 
 
 def test_outliers_and_stray_hits_do_not_move_the_median():
-    hits = hits_at(0.030, 0.004) + [0.123, 7.777, 15.5]  # taps between clicks
+    hits = [*hits_at(0.030, 0.004), 0.123, 7.777, 15.5]  # taps between clicks
     r = analyze(CLICKS, hits)
     assert r.reliable
     assert r.median_ms == pytest.approx(30, abs=4)
@@ -123,7 +123,7 @@ def test_save_creates_the_file_and_folders(tmp_path):
 
 def test_save_refuses_a_file_it_cannot_edit_safely(tmp_path):
     path = tmp_path / "config.toml"
-    path.write_text('audio = { offset_ms = 3 }\n')  # inline table: not editable by line
+    path.write_text("audio = { offset_ms = 3 }\n")  # inline table: not editable by line
     before = path.read_text()
     with pytest.raises(ValueError):
         save_offset(path, 8)

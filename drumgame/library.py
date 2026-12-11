@@ -9,6 +9,7 @@ scanning a big library is quick; the notes are imported when a song is played.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 from dataclasses import dataclass, field
@@ -73,7 +74,9 @@ def parse_set_def(text: str) -> list[dict]:
             if mm:
                 songs[-1]["labels" if mm.group(2) == "LABEL" else "files"][int(mm.group(1))] = value
     for s in songs:
-        s["charts"] = [(s["labels"].get(n, f"Level {n}"), s["files"][n]) for n in sorted(s["files"])]
+        s["charts"] = [
+            (s["labels"].get(n, f"Level {n}"), s["files"][n]) for n in sorted(s["files"])
+        ]
     return songs
 
 
@@ -86,10 +89,8 @@ def _sibling(folder: Path, name: str | None) -> Path | None:
 def _dtx_meta(path: Path) -> dict:
     h = read_headers(path)
     bpm = None
-    try:
+    with contextlib.suppress(ValueError):
         bpm = float(h["BPM"].split()[0]) if h.get("BPM") else None
-    except ValueError:
-        pass
     return {
         "title": h.get("TITLE", ""), "artist": h.get("ARTIST", ""),
         "banner": _sibling(path.parent, h.get("PREIMAGE")),
@@ -135,13 +136,19 @@ def scan(root: str | Path) -> Library:
                     claimed.add(real.lower())
                 if not charts:
                     continue
-                meta = _safe_meta(charts[0].path, lib)
+                first_path = charts[0].path
+                assert first_path is not None
+                meta = _safe_meta(first_path, lib)
                 lib.songs.append(SongEntry(
                     block["title"] or meta.get("title") or folder.name,
                     block["artist"] or meta.get("artist", ""),
                     tuple(charts), folder, meta.get("banner"), meta.get("preview"), meta.get("bpm"),
                 ))  # fmt: skip
-        loose = [f for f in files if Path(f).suffix.lower() in CHART_SUFFIXES and f.lower() not in claimed]
+        loose = [
+            f
+            for f in files
+            if Path(f).suffix.lower() in CHART_SUFFIXES and f.lower() not in claimed
+        ]
         groups: dict[str, list[tuple[str, dict]]] = {}
         for name in loose:
             path = folder / name
@@ -149,12 +156,14 @@ def scan(root: str | Path) -> Library:
                 meta = _safe_meta(path, lib)
                 groups.setdefault(meta.get("title") or path.stem, []).append((name, meta))
             else:
-                lib.songs.append(SongEntry(path.stem, "", (ChartEntry(path.suffix[1:].upper(), path),), folder))
+                lib.songs.append(
+                    SongEntry(path.stem, "", (ChartEntry(path.suffix[1:].upper(), path),), folder)
+                )
         for title, members in groups.items():
-            charts = tuple(ChartEntry(Path(n).stem, folder / n) for n, _ in members)
+            group_charts = tuple(ChartEntry(Path(n).stem, folder / n) for n, _ in members)
             first = members[0][1]
             lib.songs.append(SongEntry(
-                title, first.get("artist", ""), charts, folder,
+                title, first.get("artist", ""), group_charts, folder,
                 first.get("banner"), first.get("preview"), first.get("bpm"),
             ))  # fmt: skip
     lib.songs.sort(key=lambda s: s.sort_key)

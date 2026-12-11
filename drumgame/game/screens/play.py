@@ -22,7 +22,7 @@ from drumgame.config import Config
 from drumgame.game import ui
 from drumgame.game.audio import AudioEngine, build_program
 from drumgame.game.clock import SongClock
-from drumgame.game.display import open_display
+from drumgame.game.display import current_surface, open_display
 from drumgame.game.highway import Highway
 from drumgame.game.judge import Judge, Judgement, Stats, grade
 from drumgame.game.metronome import click_schedule
@@ -54,7 +54,7 @@ class PlayScreen:
         screen: pygame.Surface,
         chart: Chart,
         config: Config,
-        hits: "queue.Queue[HitEvent]",
+        hits: queue.Queue[HitEvent],
         keyboard: KeyboardInput,
         midi_status: str,
         midi_connected: bool = False,
@@ -96,7 +96,9 @@ class PlayScreen:
         self._stretched: dict[float, object] = {}
         self._prep: tuple[float, threading.Thread] | None = None  # a speed being prepared
         self._prep_error: str | None = None
-        self.used_practice = False  # set once speed or a loop was in play; such a run sets no record
+        self.used_practice = (
+            False  # set once speed or a loop was in play; such a run sets no record
+        )
         if audio is not None:
             self._load_audio()
 
@@ -134,7 +136,7 @@ class PlayScreen:
 
         hw_rect = pygame.Rect(left + gauge_gap, 0, hw_w, h)
         old_hits = self.highway.hits if hasattr(self, "highway") else {}
-        self.highway = Highway(
+        self.highway: Highway = Highway(
             hw_rect, self.layout, self.notes, self.config.scroll_seconds, self.text,
             self.key_labels, self.config.reduce_motion,
         )  # fmt: skip
@@ -186,7 +188,7 @@ class PlayScreen:
         return out[0], out[1]
 
     @staticmethod
-    def _load_banner(path) -> "pygame.Surface | None":
+    def _load_banner(path) -> pygame.Surface | None:
         """The chart's banner image, or None. A bad image is not worth failing over."""
         if path is None:
             return None
@@ -195,7 +197,7 @@ class PlayScreen:
         except (pygame.error, OSError):
             return None
 
-    def _fit_banner(self, side: int) -> "pygame.Surface | None":
+    def _fit_banner(self, side: int) -> pygame.Surface | None:
         """The banner scaled to fit a `side` x `side` box, keeping its shape."""
         src = self.banner_src
         if src is None:
@@ -228,17 +230,20 @@ class PlayScreen:
         offset_s = (self.chart.audio.offset_ms if self.chart.audio else 0.0) / 1000
         # Everything in the program is in real seconds, which at `speed` are
         # 1/speed song seconds long.
+        audio = self.audio
+        assert audio is not None
         program = build_program(
-            self.audio.sample_rate,
+            audio.sample_rate,
             self.lead_in / speed,
             [(t / speed, accent) for t, accent in clicks],
             self._music_at(speed),
             offset_s / speed,
         )
-        self.audio.load(program, self.lead_in / speed, speed)
+        audio.load(program, self.lead_in / speed, speed)
 
     def _frame_at(self, song_time: float) -> int:
         """Where in the audio program a song time is."""
+        assert self.audio is not None
         return round((song_time + self.lead_in) / self.practice.speed * self.audio.sample_rate)
 
     def _sync_audio(self) -> None:
@@ -383,7 +388,7 @@ class PlayScreen:
                 if event.type == pygame.QUIT:
                     running = False
                 elif event.type == pygame.VIDEORESIZE:
-                    self.set_screen(pygame.display.get_surface())
+                    self.set_screen(current_surface())
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                     # Esc never throws a run away in one press: it pauses first.
                     if self.finished or self.clock.paused:
@@ -657,7 +662,13 @@ class PlayScreen:
             )  # fmt: skip
 
     def _draw_results(self, now: float) -> None:
-        screen, text, stats, hw, px = self.screen, self.text, self.judge.stats, self.highway, self.px
+        screen, text, stats, hw, px = (
+            self.screen,
+            self.text,
+            self.judge.stats,
+            self.highway,
+            self.px,
+        )
         screen.blit(self._shade, hw.rect.topleft)
         card = pygame.Rect(0, 0, min(px(460), hw.rect.width - px(40)), px(300))
         card.center = self._highway_point(0.5)

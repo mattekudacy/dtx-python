@@ -102,8 +102,7 @@ def import_midi(
     chart = Chart(
         title=title or path.stem,
         resolution=mid.ticks_per_beat,
-        tempos=[TempoEvent(t, bpm) for t, bpm in sorted(tempos.items())]
-        or [TempoEvent(0, 120.0)],
+        tempos=[TempoEvent(t, bpm) for t, bpm in sorted(tempos.items())] or [TempoEvent(0, 120.0)],
         time_signatures=[sigs[t] for t in sorted(sigs)] or [TimeSigEvent(0, 4, 4)],
         notes=sorted(notes.values(), key=lambda n: (n.tick, n.lane)),
         sections=sorted(sections, key=lambda s: s.tick),

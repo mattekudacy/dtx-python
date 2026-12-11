@@ -17,8 +17,8 @@ import sys
 import threading
 import time
 from collections import deque
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Callable, Sequence
 
 import numpy as np
 
@@ -45,7 +45,9 @@ def build_program(
     song time `music_start_s`; if that is before the buffer starts, the part
     that would play before it is dropped.
     """
-    click_pcm = _as_frames(render_click_track(clicks, lead_in_s, rate, CHANNELS)) if clicks else None
+    click_pcm = (
+        _as_frames(render_click_track(clicks, lead_in_s, rate, CHANNELS)) if clicks else None
+    )
     music_at = round((music_start_s + lead_in_s) * rate)
     music_end = 0
     if music is not None and len(music):

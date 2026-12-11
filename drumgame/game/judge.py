@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from enum import Enum
-from typing import Iterable
+from typing import ClassVar
 
 from drumgame.chart.model import TimedNote
 
@@ -73,7 +74,7 @@ class Gauge:
     up to the caller.
     """
 
-    CHANGE = {Judgement.PERFECT: 0.02, Judgement.GOOD: 0.01, Judgement.MISS: -0.06}
+    CHANGE: ClassVar[dict] = {Judgement.PERFECT: 0.02, Judgement.GOOD: 0.01, Judgement.MISS: -0.06}
 
     def __init__(self, value: float = 0.5) -> None:
         self.value = value

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
-from typing import Sequence
+from collections.abc import Sequence
 
 import pygame
 
@@ -44,9 +44,7 @@ class Highway:
         self.hit_y = rect.bottom - self.footer_h
         self.pps = (self.hit_y - rect.top) / scroll_seconds  # pixels per second
         self.lane_w = rect.width // len(layout.lanes)
-        self._lane_x = {
-            lane: rect.left + i * self.lane_w for i, lane in enumerate(layout.lanes)
-        }
+        self._lane_x = {lane: rect.left + i * self.lane_w for i, lane in enumerate(layout.lanes)}
         self.hits: dict[str, Hit] = {}
         self._key_labels = key_labels or {}
         # Largest judgement text that still sits inside one lane (plus a little).
@@ -129,7 +127,9 @@ class Highway:
                 surf, LANE_COLORS[lane],
                 pygame.Rect(x + px(6), h - px(5), self.lane_w - px(12), px(3)),
             )  # fmt: skip
-            text.draw(surf, LANE_LABELS[lane], ui.BODY + 4, (cx, px(26)), LANE_COLORS[lane], "center")
+            text.draw(
+                surf, LANE_LABELS[lane], ui.BODY + 4, (cx, px(26)), LANE_COLORS[lane], "center"
+            )
             key = self._key_labels.get(lane)
             if key:
                 # A key cap, so the binding reads as "press this" and not as a second name.
@@ -198,9 +198,7 @@ class Highway:
             # Alpha 95 keeps the number at about 3:1 on the lanes: readable at a
             # glance, still clearly behind the chips.
             self.text.draw(surface, str(combo), ui.DISPLAY, (r.centerx, cy), TEXT, "center", 95)
-            self.text.draw(
-                surface, "COMBO", ui.TITLE, (r.centerx, cy + px(66)), TEXT, "center", 95
-            )
+            self.text.draw(surface, "COMBO", ui.TITLE, (r.centerx, cy + px(66)), TEXT, "center", 95)
 
         if not self.reduce_motion:
             for lane, (judgement, t_hit, _) in self.hits.items():

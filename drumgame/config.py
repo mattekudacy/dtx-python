@@ -13,7 +13,6 @@ from drumgame.game.judge import HitWindows
 from drumgame.input.mapping import parse_note_map
 from drumgame.lanes import LANES, LAYOUTS, Layout
 
-
 # The UI scales to the window, but below this the text is too small to read.
 MIN_WIDTH, MIN_HEIGHT = 640, 360
 
@@ -56,7 +55,7 @@ class Config:
     layout: Layout
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> "Config":
+    def from_dict(cls, d: dict[str, Any]) -> Config:
         inp, judge, audio, video = d["input"], d["judge"], d["audio"], d["video"]
         channel = int(inp["midi_channel"])
         if not 0 <= channel <= 16:
@@ -82,9 +81,7 @@ class Config:
             debounce_s=float(inp["debounce_ms"]) / 1000,
             keyboard=keyboard,
             midi_map=parse_note_map(d["midi_map"]),
-            windows=HitWindows(
-                float(judge["perfect_ms"]) / 1000, float(judge["good_ms"]) / 1000
-            ),
+            windows=HitWindows(float(judge["perfect_ms"]) / 1000, float(judge["good_ms"]) / 1000),
             can_fail=bool(judge["can_fail"]),
             sample_rate=int(audio["sample_rate"]),
             audio_buffer=int(audio["buffer"]),

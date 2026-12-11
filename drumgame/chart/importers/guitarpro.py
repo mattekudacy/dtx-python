@@ -29,8 +29,12 @@ class GpImport:
         from collections import Counter
 
         counts = Counter(n.lane for n in self.chart.notes)
-        lanes = ", ".join(f"{lane} {n}" for lane, n in sorted(counts.items(), key=lambda kv: -kv[1]))
-        return f"imported {len(self.chart.notes)} notes from {self.track_name!r} ({lanes or 'none'})"
+        lanes = ", ".join(
+            f"{lane} {n}" for lane, n in sorted(counts.items(), key=lambda kv: -kv[1])
+        )
+        return (
+            f"imported {len(self.chart.notes)} notes from {self.track_name!r} ({lanes or 'none'})"
+        )
 
 
 def play_order(headers) -> list[int]:
@@ -118,7 +122,7 @@ def import_guitarpro(path: str | Path, track: int | None = None) -> GpImport:
     time_sigs: list[TimeSigEvent] = []
     sections: list[Section] = []
     previous = None
-    for at, idx in zip(starts, order):
+    for at, idx in zip(starts, order, strict=False):
         h = headers[idx]
         sig = (h.timeSignature.numerator, h.timeSignature.denominator.value)
         if sig != previous:
@@ -129,7 +133,7 @@ def import_guitarpro(path: str | Path, track: int | None = None) -> GpImport:
 
     notes: set[tuple[int, str, bool]] = set()
     unmapped: dict[int, int] = {}
-    for at, idx in zip(starts, order):
+    for at, idx in zip(starts, order, strict=False):
         measure = chosen.measures[idx]
         base = headers[idx].start
         for voice in measure.voices:
@@ -149,7 +153,7 @@ def import_guitarpro(path: str | Path, track: int | None = None) -> GpImport:
 
     tempos: dict[int, float] = {0: float(song.tempo)}
     for t in song.tracks:  # a tempo change is song-wide, whichever track holds it
-        for at, idx in zip(starts, order):
+        for at, idx in zip(starts, order, strict=False):
             base = headers[idx].start
             for voice in t.measures[idx].voices:
                 for beat in voice.beats:

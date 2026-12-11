@@ -1,12 +1,14 @@
+import itertools
+
 import numpy as np
 import pytest
 
+from drumgame.chart.model import TimedNote
 from drumgame.game.audio import AudioEngine
 from drumgame.game.clock import SongClock
 from drumgame.game.judge import Judge, Judgement
 from drumgame.game.practice import Practice
 from drumgame.game.stretch import stretch
-from drumgame.chart.model import TimedNote
 
 BARS = [0.0, 2.0, 4.0, 6.0, 8.0]  # four bars of two seconds
 
@@ -88,7 +90,9 @@ def test_judge_window_ignores_notes_outside_and_restarts_cleanly():
     assert j.hit("snare", 1.0).judgement is Judgement.STRAY  # a hit on an outside note
     assert j.hit("snare", 3.02).judgement is Judgement.PERFECT
     j.update(20.0)
-    assert j.stats.miss == 1 and j.results[0] is None and j.results[3] is None  # only note 5.0 missed
+    assert (
+        j.stats.miss == 1 and j.results[0] is None and j.results[3] is None
+    )  # only note 5.0 missed
     assert j.finished
     j.restart()  # back to the whole song
     assert j.stats.total == 4 and j.stats.perfect == 0 and j.results == [None] * 4
@@ -121,7 +125,9 @@ def test_clock_rate_with_offset_and_audio_observation():
     # the card plays song time 4.0 at this moment; at half speed that took 8 real seconds
     clock.observe(4.0, ft.t + 8.0)
     ft.t += 8.0
-    assert clock.now() == pytest.approx(4.0 + 0.040 * 0.5)  # latency is real time: half as much song
+    assert clock.now() == pytest.approx(
+        4.0 + 0.040 * 0.5
+    )  # latency is real time: half as much song
 
 
 # -- the engine at a different speed ------------------------------------------
@@ -130,11 +136,15 @@ def test_clock_rate_with_offset_and_audio_observation():
 def test_engine_reports_song_time_at_the_stretched_speed_and_can_start_midway():
     t = [10.0]
     eng = AudioEngine(8000, 800, time_fn=lambda: t[0])
-    eng.load(np.zeros((8000 * 20, 2), np.int16), lead_in_s=4.0, speed=0.5)  # 4 s of program = 2 s of song
+    eng.load(
+        np.zeros((8000 * 20, 2), np.int16), lead_in_s=4.0, speed=0.5
+    )  # 4 s of program = 2 s of song
     eng.play(start_frame=8000 * 10)  # 10 s into the program
     eng.render(800)
-    (song_time, perf), = eng.drain_observations()
-    assert song_time == pytest.approx((10.0 - 4.0 - 0.1) * 0.5)  # (program time - lead-in - latency) * speed
+    ((song_time, _perf),) = eng.drain_observations()
+    assert song_time == pytest.approx(
+        (10.0 - 4.0 - 0.1) * 0.5
+    )  # (program time - lead-in - latency) * speed
 
 
 # -- stretching ---------------------------------------------------------------
@@ -191,7 +201,7 @@ def test_stretched_events_stay_where_they_belong_from_start_to_end():
     env = np.convolve(np.abs(out[:, 0].astype(np.float32)), np.ones(40) / 40, mode="same")
     above = env > 600
     idx = np.flatnonzero(above[1:] & ~above[:-1]) + 1
-    onsets = [idx[0]] + [i for a, i in zip(idx, idx[1:]) if i - a > 0.1 * rate]
+    onsets = [idx[0]] + [i for a, i in itertools.pairwise(idx) if i - a > 0.1 * rate]
     found = np.array(onsets[: len(times)]) / rate
     assert len(onsets) == len(times)
     assert np.abs(found - times / 0.7).max() < 0.030  # 30 ms; it was 100+ with a rounded hop
@@ -347,7 +357,7 @@ def test_gauge_failure_is_off_while_practising(make_screen):
 
 
 def test_practice_screen_draws_every_state(make_screen):
-    screen, pygame = make_screen(engine=True)
+    screen, _pygame = make_screen(engine=True)
     screen.start()
     screen.draw(0.5, 0.0)
     screen.practice.nudge_speed(-1, 0.0)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from collections import deque
-from typing import Callable
+from collections.abc import Callable
 
 # Audio callbacks are only ever late, never early, so of the last few readings
 # of "where is the anchor" the smallest is the most truthful one.

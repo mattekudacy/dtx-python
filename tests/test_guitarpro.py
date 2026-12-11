@@ -11,7 +11,9 @@ from drumgame.chart.timing import chart_tempo_map  # noqa: E402
 Q = 960  # ticks in a quarter note
 
 
-def make_gp(path, measures, tempo=120, title="Song", artist="Band", extra_tracks=(), percussion=True):
+def make_gp(
+    path, measures, tempo=120, title="Song", artist="Band", extra_tracks=(), percussion=True
+):
     """Write a .gp5 with a drum track. Each measure is a dict:
     beats=[(offset, midi_note, duration_value, flags)], num, den, open, close, alt, marker,
     tempo (a tempo change on its first beat), voice (1 or 2)."""
@@ -20,7 +22,9 @@ def make_gp(path, measures, tempo=120, title="Song", artist="Band", extra_tracks
     track = song.tracks[0]
     track.name = "Drums"
     track.isPercussionTrack = percussion
-    track.channel.channel = track.channel.effectChannel = 9 if percussion else 0  # 9 is the drum channel
+    track.channel.channel = track.channel.effectChannel = (
+        9 if percussion else 0
+    )  # 9 is the drum channel
     for name in extra_tracks:
         extra = m.Track(song, number=len(song.tracks) + 1, name=name, isPercussionTrack=True)
         song.tracks.append(extra)
@@ -42,7 +46,9 @@ def make_gp(path, measures, tempo=120, title="Song", artist="Band", extra_tracks
         voice = track.measures[-1].voices[spec.get("voice", 1) - 1]
         for k, (off, key, dur, *flags) in enumerate(spec.get("beats", [])):
             flags = flags[0] if flags else ()
-            beat = m.Beat(voice, start=cur + off, duration=m.Duration(value=dur), status=m.BeatStatus.normal)
+            beat = m.Beat(
+                voice, start=cur + off, duration=m.Duration(value=dur), status=m.BeatStatus.normal
+            )
             if "rest" in flags:
                 beat.status = m.BeatStatus.rest
             else:
@@ -53,7 +59,9 @@ def make_gp(path, measures, tempo=120, title="Song", artist="Band", extra_tracks
                     note.effect.ghostNote = True
                 beat.notes.append(note)
             if k == 0 and spec.get("tempo"):
-                beat.effect.mixTableChange = m.MixTableChange(tempo=m.MixTableItem(value=spec["tempo"]))
+                beat.effect.mixTableChange = m.MixTableChange(
+                    tempo=m.MixTableItem(value=spec["tempo"])
+                )
             voice.beats.append(beat)
         cur += header.length
     guitarpro.write(song, str(path), version=(5, 1, 0))
@@ -70,7 +78,13 @@ def test_notes_land_on_gm_lanes_at_gp_ticks(tmp_path):
         {"beats": [(0, 51, 4)]},
     ])  # fmt: skip
     r = import_guitarpro(path)
-    assert lanes(r) == [(0, "kick"), (Q, "snare"), (2 * Q, "hihat"), (2 * Q + Q // 2, "crash_l"), (4 * Q, "ride")]
+    assert lanes(r) == [
+        (0, "kick"),
+        (Q, "snare"),
+        (2 * Q, "hihat"),
+        (2 * Q + Q // 2, "crash_l"),
+        (4 * Q, "ride"),
+    ]
     assert r.chart.resolution == Q and r.chart.title == "Song" and r.chart.artist == "Band"
     assert r.warnings == [] and r.track_name == "Drums"
 
@@ -132,8 +146,7 @@ def test_repeat_with_alternative_endings(tmp_path):
 
 def _headers(*specs):
     return [
-        SimpleNamespace(isRepeatOpen=o, repeatClose=c, repeatAlternative=a)
-        for o, c, a in specs
+        SimpleNamespace(isRepeatOpen=o, repeatClose=c, repeatAlternative=a) for o, c, a in specs
     ]
 
 

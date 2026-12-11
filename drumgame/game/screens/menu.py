@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import threading
 import time
+from typing import Any
 
 import pygame
 
 from drumgame.game import ui
 from drumgame.game.audio import AudioEngine, build_program, load_music
-from drumgame.game.display import open_display
+from drumgame.game.display import current_surface, open_display
 from drumgame.library import ChartEntry, SongEntry
 from drumgame.scores import Scores
 
@@ -59,7 +60,7 @@ class MenuScreen:
         self._preview_since = 0.0
         self._preview_gen = 0
         self._preview_started = False
-        self._decoded: tuple[int, object] | None = None
+        self._decoded: tuple[int, Any] | None = None
         self.set_screen(screen)
 
     # -- layout --------------------------------------------------------------
@@ -132,7 +133,7 @@ class MenuScreen:
                     if event.type == pygame.QUIT:
                         running = False
                     elif event.type == pygame.VIDEORESIZE:
-                        self.set_screen(pygame.display.get_surface())
+                        self.set_screen(current_surface())
                     elif event.type == pygame.KEYDOWN:
                         key = event.key
                         if key == pygame.K_ESCAPE:
@@ -259,10 +260,15 @@ class MenuScreen:
             current = i == self.selected
             if current:
                 ui.panel(screen, row, px(8))
-                pygame.draw.rect(screen, ui.ACCENT, pygame.Rect(row.left, row.top + px(8), px(4), row.height - px(16)))
+                pygame.draw.rect(
+                    screen,
+                    ui.ACCENT,
+                    pygame.Rect(row.left, row.top + px(8), px(4), row.height - px(16)),
+                )
             inner = row.width - px(36)
-            text.draw(screen, text.fit(song.title, ui.TITLE, inner), ui.TITLE,
-                      (row.left + px(20), row.top + px(6)), ui.TEXT if current else ui.TEXT_DIM)  # fmt: skip
+            title_color = ui.TEXT if current else ui.TEXT_DIM
+            title = text.fit(song.title, ui.TITLE, inner)
+            text.draw(screen, title, ui.TITLE, (row.left + px(20), row.top + px(6)), title_color)
             sub = song.artist or " "
             n = len(song.charts)
             if n > 1:
@@ -303,7 +309,9 @@ class MenuScreen:
                 x, y = r.left, y + px(46)
             chip = pygame.Rect(x, y, w, px(38))
             pygame.draw.rect(screen, ui.ACCENT if chosen else ui.TRACK, chip, border_radius=px(8))
-            text.draw(screen, label, ui.BODY, chip.center, ui.BG if chosen else ui.TEXT_DIM, "center")
+            text.draw(
+                screen, label, ui.BODY, chip.center, ui.BG if chosen else ui.TEXT_DIM, "center"
+            )
             x += w + px(10)
         y += px(62)
 
@@ -313,9 +321,14 @@ class MenuScreen:
         else:
             text.draw(screen, f"Best  {best.grade}", ui.TITLE, (r.left, y))
             detail = f"{best.accuracy * 100:.1f}%    {best.score} points    combo {best.max_combo}"
-            text.draw(screen, text.fit(detail, ui.BODY, r.width), ui.BODY, (r.left, y + px(44)), ui.TEXT_DIM)
+            text.draw(
+                screen,
+                text.fit(detail, ui.BODY, r.width),
+                ui.BODY,
+                (r.left, y + px(44)),
+                ui.TEXT_DIM,
+            )
         if len(self.songs) == 1 and self.songs_dir:
             note = f"Put charts in {self.songs_dir} to see them here."
             text.draw(screen, text.fit(note, ui.CAPTION, r.width), ui.CAPTION,
                       (r.left, r.bottom - px(8)), ui.TEXT_DIM, "bottomleft")  # fmt: skip
-

@@ -8,7 +8,7 @@ the start is the beginning of the bar you are in, the end is the end of it.
 from __future__ import annotations
 
 from bisect import bisect_right
-from typing import Sequence
+from collections.abc import Sequence
 
 SPEED_STEP = 0.05
 MIN_SPEED, MAX_SPEED = 0.5, 1.0

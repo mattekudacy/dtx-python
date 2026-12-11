@@ -19,7 +19,7 @@ from drumgame.game import ui
 from drumgame.game.audio import AudioEngine, build_program
 from drumgame.game.calibration import Calibration, analyze, pair_hits
 from drumgame.game.clock import SongClock
-from drumgame.game.display import open_display
+from drumgame.game.display import current_surface, open_display
 from drumgame.game.metronome import click_schedule
 from drumgame.input.events import HitEvent
 from drumgame.input.keyboard_in import KeyboardInput
@@ -37,7 +37,7 @@ class CalibrateScreen:
         self,
         screen: pygame.Surface,
         config: Config,
-        hits: "queue.Queue[HitEvent]",
+        hits: queue.Queue[HitEvent],
         keyboard: KeyboardInput,
         midi_status: str,
         midi_connected: bool,
@@ -111,7 +111,7 @@ class CalibrateScreen:
                 if event.type == pygame.QUIT:
                     running = False
                 elif event.type == pygame.VIDEORESIZE:
-                    self.set_screen(pygame.display.get_surface())
+                    self.set_screen(current_surface())
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                     running = False
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
@@ -170,7 +170,8 @@ class CalibrateScreen:
         screen.fill(ui.BG)
         text.draw(screen, "Latency calibration", ui.TITLE, (cx, px(52)), anchor="midtop")
         text.draw(
-            screen, text.fit("Hit any pad on every click. Stay with the sound.", ui.BODY, w - px(64)),
+            screen,
+            text.fit("Hit any pad on every click. Stay with the sound.", ui.BODY, w - px(64)),
             ui.BODY, (cx, px(100)), ui.TEXT_DIM, "midtop",
         )  # fmt: skip
 
@@ -222,7 +223,9 @@ class CalibrateScreen:
             sign = "+" if r.offset_ms > 0 else ""
             text.draw(screen, f"{sign}{r.offset_ms}", ui.SCORE, center, anchor="center")
             y = center[1] + px(150)
-            text.draw(screen, "ms  suggested offset", ui.BODY, (center[0], y), ui.TEXT_DIM, "midtop")
+            text.draw(
+                screen, "ms  suggested offset", ui.BODY, (center[0], y), ui.TEXT_DIM, "midtop"
+            )
             side = "late" if r.median_ms > 0 else "early"
             if abs(r.median_ms) < 5:
                 detail = "You were on the beat already."

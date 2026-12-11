@@ -70,7 +70,10 @@ def needs_cjk(text: str) -> bool:
     """True if any character is outside what Barlow covers: kana, CJK ideographs,
     Hangul, CJK punctuation and full-width forms."""
     return any(
-        0x1100 <= o <= 0x11FF or 0x2E80 <= o <= 0xD7AF or 0xF900 <= o <= 0xFAFF or 0xFF00 <= o <= 0xFFEF
+        0x1100 <= o <= 0x11FF
+        or 0x2E80 <= o <= 0xD7AF
+        or 0xF900 <= o <= 0xFAFF
+        or 0xFF00 <= o <= 0xFFEF
         for o in map(ord, text)
     )
 
@@ -109,7 +112,7 @@ JUDGE_COLORS: dict[Judgement, Color] = {
 
 def mix(a: Color, b: Color, t: float) -> Color:
     """Blend from `a` (t=0) to `b` (t=1)."""
-    return tuple(round(x + (y - x) * t) for x, y in zip(a, b))  # type: ignore[return-value]
+    return tuple(round(x + (y - x) * t) for x, y in zip(a, b, strict=True))  # type: ignore[return-value]
 
 
 class Text:
@@ -217,7 +220,7 @@ class Text:
         widths = [cell if ch.isdigit() else font.size(ch)[0] for ch in text]
         x = round(pos[0]) - (sum(widths) if align == "right" else 0)
         y = round(pos[1])
-        for i, (ch, w) in enumerate(zip(text, widths)):
+        for i, (ch, w) in enumerate(zip(text, widths, strict=True)):
             surf = self.render(ch, size, TEXT_FAINT if i < faint else color)
             target.blit(surf, surf.get_rect(midtop=(x + w // 2, y)))
             x += w

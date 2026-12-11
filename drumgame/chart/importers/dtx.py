@@ -64,14 +64,18 @@ class DtxImport:
 
     def summary(self) -> str:
         counts = Counter(n.lane for n in self.chart.notes)
-        lanes = ", ".join(f"{lane} {n}" for lane, n in sorted(counts.items(), key=lambda kv: -kv[1]))
+        lanes = ", ".join(
+            f"{lane} {n}" for lane, n in sorted(counts.items(), key=lambda kv: -kv[1])
+        )
         return f"imported {len(self.chart.notes)} notes ({lanes or 'none'})"
 
 
 def read_text(path: Path) -> str:
     raw = path.read_bytes()
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
-        return raw.decode("utf-16")  # newer tools write UTF-16; Shift-JIS would accept it as garbage
+        return raw.decode(
+            "utf-16"
+        )  # newer tools write UTF-16; Shift-JIS would accept it as garbage
     for encoding in ("utf-8-sig", "cp932"):  # older files are Shift-JIS
         try:
             return raw.decode(encoding)
@@ -100,7 +104,9 @@ def find_file(folder: Path, name: str) -> str | None:
     found: list[str] = []
     for part in parts:
         try:
-            match = next((e.name for e in current.iterdir() if e.name.lower() == part.lower()), None)
+            match = next(
+                (e.name for e in current.iterdir() if e.name.lower() == part.lower()), None
+            )
         except OSError:
             return None
         if match is None:
@@ -168,20 +174,22 @@ def import_dtx(path: str | Path) -> DtxImport:
     starts: dict[int, int] = {}
     measure_ticks: dict[int, int] = {}
     tick = 0
-    for m in range(last_measure + 1):
-        starts[m] = tick
-        measure_ticks[m] = max(1, round(RESOLUTION * 4 * lengths[m]))
-        tick += measure_ticks[m]
+    for mi in range(last_measure + 1):
+        starts[mi] = tick
+        measure_ticks[mi] = max(1, round(RESOLUTION * 4 * lengths[mi]))
+        tick += measure_ticks[mi]
 
     time_sigs: list[TimeSigEvent] = []
     previous: tuple[int, int] | None = None
-    for m in range(last_measure + 1):
-        sig = _signature(lengths[m])
+    for mi in range(last_measure + 1):
+        sig = _signature(lengths[mi])
         if sig is None:
-            warnings.append(f"measure {m}: length {lengths[m]:g} is not a time signature; using 4/4")
+            warnings.append(
+                f"measure {mi}: length {lengths[mi]:g} is not a time signature; using 4/4"
+            )
             sig = (4, 4)
         if sig != previous:
-            time_sigs.append(TimeSigEvent(starts[m], *sig))
+            time_sigs.append(TimeSigEvent(starts[mi], *sig))
             previous = sig
 
     bpm_table = {
@@ -199,7 +207,9 @@ def import_dtx(path: str | Path) -> DtxImport:
         if channel == MEASURE_LENGTH_CHANNEL:
             continue
         data = data.upper()
-        if len(data) % 2 or not all(_BASE36.fullmatch(data[i : i + 2]) for i in range(0, len(data), 2)):
+        if len(data) % 2 or not all(
+            _BASE36.fullmatch(data[i : i + 2]) for i in range(0, len(data), 2)
+        ):
             bad_data += 1
             continue
         slots = [data[i : i + 2] for i in range(0, len(data), 2)]

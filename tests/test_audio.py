@@ -142,7 +142,9 @@ def _write_wav(path, seconds, rate=22050, freq=440):
         w.setframerate(rate)
         w.writeframes(
             b"".join(
-                int(8000 * math.sin(2 * math.pi * freq * i / rate)).to_bytes(2, "little", signed=True)
+                int(8000 * math.sin(2 * math.pi * freq * i / rate)).to_bytes(
+                    2, "little", signed=True
+                )
                 for i in range(int(seconds * rate))
             )
         )

@@ -59,9 +59,7 @@ class Chart:
     artist: str = ""
     resolution: int = DEFAULT_RESOLUTION
     tempos: list[TempoEvent] = field(default_factory=lambda: [TempoEvent(0, 120.0)])
-    time_signatures: list[TimeSigEvent] = field(
-        default_factory=lambda: [TimeSigEvent(0, 4, 4)]
-    )
+    time_signatures: list[TimeSigEvent] = field(default_factory=lambda: [TimeSigEvent(0, 4, 4)])
     notes: list[Note] = field(default_factory=list)
     sections: list[Section] = field(default_factory=list)
     audio: AudioRef | None = None
@@ -112,7 +110,7 @@ class Chart:
         return d
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> "Chart":
+    def from_dict(cls, d: dict[str, Any]) -> Chart:
         audio = d.get("audio")
         return cls(
             title=d.get("title", "Untitled"),
@@ -140,5 +138,5 @@ class Chart:
         Path(path).write_text(json.dumps(self.to_dict(), indent=1) + "\n", encoding="utf-8")
 
     @classmethod
-    def load(cls, path: str | Path) -> "Chart":
+    def load(cls, path: str | Path) -> Chart:
         return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))

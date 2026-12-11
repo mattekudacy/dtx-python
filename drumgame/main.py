@@ -21,8 +21,10 @@ def build_parser() -> argparse.ArgumentParser:
         prog="drumgame", description="A rhythm game for electronic drums over MIDI."
     )
     p.add_argument(
-        "chart", nargs="?",
-        help="chart .json, .dtx, .gp3/.gp4/.gp5 or MIDI file (.mid); without one, the song menu opens",
+        "chart",
+        nargs="?",
+        help="chart .json, .dtx, .gp3/.gp4/.gp5 or MIDI file (.mid); "
+        "without one, the song menu opens",
     )
     p.add_argument("--config", help="config TOML file (default: ~/.config/drumgame/config.toml)")
     p.add_argument("--port", help="substring of the MIDI input port name to open")
@@ -83,19 +85,19 @@ def load_chart(path: str | None, track: int | None = None) -> Chart:
     if Path(path).suffix.lower() in (".gp3", ".gp4", ".gp5", ".gp", ".gpx"):
         from drumgame.chart.importers.guitarpro import import_guitarpro
 
-        result = import_guitarpro(path, track)
-        for warning in result.warnings:
+        gp = import_guitarpro(path, track)
+        for warning in gp.warnings:
             print(f"warning: {warning}", file=sys.stderr)
-        print(result.summary(), file=sys.stderr)
-        return result.chart
+        print(gp.summary(), file=sys.stderr)
+        return gp.chart
     if Path(path).suffix.lower() == ".dtx":
         from drumgame.chart.importers.dtx import import_dtx
 
-        result = import_dtx(path)
-        for warning in result.warnings:
+        dtx = import_dtx(path)
+        for warning in dtx.warnings:
             print(f"warning: {warning}", file=sys.stderr)
-        print(result.summary(), file=sys.stderr)
-        return result.chart
+        print(dtx.summary(), file=sys.stderr)
+        return dtx.chart
     return Chart.load(path)
 
 
@@ -121,7 +123,9 @@ def load_backing_track(chart: Chart, chart_path: str | None, rate: int):
 
     path = Path(chart_path).resolve().parent / chart.audio.file
     if not path.is_file():
-        print(f"warning: backing track {str(path)!r} not found; playing without it", file=sys.stderr)
+        print(
+            f"warning: backing track {str(path)!r} not found; playing without it", file=sys.stderr
+        )
         return None
     print(f"loading {path.name} ...", flush=True)
     try:
@@ -221,9 +225,9 @@ class Session:
     @property
     def surface(self):
         """The window's surface now (a screen may have toggled fullscreen)."""
-        import pygame
+        from drumgame.game.display import current_surface
 
-        return pygame.display.get_surface()
+        return current_surface()
 
     def caption(self, text: str) -> None:
         import pygame
@@ -338,7 +342,9 @@ def menu(config: Config, args) -> int:
                 chart = load_chart(path, args.track)
             except (OSError, ValueError, KeyError) as exc:
                 print(f"could not load {entry.path}: {exc}", file=sys.stderr)
-                screen.show_message(f"Could not load {entry.path.name if entry.path else 'chart'}: {exc}")
+                screen.show_message(
+                    f"Could not load {entry.path.name if entry.path else 'chart'}: {exc}"
+                )
                 continue
             session.play_chart(chart, path, scores)
             screen.set_screen(session.surface)

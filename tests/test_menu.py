@@ -100,7 +100,7 @@ def test_key_repeat_is_off_again_after_the_menu_closes(env):
 
 
 def test_scores_and_messages_are_drawn(env):
-    build, press, pg = env
+    build, _press, _pg = env
     menu = build([demo_song(), *SONGS])
     menu.scores.record(SONGS[0].charts[0].path, Best(1000, 0.9, "A", 10))
     menu.selected = 1
@@ -115,7 +115,7 @@ def test_scores_and_messages_are_drawn(env):
 
 
 def test_long_lists_scroll_and_a_missing_banner_is_fine(env, tmp_path):
-    build, press, pg = env
+    build, _press, _pg = env
     (tmp_path / "bad.png").write_bytes(b"not an image")
     many = [song(f"Song {i:02}", banner=tmp_path / "bad.png") for i in range(40)]
     menu = build(many)
@@ -125,11 +125,10 @@ def test_long_lists_scroll_and_a_missing_banner_is_fine(env, tmp_path):
 
 
 def test_preview_plays_after_a_rest_stops_on_move_and_survives_a_bad_clip(env, tmp_path):
-    build, press, pg = env
+    build, _press, _pg = env
     miniaudio = pytest.importorskip("miniaudio")
     import wave
 
-    from drumgame.game import screens
     from drumgame.game.audio import AudioEngine
 
     wav = tmp_path / "clip.wav"
@@ -181,7 +180,9 @@ def quiet_main(monkeypatch, tmp_path):
     return main
 
 
-def test_menu_loop_plays_what_is_chosen_and_survives_a_broken_chart(quiet_main, monkeypatch, tmp_path, capsys):
+def test_menu_loop_plays_what_is_chosen_and_survives_a_broken_chart(
+    quiet_main, monkeypatch, tmp_path, capsys
+):
     main = quiet_main
     songs = tmp_path / "songs"
     songs.mkdir()
@@ -234,7 +235,9 @@ def test_a_score_is_recorded_only_for_an_ordinary_finished_run(
     import drumgame.game.screens.play as play
     from drumgame.chart.demo import rock_beat
 
-    stats = SimpleNamespace(score=900, accuracy=0.9, max_combo=7, total=total, perfect=1, good=1, miss=0, stray=0)
+    stats = SimpleNamespace(
+        score=900, accuracy=0.9, max_combo=7, total=total, perfect=1, good=1, miss=0, stray=0
+    )
 
     class FakePlay:
         def __init__(self, *a, **k):
@@ -253,11 +256,15 @@ def test_a_score_is_recorded_only_for_an_ordinary_finished_run(
     assert (scores.best(None) is not None) is recorded
 
 
-def test_no_chart_argument_opens_the_menu_and_a_chart_goes_straight_to_play(quiet_main, monkeypatch):
+def test_no_chart_argument_opens_the_menu_and_a_chart_goes_straight_to_play(
+    quiet_main, monkeypatch
+):
     main = quiet_main
     calls = []
     monkeypatch.setattr(main, "menu", lambda config, args: calls.append("menu") or 0)
-    monkeypatch.setattr(main, "play", lambda config, args, chart, path=None: calls.append("play") or 0)
+    monkeypatch.setattr(
+        main, "play", lambda config, args, chart, path=None: calls.append("play") or 0
+    )
     assert main.main([]) == 0
     assert main.main(["--save-chart", "/dev/null"]) == 0  # the built-in beat, saved: no menu
     assert main.main(["whatever-does-not-exist.dtx"]) == 2
