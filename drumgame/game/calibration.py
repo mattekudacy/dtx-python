@@ -12,15 +12,10 @@ No pygame in here.
 
 from __future__ import annotations
 
-import os
-import re
 import statistics
-import tempfile
-import tomllib
 from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
 
 WINDOW_S = 0.300  # a hit further than this from every click is not a try at one
 MIN_HITS = 12
@@ -102,57 +97,3 @@ def analyze(
         reliable=problem is None,
         problem=problem,
     )
-
-
-# -- saving ------------------------------------------------------------------
-
-_SECTION = re.compile(r"^\s*\[([^\[\]]+)\]\s*(#.*)?$")
-_KEY = re.compile(r"^\s*offset_ms\s*=")
-
-
-def with_audio_offset(text: str, offset_ms: int) -> str:
-    """`text` (a config TOML) with `[audio] offset_ms` set; the rest is untouched."""
-    new_line = f"offset_ms = {int(offset_ms)}"
-    lines = text.splitlines()
-    section: str | None = None
-    header_at: int | None = None
-    for i, line in enumerate(lines):
-        m = _SECTION.match(line)
-        if m:
-            section = m.group(1).strip()
-            if section == "audio" and header_at is None:
-                header_at = i
-        elif section == "audio" and _KEY.match(line):
-            lines[i] = new_line
-            return "\n".join(lines) + "\n"
-    if header_at is not None:
-        lines.insert(header_at + 1, new_line)
-    else:
-        if lines and lines[-1].strip():
-            lines.append("")
-        lines += ["[audio]", new_line]
-    return "\n".join(lines) + "\n"
-
-
-def save_offset(path: str | Path, offset_ms: int) -> None:
-    """Write `[audio] offset_ms` into the config file at `path`, creating it if
-    needed. The result is parsed back before anything is replaced, so a file
-    this cannot edit safely is left alone and ValueError is raised."""
-    path = Path(path)
-    old = path.read_text("utf-8") if path.exists() else ""
-    new = with_audio_offset(old, offset_ms)
-    try:
-        ok = tomllib.loads(new).get("audio", {}).get("offset_ms") == int(offset_ms)
-    except tomllib.TOMLDecodeError as exc:
-        raise ValueError(f"{path} is not valid TOML after the edit: {exc}") from exc
-    if not ok:
-        raise ValueError(f"could not set audio.offset_ms in {path}; edit it by hand")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".config-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            f.write(new)
-        os.replace(tmp, path)
-    except BaseException:
-        os.unlink(tmp)
-        raise

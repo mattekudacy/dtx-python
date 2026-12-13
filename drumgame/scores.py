@@ -1,6 +1,6 @@
 """Best scores, kept in a small JSON file so the menu can show them.
 
-Only an ordinary finished run counts: not a failed one, and not one where you
+Only an ordinary finished run counts: not one quit early, and not one where you
 slowed the song down or looped a section.
 """
 

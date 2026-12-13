@@ -19,8 +19,8 @@ from drumgame.game import ui
 from drumgame.game.audio import AudioEngine, build_program
 from drumgame.game.calibration import Calibration, analyze, pair_hits
 from drumgame.game.clock import SongClock
-from drumgame.game.display import current_surface, open_display
 from drumgame.game.metronome import click_schedule
+from drumgame.game.screens.base import Screen
 from drumgame.input.events import HitEvent
 from drumgame.input.keyboard_in import KeyboardInput
 
@@ -32,7 +32,7 @@ PULSE_S = 0.28  # how long the circle takes to fade after a click
 LIVE_AFTER = 4  # hits before the running reading appears
 
 
-class CalibrateScreen:
+class CalibrateScreen(Screen):
     def __init__(
         self,
         screen: pygame.Surface,
@@ -48,7 +48,6 @@ class CalibrateScreen:
         self.keyboard = keyboard
         self.midi_status = midi_status
         self.midi_connected = midi_connected
-        self.fullscreen = bool(screen.get_flags() & pygame.FULLSCREEN)
 
         beats = WARMUP_BEATS + COUNTED_BEATS
         chart = Chart(
@@ -74,16 +73,7 @@ class CalibrateScreen:
         self.hit_times: list[float] = []
         self.result: Calibration | None = None
         self.accepted = False
-        self.set_screen(screen)
-
-    def set_screen(self, screen: pygame.Surface) -> None:
-        self.screen = screen
-        w, h = screen.get_size()
-        self.text = ui.Text(ui.fit_scale(w, h, self.config.ui_scale))
-
-    def toggle_fullscreen(self) -> None:
-        self.fullscreen = not self.fullscreen
-        self.set_screen(open_display(self.config.width, self.config.height, self.fullscreen))
+        super().__init__(screen, config)
 
     # -- running -------------------------------------------------------------
 
@@ -110,12 +100,10 @@ class CalibrateScreen:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     running = False
-                elif event.type == pygame.VIDEORESIZE:
-                    self.set_screen(current_surface())
+                elif self.system_event(event):
+                    pass
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                     running = False
-                elif event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
-                    self.toggle_fullscreen()
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN:
                     if self.result is not None and self.result.reliable:
                         self.accepted = True

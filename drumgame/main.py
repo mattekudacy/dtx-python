@@ -40,9 +40,6 @@ def build_parser() -> argparse.ArgumentParser:
         "--ui-scale", type=float, metavar="N", help="UI size multiplier, 0.5 to 2.0 (default 1.0)"
     )
     p.add_argument(
-        "--no-fail", action="store_true", help="keep playing when the gauge empties (practice)"
-    )
-    p.add_argument(
         "--track", type=int, metavar="N",
         help="for Guitar Pro files: the track number to play (default: the first drum track)",
     )  # fmt: skip
@@ -63,6 +60,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--list-ports", action="store_true", help="list MIDI input ports and exit")
     p.add_argument(
         "--monitor", action="store_true", help="print incoming MIDI hits (no game window)"
+    )
+    p.add_argument(
+        "--learn",
+        action="store_true",
+        help="learn mode: hit each pad so the game records which MIDI notes it sends",
+    )
+    p.add_argument(
+        "--reset-saved",
+        action="store_true",
+        help="forget the learned note map and calibration, then exit",
     )
     p.add_argument(
         "--save-chart", metavar="OUT.json", help="write the loaded chart as JSON and exit"
@@ -255,7 +262,7 @@ class Session:
             f"score {stats.score}  perfect {stats.perfect}  good {stats.good}  "
             f"miss {stats.miss}  stray {stats.stray}  max combo {stats.max_combo}"
         )
-        counts = screen.finished and not screen.failed and not screen.used_practice
+        counts = screen.finished and not screen.used_practice
         if scores is not None and counts and stats.total > 0:
             best = Best(stats.score, stats.accuracy, grade(stats.accuracy), stats.max_combo)
             if scores.record(Path(chart_path) if chart_path else None, best):
@@ -273,8 +280,7 @@ class Session:
 
 
 def calibrate(config: Config, args) -> int:
-    from drumgame.config import user_config_path
-    from drumgame.game.calibration import save_offset
+    from drumgame import saved
     from drumgame.game.screens.calibrate import CalibrateScreen
 
     session = Session(config, args, "drumgame - calibration")
@@ -296,10 +302,9 @@ def calibrate(config: Config, args) -> int:
     if not accepted:
         print("not saved")
         return 0 if result.reliable else 1
-    path = Path(args.config) if args.config else user_config_path()
     try:
-        save_offset(path, result.offset_ms)
-    except (OSError, ValueError) as exc:
+        path = saved.save({"audio": {"offset_ms": result.offset_ms}})
+    except OSError as exc:
         print(f"could not save: {exc}", file=sys.stderr)
         print(f"set it by hand: [audio] offset_ms = {result.offset_ms}", file=sys.stderr)
         return 1
@@ -354,6 +359,41 @@ def menu(config: Config, args) -> int:
     return 0
 
 
+def learn(config: Config, args) -> int:
+    from drumgame import saved
+    from drumgame.game.screens.learn import LearnScreen
+
+    notes: queue.Queue = queue.Queue()
+
+    def listener(note, velocity, channel, lane, status):
+        if status != "filtered":  # respect the configured channel, ignore the old map
+            notes.put((note, velocity))
+
+    midi = open_midi(config, args, queue.Queue(), listener)
+    if midi.port_name is None:
+        print(f"learn mode needs the kit: could not open a MIDI input ({midi.error})",
+              file=sys.stderr)  # fmt: skip
+        return 1
+    import pygame
+
+    from drumgame.game.display import open_display
+
+    init_pygame()
+    screen = open_display(config.width, config.height, config.fullscreen)
+    try:
+        pygame.display.set_caption("drumgame - learn mode")
+        result = LearnScreen(screen, config, notes, f"MIDI: {midi.port_name}").run()
+    finally:
+        midi.close()
+        pygame.quit()
+    if not result:
+        print("note map not saved")
+        return 0
+    path = saved.save({"midi_map": {str(note): lane for note, lane in sorted(result.items())}})
+    print(f"learned {len(result)} notes; saved to {path}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
@@ -366,6 +406,12 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(names) if names else "no MIDI input ports found")
         return 0
 
+    if args.reset_saved:
+        from drumgame import saved
+
+        removed = saved.reset()
+        print("saved note map and calibration removed" if removed else "nothing was saved")
+        return 0
     if not 0.5 <= args.speed <= 1.0:
         print("--speed must be between 0.5 and 1", file=sys.stderr)
         return 2
@@ -377,8 +423,6 @@ def main(argv: list[str] | None = None) -> int:
         overrides.setdefault("video", {})["fullscreen"] = True
     if args.ui_scale is not None:
         overrides.setdefault("video", {})["ui_scale"] = args.ui_scale
-    if args.no_fail:
-        overrides["judge"] = {"can_fail": False}
     if args.no_click:
         overrides["audio"] = {"metronome": False}
     try:
@@ -389,6 +433,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.monitor:
         return monitor(config, args)
+    if args.learn:
+        return learn(config, args)
     if args.calibrate:
         return calibrate(config, args)
 

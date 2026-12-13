@@ -6,9 +6,10 @@ Roland TD-17), with the computer keyboard as a full fallback so it is playable
 with no kit.
 
 Status: early. There is one play screen, a built-in rock beat, a metronome,
-judging and scoring, latency calibration, backing audio, and importers for
-MIDI files, Guitar Pro files and DTXMania `.dtx` charts, a practice mode (slow
-down, loop a section), and a song menu. Not built yet: much beyond that.
+judging and scoring, learn mode (map your pads), latency calibration, backing
+audio, importers for MIDI files, Guitar Pro files and DTXMania `.dtx` charts, a
+practice mode (slow down, loop a section), a song menu and a diagnostics
+overlay. Not built yet: much beyond that.
 
 ## Setup (Arch Linux)
 
@@ -40,7 +41,6 @@ drumgame songs/song.gp5       # import the drum track of a Guitar Pro 3-5 file
 drumgame --layout compact     # 6 lanes instead of 10
 drumgame --fullscreen         # or press F11 while playing
 drumgame --ui-scale 1.2       # bigger text and notes, for reading from the kit
-drumgame --no-fail            # practice: the song never ends early
 drumgame song.mid --save-chart songs/song.json   # convert, do not play
 ```
 
@@ -50,8 +50,8 @@ crash, `;` ride. `Esc` or `Enter` pauses, `Esc` again quits, `Backspace`
 restarts, `F11` switches fullscreen, `F3` shows the diagnostics overlay.
 
 The window can be resized and the whole screen scales to fit it. The gauge
-beside the highway fills on hits and drains on misses; when it empties the
-song ends, unless you pass `--no-fail` or set `can_fail = false`.
+beside the highway fills on hits and drains on misses; it is a display of
+recent form, and the song always plays to the end.
 
 On screen, left to right: a gauge of recent form, the highway, and an info
 panel. Judgements appear in the lane you hit (with EARLY or LATE on a "good"),
@@ -69,6 +69,8 @@ tune hit windows from keyboard play.
 drumgame --list-ports         # the kit should be listed
 drumgame --monitor            # print every hit: channel, note, lane, status
 drumgame --port TD-17         # pick a port by name substring
+drumgame --learn              # record which notes each pad sends
+drumgame --calibrate          # measure and save your audio offset
 ```
 
 TD-17 settings: USB driver mode **GENERIC**, MIDI Tx/Rx **ON**, connected
@@ -79,6 +81,12 @@ The built-in TD-17 note map has been checked against a real TD-17 with
 `--monitor`. If your kit is set up differently, run `--monitor`, hit every pad
 and zone, and fix any line that says `unmapped` or shows the wrong lane by
 overriding it in your config.
+
+If a pad plays the wrong lane, `drumgame --learn` asks for each pad in turn and
+records the notes it sends, replacing the built-in map (soft notes are ignored,
+so crosstalk stays out). Learn mode and calibration save to
+`~/.config/drumgame/saved.json`, which takes precedence over `config.toml`;
+`drumgame --reset-saved` removes it.
 
 To exercise the MIDI path with no kit, run the game with a virtual port and
 send it a beat:
@@ -114,7 +122,7 @@ read are warnings on the terminal, never a stop.
 
 Your best score for each chart is kept in `~/.local/share/drumgame/scores.json`
 and shown beside the chart. Only an ordinary finished run counts: not one that
-failed, was quit early, or used slowed-down or looped practice. When a song ends,
+was quit early, or used slowed-down or looped practice. When a song ends,
 Esc returns to the menu.
 
 ## Diagnostics overlay
@@ -148,8 +156,7 @@ Slow a song down and loop the hard part. Both work while you play:
 Press `1` in one bar and `2` in a later one (the same bar is fine) and the song
 jumps back to the start of the loop every time it reaches the end. `Backspace`
 restarts at the loop instead of the song's start. Only the notes inside the loop
-are judged, and the score starts over on each pass. The gauge cannot fail you
-while you practise. Start at a given speed with `drumgame song.dtx --speed 0.7`.
+are judged, and the score starts over on each pass. Start at a given speed with `drumgame song.dtx --speed 0.7`.
 
 The song is slowed without changing its pitch (WSOLA, from the pure-Python
 `audiotsm`). That takes a few seconds for a whole song, so a speed change waits
@@ -170,8 +177,7 @@ drumgame --calibrate
 
 Hit any pad on every click for about 25 seconds. The game pairs each hit with
 the nearest click, takes the median gap, and suggests an `audio.offset_ms` that
-cancels it. Press Enter to save it to your config (`--config FILE` if you use
-one), R to run it again, Esc to leave without saving. If your timing is too
+cancels it. Press Enter to save it (to `saved.json`, see above), R to run it again, Esc to leave without saving. If your timing is too
 uneven or you hit too few clicks it asks you to retry instead of guessing.
 
 The number covers audio output delay, input delay and your own habit together,

@@ -219,17 +219,16 @@ def make_session(main, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "finished, failed, practised, total, recorded",
+    "finished, practised, total, recorded",
     [
-        (True, False, False, 10, True),
-        (True, True, False, 10, False),  # failed
-        (False, False, False, 10, False),  # quit part way
-        (True, False, True, 10, False),  # slowed down or looped
-        (True, False, False, 0, False),  # nothing to play
+        (True, False, 10, True),
+        (False, False, 10, False),  # quit part way
+        (True, True, 10, False),  # slowed down or looped
+        (True, False, 0, False),  # nothing to play
     ],
 )
 def test_a_score_is_recorded_only_for_an_ordinary_finished_run(
-    quiet_main, monkeypatch, tmp_path, finished, failed, practised, total, recorded
+    quiet_main, monkeypatch, tmp_path, finished, practised, total, recorded
 ):
     main = quiet_main
     import drumgame.game.screens.play as play
@@ -241,7 +240,7 @@ def test_a_score_is_recorded_only_for_an_ordinary_finished_run(
 
     class FakePlay:
         def __init__(self, *a, **k):
-            self.finished, self.failed, self.used_practice = finished, failed, practised
+            self.finished, self.used_practice = finished, practised
 
         def run(self):
             return stats
