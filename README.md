@@ -229,6 +229,17 @@ every note, none of your hits were strays, and at least 80% were perfect. Anythi
 else starts the count over. The panel shows the count and a "Clean! Up to 65%" line.
 Like all practice, it sets no best score.
 
+## Weak spots and the timing test
+
+**Training > Weak spots** reopens the last full run you played this session with its
+worst bars looped (paused first; `W` moves to the next worst, `[` and `]` slow it
+down). It needs a run to look at, and forgets it when you quit the game.
+
+**Training > Timing test** is sixteen bars of steady quarter notes on the snare. Nothing
+is saved; the results screen shows the average early or late and the spread.
+
+**Setup > Settings > Diagnostics overlay** opens every song with the F3 overlay on.
+
 ## Warm-ups
 
 **Training > Warm-ups** plays exercises that need no chart, on the normal play

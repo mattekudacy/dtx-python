@@ -91,6 +91,9 @@ scroll_seconds = 1.5
 # true = no hit beams, and judgement text and pad targets stay still. Pads
 # still light up when struck.
 reduce_motion = false
+# true = show the timing overlay (frame times, input delay, clock error) from the
+# start of every song. F3 switches it on and off while playing either way.
+diagnostics = false
 # "full" (10 lanes) or "compact" (6 lanes).
 layout = "full"
 # Optional reordering of the layout's lanes, left to right. Empty = default.

@@ -50,6 +50,13 @@ EXERCISES: tuple[Exercise, ...] = (
         8,
     ),
     Exercise("Triplets", "Eighth-note triplets on the snare, accent on the beat.", 70, 8),
+    Exercise(
+        "Timing test",
+        "Steady quarter notes on the snare. The results show how early or late you land on "
+        "average, and how even you are.",
+        90,
+        16,
+    ),
 )
 
 
@@ -95,6 +102,8 @@ def build(name: str, bpm: float | None = None, bars: int | None = None) -> Chart
         notes = _pattern(RES // 4, (True, False, False, False), n)
     elif name == "Triplets":
         notes = _pattern(RES // 3, (True, False, False), n)
+    elif name == "Timing test":
+        notes = _pattern(RES, (True,), n)
     else:  # pragma: no cover - exercise() already refused it
         raise KeyError(name)
     return Chart(

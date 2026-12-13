@@ -53,6 +53,7 @@ class Config:
     scroll_seconds: float
     reduce_motion: bool
     layout: Layout
+    diagnostics: bool = False
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Config:
@@ -94,6 +95,7 @@ class Config:
             scroll_seconds=float(video["scroll_seconds"]),
             reduce_motion=bool(video["reduce_motion"]),
             layout=layout,
+            diagnostics=bool(video.get("diagnostics", False)),
         )
 
 
@@ -132,8 +134,9 @@ def _apply_saved_settings(data: dict[str, Any], saved: dict[str, Any]) -> None:
         scroll = video.get("scroll_seconds")
         if isinstance(scroll, (int, float)) and not isinstance(scroll, bool) and scroll > 0:
             data["video"]["scroll_seconds"] = scroll
-        if isinstance(video.get("reduce_motion"), bool):
-            data["video"]["reduce_motion"] = video["reduce_motion"]
+        for key in ("reduce_motion", "diagnostics"):
+            if isinstance(video.get(key), bool):
+                data["video"][key] = video[key]
         layout = video.get("layout")
         if layout in LAYOUTS:
             if layout != data["video"]["layout"]:

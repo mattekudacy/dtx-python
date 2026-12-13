@@ -1,6 +1,7 @@
 import time
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 
 import numpy as np
 import pytest
@@ -405,6 +406,7 @@ def test_a_score_is_recorded_only_for_an_ordinary_finished_run(
     class FakePlay:
         def __init__(self, *a, **k):
             self.finished, self.used_practice = finished, practised
+            self.weak_spots = []
 
         def run(self):
             return stats
@@ -536,3 +538,90 @@ def test_the_trainer_starts_slow_unless_a_speed_was_asked_for():
     from drumgame.main import TRAINER_START_SPEED
 
     assert 0.5 <= TRAINER_START_SPEED < 1.0
+
+
+def test_weak_spots_item_uses_the_last_run_and_explains_when_there_is_none(
+    quiet_main, monkeypatch, tmp_path
+):
+    main = quiet_main
+    from drumgame.chart.demo import rock_beat
+    from drumgame.game.screens.hub import HubScreen
+
+    shown = []
+    monkeypatch.setattr(HubScreen, "show_message", lambda self, m, seconds=6.0: shown.append(m))
+    played = []
+
+    def fake_play(self, chart, chart_path, scores=None, practice=False, trainer=False, weak=None):
+        played.append((chart.title, chart_path, practice, weak))
+        return SimpleNamespace(), SimpleNamespace()
+
+    monkeypatch.setattr(main.Session, "play_chart", fake_play)
+    args = main.build_parser().parse_args(["--songs", str(tmp_path), "--no-midi"])
+    script_hubs(monkeypatch, ["Training", "Weak spots", None, None])
+    assert main.menu(main.load_config(None, {}), args) == 0
+    assert played == [] and "play a song all the way through" in shown[0]
+
+    # With a run behind it, the item plays that chart with those bars.
+    real_init = main.Session.__init__
+
+    def init(self, *a, **k):
+        real_init(self, *a, **k)
+        self.last_run = main.LastRun(rock_beat(bars=2), "x.dtx", [(1, 2)])
+
+    monkeypatch.setattr(main.Session, "__init__", init)
+    script_hubs(monkeypatch, ["Training", "Weak spots", None, None])
+    assert main.menu(main.load_config(None, {}), args) == 0
+    assert played == [("Rock Beat (built-in)", "x.dtx", True, [(1, 2)])]
+
+
+def test_timing_test_item_plays_the_quarter_note_chart(quiet_main, monkeypatch, tmp_path):
+    main = quiet_main
+    played = []
+
+    def fake_play(self, chart, chart_path, scores=None, practice=False, trainer=False, weak=None):
+        played.append((chart.title, chart_path, len(chart.notes), practice))
+        return SimpleNamespace(), SimpleNamespace()
+
+    monkeypatch.setattr(main.Session, "play_chart", fake_play)
+    script_hubs(monkeypatch, ["Training", "Timing test", None, None])
+    args = main.build_parser().parse_args(["--songs", str(tmp_path), "--no-midi"])
+    assert main.menu(main.load_config(None, {}), args) == 0
+    assert played == [("Timing test at 90 BPM", None, 64, False)]  # 16 bars of four
+
+
+def test_play_chart_remembers_weak_spots_and_hands_them_to_the_screen(
+    quiet_main, monkeypatch, tmp_path
+):
+    main = quiet_main
+    import drumgame.game.screens.play as play
+    from drumgame.chart.demo import rock_beat
+
+    stats = SimpleNamespace(
+        score=0, accuracy=0.5, max_combo=0, total=4, perfect=0, good=0, miss=4, stray=0
+    )
+    given = []
+
+    class FakePlay:
+        weak_spots: ClassVar[list] = []
+
+        def __init__(self, *a, **k):
+            self.finished, self.used_practice = True, False
+            self.weak_spots = [(0, 1)]
+
+        def set_weak_spots(self, spots):
+            given.append(spots)
+
+        def run(self):
+            return stats
+
+    monkeypatch.setattr(play, "PlayScreen", FakePlay)
+    session = make_session(main, tmp_path, monkeypatch)
+    try:
+        assert session.last_run is None
+        chart = rock_beat(bars=2)
+        session.play_chart(chart, "a.dtx", None, practice=True, weak=[(3, 4)])
+        assert given == [[(3, 4)]]
+        assert session.last_run.chart is chart and session.last_run.weak == [(0, 1)]
+        assert session.last_run.path == "a.dtx"
+    finally:
+        session.close()
