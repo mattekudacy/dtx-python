@@ -52,7 +52,9 @@ def main() -> int:
             wait = start + n.time - time.perf_counter()
             if wait > 0:
                 time.sleep(wait)
-            out.send(mido.Message("note_on", channel=DRUM_CHANNEL, note=LANE_NOTE[n.lane], velocity=100))
+            out.send(
+                mido.Message("note_on", channel=DRUM_CHANNEL, note=LANE_NOTE[n.lane], velocity=100)
+            )
             out.send(mido.Message("note_off", channel=DRUM_CHANNEL, note=LANE_NOTE[n.lane]))
     return 0
 

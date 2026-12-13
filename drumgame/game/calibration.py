@@ -1,68 +1,99 @@
-"""Latency calibration: how far the player's hits land from a steady click.
+"""Latency calibration: work out `audio.offset_ms` from hits against a click.
 
-Pure logic; the screen that drives it is in screens/calibrate.py.
+The player hits any pad on every click. Each hit is paired with the click
+nearest to it; the median of (hit - click) is how late the player lands as the
+game sees it. That gap mixes audio output delay, input delay and the player's
+own habit, and the judge cannot tell them apart, so one number covers all of it.
+
+The clock turns a hit stamp into song time as `perf - anchor + offset`, so a
+player who lands `x` late is brought back onto the beat by `offset = -x`.
+No pygame in here.
 """
 
 from __future__ import annotations
 
+import statistics
+from bisect import bisect_left
+from collections.abc import Sequence
 from dataclasses import dataclass
-from statistics import median
-from typing import Sequence
 
-MIN_HITS = 8
+WINDOW_S = 0.300  # a hit further than this from every click is not a try at one
+MIN_HITS = 12
+MAX_SPREAD_MS = 35.0  # beyond this the hits are too uneven to trust a median
+MAD_TO_SIGMA = 1.4826  # scales a median absolute deviation to a standard deviation
 
 
 @dataclass(frozen=True, slots=True)
-class CalibrationResult:
-    count: int
-    median_s: float  # positive = hits land after the click
-    spread_s: float  # typical distance of a hit from the median
-
-    @property
-    def offset_ms(self) -> float:
-        """The audio.offset_ms that cancels the measured lag."""
-        return round(-self.median_s * 1000, 1)
-
-
 class Calibration:
-    def __init__(self, click_times: Sequence[float], max_error_s: float = 0.25) -> None:
-        self.click_times = sorted(click_times)
-        self.max_error_s = max_error_s
-        self._deltas: dict[int, float] = {}  # click index -> hit time - click time
+    offset_ms: int  # what to put in audio.offset_ms
+    median_ms: float  # median of (hit - click); positive = late
+    spread_ms: float  # robust standard deviation of the same
+    used: int  # hits that were paired with a click and counted
+    reliable: bool
+    problem: str | None = None  # why it is not reliable
 
-    def add_hit(self, t: float) -> float | None:
-        """Pair a hit with its nearest click. Returns the delta, or None when
-        the hit is too far from any click to count. A click keeps only its
-        closest hit, so a double trigger does not count twice."""
-        if not self.click_times:
-            return None
-        i = min(range(len(self.click_times)), key=lambda k: abs(t - self.click_times[k]))
-        delta = t - self.click_times[i]
-        if abs(delta) > self.max_error_s:
-            return None
-        if i not in self._deltas or abs(delta) < abs(self._deltas[i]):
-            self._deltas[i] = delta
-        return delta
 
-    @property
-    def deltas(self) -> list[float]:
-        return [self._deltas[i] for i in sorted(self._deltas)]
+def _nearest(clicks: Sequence[float], t: float) -> int:
+    i = bisect_left(clicks, t)
+    if i == 0:
+        return 0
+    if i == len(clicks):
+        return len(clicks) - 1
+    return i if clicks[i] - t < t - clicks[i - 1] else i - 1
 
-    @property
-    def hit_clicks(self) -> set[int]:
-        """Indexes of the clicks that have a hit."""
-        return set(self._deltas)
 
-    @property
-    def count(self) -> int:
-        return len(self._deltas)
+def pair_hits(
+    clicks: Sequence[float], hits: Sequence[float], window_s: float = WINDOW_S
+) -> dict[int, float]:
+    """Pair hits with clicks: {click index: hit - click}.
 
-    def result(self) -> CalibrationResult | None:
-        """None until enough clicks have a hit to trust the answer."""
-        if self.count < MIN_HITS:
-            return None
-        deltas = self.deltas
-        mid = median(deltas)
-        # Median absolute deviation, scaled to match a standard deviation.
-        spread = 1.4826 * median(abs(d - mid) for d in deltas)
-        return CalibrationResult(len(deltas), mid, spread)
+    A hit is paired with its nearest click, and only if that is within
+    `window_s`. If several hits land on one click (a double trigger, a flam)
+    the one closest to the click wins.
+    """
+    ordered = sorted(clicks)
+    best: dict[int, float] = {}
+    for t in hits:
+        if not ordered:
+            break
+        k = _nearest(ordered, t)
+        delta = t - ordered[k]
+        if abs(delta) > window_s:
+            continue
+        if k not in best or abs(delta) < abs(best[k]):
+            best[k] = delta
+    return best
+
+
+def analyze(
+    clicks: Sequence[float],
+    hits: Sequence[float],
+    first_counted: float = 0.0,
+    window_s: float = WINDOW_S,
+    min_hits: int = MIN_HITS,
+    max_spread_ms: float = MAX_SPREAD_MS,
+) -> Calibration:
+    """Turn click times and hit times (both in song time, clock offset 0) into
+    a suggested offset. Clicks before `first_counted` (the count-in and a
+    warm-up) take part in pairing but their hits are not counted."""
+    ordered = sorted(clicks)
+    paired = pair_hits(ordered, hits, window_s)
+    deltas = [d for k, d in paired.items() if ordered[k] >= first_counted]
+    if not deltas:
+        return Calibration(0, 0.0, 0.0, 0, False, "No hits were close enough to a click.")
+    median = statistics.median(deltas)
+    mad = statistics.median(abs(d - median) for d in deltas)
+    median_ms, spread_ms = median * 1000, mad * MAD_TO_SIGMA * 1000
+    problem = None
+    if len(deltas) < min_hits:
+        problem = f"Only {len(deltas)} hits counted; at least {min_hits} are needed."
+    elif spread_ms > max_spread_ms:
+        problem = f"Your timing was too uneven ({spread_ms:.0f} ms) to read an offset from."
+    return Calibration(
+        offset_ms=-round(median_ms),
+        median_ms=median_ms,
+        spread_ms=spread_ms,
+        used=len(deltas),
+        reliable=problem is None,
+        problem=problem,
+    )

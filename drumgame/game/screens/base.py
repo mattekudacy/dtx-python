@@ -6,7 +6,7 @@ import pygame
 
 from drumgame.config import Config
 from drumgame.game import ui
-from drumgame.game.display import open_display
+from drumgame.game.display import current_surface, open_display
 
 
 class Screen:
@@ -35,7 +35,7 @@ class Screen:
     def system_event(self, event: pygame.event.Event) -> bool:
         """Handle window resizes and F11. Returns True if the event was used."""
         if event.type == pygame.VIDEORESIZE:
-            self.set_screen(pygame.display.get_surface())
+            self.set_screen(current_surface())
             return True
         if event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
             self.toggle_fullscreen()
@@ -43,7 +43,7 @@ class Screen:
         return False
 
     def draw_lines(
-        self, lines: "list[tuple[str, int, ui.Color]]", x: int, y: int, width: int, gap: int = 8
+        self, lines: list[tuple[str, int, ui.Color]], x: int, y: int, width: int, gap: int = 8
     ) -> int:
         """Draw left-aligned lines of (text, size, colour) downwards from y,
         each shortened to fit `width`. Returns the y below the last line."""

@@ -28,7 +28,7 @@ class LearnScreen(Screen):
         self,
         screen: pygame.Surface,
         config: Config,
-        notes: "queue.Queue[tuple[int, int]]",
+        notes: queue.Queue[tuple[int, int]],
         device: str,
         session: LearnSession | None = None,
     ) -> None:
@@ -128,7 +128,9 @@ class LearnScreen(Screen):
                     screen, text.fit(self.message, ui.CAPTION + 2, main_w), ui.CAPTION + 2,
                     (x, y + px(104)), self.message_color,
                 )  # fmt: skip
-            hints = "Enter next pad    Backspace previous pad    Delete clear this pad    Esc cancel"
+            hints = (
+                "Enter next pad    Backspace previous pad    Delete clear this pad    Esc cancel"
+            )
 
         by = h - px(MARGIN) - px(52)
         pygame.draw.circle(screen, ui.OK, (x + px(6), by + px(12)), px(5))

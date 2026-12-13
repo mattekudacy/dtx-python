@@ -21,7 +21,10 @@ def build_parser() -> argparse.ArgumentParser:
         prog="drumgame", description="A rhythm game for electronic drums over MIDI."
     )
     p.add_argument(
-        "chart", nargs="?", help="chart .json or MIDI file (.mid); default: built-in rock beat"
+        "chart",
+        nargs="?",
+        help="chart .json, .dtx, .gp3/.gp4/.gp5 or MIDI file (.mid); "
+        "without one, the song menu opens",
     )
     p.add_argument("--config", help="config TOML file (default: ~/.config/drumgame/config.toml)")
     p.add_argument("--port", help="substring of the MIDI input port name to open")
@@ -36,21 +39,36 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--ui-scale", type=float, metavar="N", help="UI size multiplier, 0.5 to 2.0 (default 1.0)"
     )
+    p.add_argument(
+        "--track", type=int, metavar="N",
+        help="for Guitar Pro files: the track number to play (default: the first drum track)",
+    )  # fmt: skip
+    p.add_argument(
+        "--songs", default="songs", metavar="DIR",
+        help="the folder the menu looks for songs in (default: songs)",
+    )  # fmt: skip
     p.add_argument("--no-click", action="store_true", help="turn the metronome off")
+    p.add_argument(
+        "--speed", type=float, default=1.0, metavar="N",
+        help="practice at this fraction of full speed, 0.5 to 1 (also [ and ] while playing)",
+    )  # fmt: skip
+    p.add_argument(
+        "--calibrate",
+        action="store_true",
+        help="measure input and audio latency against a click and offer to save audio.offset_ms",
+    )
     p.add_argument("--list-ports", action="store_true", help="list MIDI input ports and exit")
     p.add_argument(
         "--monitor", action="store_true", help="print incoming MIDI hits (no game window)"
     )
     p.add_argument(
-        "--learn", action="store_true",
+        "--learn",
+        action="store_true",
         help="learn mode: hit each pad so the game records which MIDI notes it sends",
     )
     p.add_argument(
-        "--calibrate", action="store_true",
-        help="play along to a click to measure and save your audio offset",
-    )
-    p.add_argument(
-        "--reset-saved", action="store_true",
+        "--reset-saved",
+        action="store_true",
         help="forget the learned note map and calibration, then exit",
     )
     p.add_argument(
@@ -59,7 +77,7 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def load_chart(path: str | None) -> Chart:
+def load_chart(path: str | None, track: int | None = None) -> Chart:
     if path is None:
         from drumgame.chart.demo import rock_beat
 
@@ -71,7 +89,65 @@ def load_chart(path: str | None) -> Chart:
         for warning in result.warnings:
             print(f"warning: {warning}", file=sys.stderr)
         return result.chart
+    if Path(path).suffix.lower() in (".gp3", ".gp4", ".gp5", ".gp", ".gpx"):
+        from drumgame.chart.importers.guitarpro import import_guitarpro
+
+        gp = import_guitarpro(path, track)
+        for warning in gp.warnings:
+            print(f"warning: {warning}", file=sys.stderr)
+        print(gp.summary(), file=sys.stderr)
+        return gp.chart
+    if Path(path).suffix.lower() == ".dtx":
+        from drumgame.chart.importers.dtx import import_dtx
+
+        dtx = import_dtx(path)
+        for warning in dtx.warnings:
+            print(f"warning: {warning}", file=sys.stderr)
+        print(dtx.summary(), file=sys.stderr)
+        return dtx.chart
     return Chart.load(path)
+
+
+def open_audio(config: Config):
+    """The audio engine, or None (with a warning) if there is no usable output."""
+    from drumgame.game.audio import AudioEngine
+
+    engine = AudioEngine(config.sample_rate, config.audio_buffer)
+    if engine.open():
+        return engine
+    print(f"audio unavailable ({engine.error}); running silent", file=sys.stderr)
+    return None
+
+
+def load_backing_track(chart: Chart, chart_path: str | None, rate: int):
+    """Decode the chart's backing song, or None. A song that cannot be found or
+    decoded is a warning, not an error: the chart is still playable."""
+    if chart.audio is None:
+        return None
+    if chart_path is None:
+        return None
+    from drumgame.game.audio import load_music
+
+    path = Path(chart_path).resolve().parent / chart.audio.file
+    if not path.is_file():
+        print(
+            f"warning: backing track {str(path)!r} not found; playing without it", file=sys.stderr
+        )
+        return None
+    print(f"loading {path.name} ...", flush=True)
+    try:
+        return load_music(path, rate)
+    except Exception as exc:  # miniaudio raises its own error types
+        print(f"warning: could not decode {path.name}: {exc}; playing without it", file=sys.stderr)
+        return None
+
+
+def find_chart_image(chart: Chart, chart_path: str | None) -> Path | None:
+    """The banner file next to the chart, if the chart names one that exists."""
+    if not chart.image or chart_path is None:
+        return None
+    path = Path(chart_path).resolve().parent / chart.image
+    return path if path.is_file() else None
 
 
 def open_midi(config: Config, args, hits, listener=None) -> MidiInput:
@@ -111,73 +187,175 @@ def monitor(config: Config, args) -> int:
     return 0
 
 
-def _start_pygame(config: Config):
+def init_pygame() -> None:
+    """Only what the game uses. pygame.init() would also open pygame's own audio
+    device, which the game does not use and which can fight over the real one."""
     import pygame
 
-    from drumgame.game.display import open_display
-
-    # A small mixer buffer keeps audio latency low; it must be set before init.
-    pygame.mixer.pre_init(config.sample_rate, -16, 2, config.audio_buffer)
-    pygame.init()
-    return pygame, open_display(config.width, config.height, config.fullscreen)
+    pygame.display.init()
+    pygame.font.init()
 
 
-def _open_inputs(config: Config, args, hits):
-    """Returns (midi or None, status text, connected)."""
-    if args.no_midi:
-        return None, "Keyboard only (MIDI off)", False
-    midi = open_midi(config, args, hits)
-    if midi.port_name is not None:
-        return midi, f"MIDI: {midi.port_name}", True
-    print(f"MIDI unavailable ({midi.error}); using the keyboard", file=sys.stderr)
-    return midi, "Keyboard only: no MIDI device found", False
+class Session:
+    """The window, MIDI, audio and keyboard: opened once and shared by every
+    screen, so going from the menu to a song and back does not reopen anything."""
 
+    def __init__(self, config: Config, args, caption: str = "drumgame") -> None:
+        import pygame
 
-def play(config: Config, args, chart: Chart) -> int:
-    from drumgame.game.screens.play import PlayScreen
-    from drumgame.input.keyboard_in import KeyboardInput, keymap_from_names
+        from drumgame.game.display import open_display
+        from drumgame.input.keyboard_in import KeyboardInput, keymap_from_names
 
-    pygame, screen = _start_pygame(config)
-    hits: queue.Queue = queue.Queue()
-    midi = None
-    try:
-        pygame.display.set_caption(f"drumgame - {chart.title}")
-        midi, status, connected = _open_inputs(config, args, hits)
-        keyboard = KeyboardInput(hits, keymap_from_names(config.keyboard))
-        stats = PlayScreen(screen, chart, config, hits, keyboard, status, connected).run()
+        init_pygame()
+        self.config = config
+        self.args = args
+        self.hits: queue.Queue = queue.Queue()
+        self.midi = None
+        self.audio = open_audio(config)
+        self.screen = open_display(config.width, config.height, config.fullscreen)
+        pygame.display.set_caption(caption)
+        if args.no_midi:
+            self.status = "Keyboard only (MIDI off)"
+        else:
+            self.midi = open_midi(config, args, self.hits)
+            if self.midi.port_name is not None:
+                self.status = f"MIDI: {self.midi.port_name}"
+            else:
+                self.status = "Keyboard only: no MIDI device found"
+                print(f"MIDI unavailable ({self.midi.error}); using the keyboard", file=sys.stderr)
+        self.keyboard = KeyboardInput(self.hits, keymap_from_names(config.keyboard))
+
+    @property
+    def connected(self) -> bool:
+        return self.midi is not None and self.midi.port_name is not None
+
+    @property
+    def surface(self):
+        """The window's surface now (a screen may have toggled fullscreen)."""
+        from drumgame.game.display import current_surface
+
+        return current_surface()
+
+    def caption(self, text: str) -> None:
+        import pygame
+
+        pygame.display.set_caption(text)
+
+    def play_chart(self, chart: Chart, chart_path: str | None, scores=None):
+        """Play `chart` to the end or until the player quits. Returns the screen
+        (for what happened) and the stats. Records a best score if `scores` is given."""
+        from drumgame.game.judge import grade
+        from drumgame.game.screens.play import PlayScreen
+        from drumgame.scores import Best
+
+        music = (
+            load_backing_track(chart, chart_path, self.config.sample_rate) if self.audio else None
+        )
+        banner = find_chart_image(chart, chart_path)
+        self.caption(f"drumgame - {chart.title}")
+        screen = PlayScreen(
+            self.surface, chart, self.config, self.hits, self.keyboard, self.status,
+            self.connected, self.audio, music, banner, self.args.speed,
+        )  # fmt: skip
+        stats = screen.run()
         print(
             f"score {stats.score}  perfect {stats.perfect}  good {stats.good}  "
             f"miss {stats.miss}  stray {stats.stray}  max combo {stats.max_combo}"
         )
-    finally:
-        if midi is not None:
-            midi.close()
+        counts = screen.finished and not screen.used_practice
+        if scores is not None and counts and stats.total > 0:
+            best = Best(stats.score, stats.accuracy, grade(stats.accuracy), stats.max_combo)
+            if scores.record(Path(chart_path) if chart_path else None, best):
+                print(f"new best: {best.grade}, {best.accuracy * 100:.1f}%")
+        return screen, stats
+
+    def close(self) -> None:
+        import pygame
+
+        if self.audio is not None:
+            self.audio.close()
+        if self.midi is not None:
+            self.midi.close()
         pygame.quit()
-    return 0
 
 
 def calibrate(config: Config, args) -> int:
     from drumgame import saved
     from drumgame.game.screens.calibrate import CalibrateScreen
-    from drumgame.input.keyboard_in import KeyboardInput, keymap_from_names
 
-    pygame, screen = _start_pygame(config)
-    hits: queue.Queue = queue.Queue()
-    midi = None
+    session = Session(config, args, "drumgame - calibration")
     try:
-        pygame.display.set_caption("drumgame - calibration")
-        midi, _, _ = _open_inputs(config, args, hits)
-        keyboard = KeyboardInput(hits, keymap_from_names(config.keyboard))
-        result = CalibrateScreen(screen, config, hits, keyboard).run()
+        result, accepted = CalibrateScreen(
+            session.surface, config, session.hits, session.keyboard, session.status,
+            session.connected, session.audio,
+        ).run()  # fmt: skip
     finally:
-        if midi is not None:
-            midi.close()
-        pygame.quit()
+        session.close()
+
     if result is None:
-        print("calibration not saved")
-        return 0
-    path = saved.save({"audio": {"offset_ms": result.offset_ms}})
-    print(f"audio offset set to {result.offset_ms:+.1f} ms ({result.count} hits); saved to {path}")
+        print("calibration did not finish; nothing saved")
+        return 1
+    print(
+        f"median {result.median_ms:+.1f} ms (positive = late), spread {result.spread_ms:.1f} ms, "
+        f"{result.used} hits; suggested audio.offset_ms = {result.offset_ms}"
+    )
+    if not accepted:
+        print("not saved")
+        return 0 if result.reliable else 1
+    try:
+        path = saved.save({"audio": {"offset_ms": result.offset_ms}})
+    except OSError as exc:
+        print(f"could not save: {exc}", file=sys.stderr)
+        print(f"set it by hand: [audio] offset_ms = {result.offset_ms}", file=sys.stderr)
+        return 1
+    print(f"saved offset_ms = {result.offset_ms} to {path}")
+    return 0
+
+
+def play(config: Config, args, chart: Chart, chart_path: str | None = None) -> int:
+    from drumgame.scores import Scores
+
+    session = Session(config, args)
+    try:
+        session.play_chart(chart, chart_path, Scores())
+    finally:
+        session.close()
+    return 0
+
+
+def menu(config: Config, args) -> int:
+    """Pick songs from the library until the player quits."""
+    from drumgame.game.screens.menu import MenuScreen
+    from drumgame.library import demo_song, scan
+    from drumgame.scores import Scores
+
+    root = Path(args.songs)
+    library = scan(root)
+    for warning in library.warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    songs = [demo_song(), *library.songs]
+    n = len(library.songs)
+    print(f"{n} song{'' if n == 1 else 's'} in {root}")
+    scores = Scores()
+    session = Session(config, args)
+    try:
+        screen = MenuScreen(session.surface, config, songs, scores, session.audio, str(root))
+        while (choice := screen.run()) is not None:
+            _song, entry = choice
+            path = str(entry.path) if entry.path else None
+            try:
+                chart = load_chart(path, args.track)
+            except (OSError, ValueError, KeyError) as exc:
+                print(f"could not load {entry.path}: {exc}", file=sys.stderr)
+                screen.show_message(
+                    f"Could not load {entry.path.name if entry.path else 'chart'}: {exc}"
+                )
+                continue
+            session.play_chart(chart, path, scores)
+            screen.set_screen(session.surface)
+            session.caption("drumgame")
+    finally:
+        session.close()
     return 0
 
 
@@ -196,7 +374,12 @@ def learn(config: Config, args) -> int:
         print(f"learn mode needs the kit: could not open a MIDI input ({midi.error})",
               file=sys.stderr)  # fmt: skip
         return 1
-    pygame, screen = _start_pygame(config)
+    import pygame
+
+    from drumgame.game.display import open_display
+
+    init_pygame()
+    screen = open_display(config.width, config.height, config.fullscreen)
     try:
         pygame.display.set_caption("drumgame - learn mode")
         result = LearnScreen(screen, config, notes, f"MIDI: {midi.port_name}").run()
@@ -229,6 +412,9 @@ def main(argv: list[str] | None = None) -> int:
         removed = saved.reset()
         print("saved note map and calibration removed" if removed else "nothing was saved")
         return 0
+    if not 0.5 <= args.speed <= 1.0:
+        print("--speed must be between 0.5 and 1", file=sys.stderr)
+        return 2
 
     overrides: dict = {}
     if args.layout:
@@ -252,8 +438,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.calibrate:
         return calibrate(config, args)
 
+    if args.chart is None and not args.save_chart:
+        return menu(config, args)
+
     try:
-        chart = load_chart(args.chart)
+        chart = load_chart(args.chart, args.track)
     except (OSError, ValueError, KeyError) as exc:
         print(f"could not load {args.chart}: {exc}", file=sys.stderr)
         return 2
@@ -261,7 +450,7 @@ def main(argv: list[str] | None = None) -> int:
         chart.save(args.save_chart)
         print(f"wrote {args.save_chart} ({len(chart.notes)} notes)")
         return 0
-    return play(config, args, chart)
+    return play(config, args, chart, args.chart)
 
 
 if __name__ == "__main__":

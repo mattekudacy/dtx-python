@@ -1,27 +1,35 @@
-"""Calibration: play along to a click so the game can measure your lag."""
+"""The calibration screen: hit along with a steady click, get an offset.
+
+It runs its own clock with the offset forced to 0, so the result is the
+absolute `audio.offset_ms` to use, not a correction on top of the current one.
+"""
 
 from __future__ import annotations
 
 import queue
+import time
+from bisect import bisect_right
 
 import pygame
 
+from drumgame.chart.model import Chart, Note, TempoEvent, TimeSigEvent
+from drumgame.chart.timing import chart_tempo_map
 from drumgame.config import Config
 from drumgame.game import ui
-from drumgame.game.calibration import MIN_HITS, Calibration, CalibrationResult
+from drumgame.game.audio import AudioEngine, build_program
+from drumgame.game.calibration import Calibration, analyze, pair_hits
 from drumgame.game.clock import SongClock
-from drumgame.game.metronome import render_click_track
+from drumgame.game.metronome import click_schedule
 from drumgame.game.screens.base import Screen
 from drumgame.input.events import HitEvent
 from drumgame.input.keyboard_in import KeyboardInput
 
-BPM = 100.0
-COUNT_IN = 4
-MEASURED = 16
-TAIL_S = 0.6
-COLUMN_W = 640
-METER_RANGE_S = 0.15  # the meter spans this far early and late
-STEADY_S = 0.040  # a spread above this means the reading is not trustworthy
+BPM = 90.0  # slow enough that a beat is 667 ms, far wider than the pairing window
+WARMUP_BEATS = 4  # clicks after the count-in whose hits are not counted
+COUNTED_BEATS = 32
+END_PAD_S = 0.8
+PULSE_S = 0.28  # how long the circle takes to fade after a click
+LIVE_AFTER = 4  # hits before the running reading appears
 
 
 class CalibrateScreen(Screen):
@@ -29,170 +37,217 @@ class CalibrateScreen(Screen):
         self,
         screen: pygame.Surface,
         config: Config,
-        hits: "queue.Queue[HitEvent]",
+        hits: queue.Queue[HitEvent],
         keyboard: KeyboardInput,
+        midi_status: str,
+        midi_connected: bool,
+        audio: AudioEngine | None = None,
     ) -> None:
+        self.config = config
         self.hits = hits
         self.keyboard = keyboard
-        beat = 60.0 / BPM
-        self.lead_in = COUNT_IN * beat
-        self.click_times = [i * beat for i in range(MEASURED)]
-        self.end_time = self.click_times[-1] + TAIL_S
-        clicks = [(-(COUNT_IN - i) * beat, i == 0) for i in range(COUNT_IN)]
-        clicks += [(t, False) for t in self.click_times]
-        self.count_in = [t for t, _ in clicks if t < 0]
-        self.sound: pygame.mixer.Sound | None = None
-        init = pygame.mixer.get_init()
-        if init and init[1] == -16:
-            self.sound = pygame.mixer.Sound(
-                buffer=render_click_track(clicks, self.lead_in, init[0], init[2])
-            )
-        self.channel: pygame.mixer.Channel | None = None
-        self.clock = SongClock()  # no offset: this measures the raw lag
-        self.calibration = Calibration(self.click_times)
-        self.finished = False
+        self.midi_status = midi_status
+        self.midi_connected = midi_connected
+
+        beats = WARMUP_BEATS + COUNTED_BEATS
+        chart = Chart(
+            title="Calibration",
+            tempos=[TempoEvent(0, BPM)],
+            time_signatures=[TimeSigEvent(0, 4, 4)],
+            notes=[Note(b * 480, "kick") for b in range(beats)],  # only sets the length
+        )
+        self.lead_in, clicks = click_schedule(chart, chart_tempo_map(chart), count_in_beats=4)
+        self.click_times = sorted(t for t, _ in clicks)
+        self.count_in = [t for t in self.click_times if t < 0]
+        self.beat_s = 60.0 / BPM
+        self.first_counted = WARMUP_BEATS * self.beat_s - 0.5 * self.beat_s
+        self.end_time = self.click_times[-1] + END_PAD_S
+
+        # The same engine and path the game plays through, so what is measured
+        # is what the game will do.
+        self.audio = audio
+        if audio is not None:
+            audio.load(build_program(audio.sample_rate, self.lead_in, clicks), self.lead_in)
+
+        self.clock = SongClock(0.0)
+        self.hit_times: list[float] = []
+        self.result: Calibration | None = None
+        self.accepted = False
         super().__init__(screen, config)
 
+    # -- running -------------------------------------------------------------
+
     def start(self) -> None:
-        while True:
+        while True:  # drop hits made before the run started
             try:
                 self.hits.get_nowait()
             except queue.Empty:
                 break
-        self.calibration = Calibration(self.click_times)
-        self.finished = False
-        if self.channel is not None:
-            self.channel.stop()
-        if self.sound is not None:
-            self.channel = self.sound.play()
+        self.hit_times.clear()
+        self.result = None
+        if self.audio is not None:
+            self.audio.play()
         self.clock.start(-self.lead_in)
 
-    def run(self, max_seconds: float | None = None) -> CalibrationResult | None:
-        """Returns the measurement the player chose to save, or None."""
+    def run(self, max_seconds: float | None = None) -> tuple[Calibration | None, bool]:
+        """Run until the player leaves. Returns the result (None if the run
+        never finished) and whether they chose to keep it."""
         frame_clock = pygame.time.Clock()
-        elapsed = 0.0
+        started = time.perf_counter()
         self.start()
-        try:
-            while True:
-                for event in pygame.event.get():
-                    if event.type == pygame.QUIT:
-                        return None
-                    if self.system_event(event):
-                        continue
-                    if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                        return None
-                    if event.type == pygame.KEYDOWN and event.key == pygame.K_BACKSPACE:
-                        self.start()
-                    elif event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN:
-                        if self.finished and self.calibration.result() is not None:
-                            return self.calibration.result()
-                    else:
-                        self.keyboard.handle_event(event)
-                while True:
-                    try:
-                        hit = self.hits.get_nowait()
-                    except queue.Empty:
-                        break
-                    if not self.finished:
-                        self.calibration.add_hit(self.clock.to_song_time(hit.time))
-                now = self.clock.now()
-                if now >= self.end_time:
-                    self.finished = True
-                self.draw(now)
-                pygame.display.flip()
-                elapsed += frame_clock.tick(self.config.fps) / 1000
-                if max_seconds is not None and elapsed >= max_seconds:
-                    return None
-        finally:
-            if self.channel is not None:
-                self.channel.stop()
+        running = True
+        while running:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    running = False
+                elif self.system_event(event):
+                    pass
+                elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+                    running = False
+                elif event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN:
+                    if self.result is not None and self.result.reliable:
+                        self.accepted = True
+                        running = False
+                elif event.type == pygame.KEYDOWN and event.key == pygame.K_r:
+                    self.start()
+                else:
+                    self.keyboard.handle_event(event)
+
+            if self.audio is not None:
+                for song_time, perf_time in self.audio.drain_observations():
+                    self.clock.observe(song_time, perf_time)
+            now = self.clock.now()
+            self._drain_hits(finished=self.result is not None)
+            if self.result is None and now >= self.end_time:
+                self.result = analyze(self.click_times, self.hit_times, self.first_counted)
+
+            self.draw(now)
+            pygame.display.flip()
+            frame_clock.tick(self.config.fps)
+            if max_seconds is not None and time.perf_counter() - started >= max_seconds:
+                running = False
+        if self.audio is not None:
+            self.audio.stop()
+        return self.result, self.accepted
+
+    def _drain_hits(self, finished: bool) -> None:
+        while True:
+            try:
+                hit = self.hits.get_nowait()
+            except queue.Empty:
+                return
+            if not finished:
+                self.hit_times.append(self.clock.to_song_time(hit.time))
 
     # -- drawing -------------------------------------------------------------
 
+    def _live(self) -> tuple[float, int] | None:
+        """Running median (ms, late is positive) and count, once there is enough."""
+        paired = pair_hits(self.click_times, self.hit_times)
+        deltas = sorted(d for k, d in paired.items() if self.click_times[k] >= self.first_counted)
+        if len(deltas) < LIVE_AFTER:
+            return None
+        mid = len(deltas) // 2
+        median = deltas[mid] if len(deltas) % 2 else (deltas[mid - 1] + deltas[mid]) / 2
+        return median * 1000, len(deltas)
+
     def draw(self, now: float) -> None:
-        screen, text, px = self.screen, self.text, self.px
+        screen, text, px = self.screen, self.text, self.text.px
         w, h = screen.get_size()
+        cx = w // 2
         screen.fill(ui.BG)
-        col_w = min(px(COLUMN_W), w - px(64))
-        x = (w - col_w) // 2
-        y = px(96)
+        text.draw(screen, "Latency calibration", ui.TITLE, (cx, px(52)), anchor="midtop")
+        text.draw(
+            screen,
+            text.fit("Hit any pad on every click. Stay with the sound.", ui.BODY, w - px(64)),
+            ui.BODY, (cx, px(100)), ui.TEXT_DIM, "midtop",
+        )  # fmt: skip
 
-        if self.sound is None:
-            y = self.draw_lines(
-                [("No audio device found", ui.VALUE, ui.WARN),
-                 ("Calibration needs the click to be audible.", ui.BODY, ui.TEXT),
-                 ("Check your sound output, then run it again.", ui.BODY, ui.TEXT_DIM)],
-                x, y, col_w,
-            )  # fmt: skip
-            hints = "Esc close"
-        elif self.finished:
-            hints = self._draw_result(x, y, col_w)
+        center = (cx, round(h * 0.44))
+        self._draw_pulse(now, center)
+        if self.result is None:
+            self._draw_progress(now, center)
         else:
+            self._draw_result(self.result, center)
+        self._draw_footer()
+
+    def _draw_pulse(self, now: float, center: tuple[int, int]) -> None:
+        px = self.text.px
+        i = bisect_right(self.click_times, now) - 1
+        k = 0.0
+        if i >= 0 and self.result is None:
+            k = 1.0 - ui.ease_out((now - self.click_times[i]) / PULSE_S)
+        radius = px(120)
+        pygame.draw.circle(self.screen, ui.mix(ui.PANEL, ui.ACCENT, 0.85 * k), center, radius)
+        pygame.draw.circle(self.screen, ui.PANEL_EDGE, center, radius, max(1, px(2)))
+
+    def _draw_progress(self, now: float, center: tuple[int, int]) -> None:
+        screen, text, px = self.screen, self.text, self.text.px
+        if now < 0:
             counted = sum(1 for t in self.count_in if t <= now + 0.02)
-            heading = "Hit any pad on every click"
-            if now < 0:
-                heading = f"Listen: {counted}" if counted else "Listen"
-            y = self.draw_lines(
-                [(heading, ui.VALUE, ui.TEXT),
-                 ("Play by ear, with the pad or key you normally use.", ui.BODY, ui.TEXT_DIM)],
-                x, y, col_w,
-            )  # fmt: skip
-            self._draw_progress(x, y + px(40), col_w)
-            self._draw_meter(x, y + px(110), col_w)
-            hints = "Backspace start again    Esc cancel"
-        text.draw(screen, text.fit(hints, ui.CAPTION, col_w), ui.CAPTION, (x, h - px(84)),
-                  ui.TEXT_DIM)  # fmt: skip
-
-    def _draw_progress(self, x: int, y: int, width: int) -> None:
-        """One mark per measured click, filled once a hit has landed on it."""
-        step = width / MEASURED
-        hit = self.calibration.hit_clicks
-        for i in range(MEASURED):
-            mark = pygame.Rect(round(x + i * step), y, max(4, round(step) - self.px(8)), self.px(10))
-            color = ui.ACCENT if i in hit else ui.TRACK
-            pygame.draw.rect(self.screen, color, mark, border_radius=self.px(3))
-        caption = f"{self.calibration.count} of {MEASURED} clicks hit"
-        self.text.tabular(self.screen, caption, ui.CAPTION, (x, y + self.px(22)), ui.TEXT_DIM)
-
-    def _draw_meter(self, x: int, y: int, width: int, show_average: bool = True) -> None:
-        ui.timing_meter(
-            self.screen, self.text, pygame.Rect(x, y, width, self.px(70)),
-            tuple(self.calibration.deltas), self.config.windows.perfect_s, METER_RANGE_S,
-            MEASURED, "Your hits will appear here", show_average,
-        )  # fmt: skip
-
-    def _draw_result(self, x: int, y: int, width: int) -> str:
-        result = self.calibration.result()
-        if result is None:
-            self.draw_lines(
-                [("Not enough hits to measure", ui.VALUE, ui.WARN),
-                 (f"{self.calibration.count} of {MEASURED} clicks had a hit near them; "
-                  f"{MIN_HITS} are needed.", ui.BODY, ui.TEXT),
-                 ("If the kit made no marks at all, run learn mode first.", ui.BODY, ui.TEXT_DIM)],
-                x, y, width,
-            )  # fmt: skip
-            return "Backspace try again    Esc cancel"
-        ms = result.median_s * 1000
-        if abs(ms) < 3:
-            heading = "Right on the click"
+            label = str(counted) if counted else "Get ready"
+            text.draw(screen, label, ui.DISPLAY if counted else ui.VALUE, center, anchor="center")
         else:
-            heading = f"{abs(ms):.0f} ms {'after' if ms > 0 else 'before'} the click"
-        steady = result.spread_s <= STEADY_S
-        lines: list[tuple[str, int, ui.Color]] = [
-            (heading, ui.SCORE, ui.TEXT),
-            (f"Measured over {result.count} hits, typically within "
-             f"{result.spread_s * 1000:.0f} ms of each other.", ui.BODY, ui.TEXT),
-        ]  # fmt: skip
-        if not steady:
-            lines.append(
-                ("Your hits varied a lot. Try again for a steadier reading.", ui.BODY, ui.WARN)
+            beat = min(int(now / self.beat_s) + 1, WARMUP_BEATS + COUNTED_BEATS)
+            text.draw(screen, f"{beat} / {WARMUP_BEATS + COUNTED_BEATS}", ui.VALUE, center,
+                      anchor="center")  # fmt: skip
+        y = center[1] + px(150)
+        live = self._live()
+        if live is None:
+            msg = "Warming up" if now < self.first_counted else "Listening..."
+            text.draw(screen, msg, ui.BODY, (center[0], y), ui.TEXT_DIM, "midtop")
+        else:
+            ms, n = live
+            side = "late" if ms > 0 else "early"
+            label = "On the beat" if abs(ms) < 5 else f"{abs(ms):.0f} ms {side} so far"
+            text.draw(screen, label, ui.TITLE, (center[0], y), anchor="midtop")
+            text.draw(screen, f"{n} hits counted", ui.CAPTION, (center[0], y + px(44)),
+                      ui.TEXT_DIM, "midtop")  # fmt: skip
+
+    def _draw_result(self, r: Calibration, center: tuple[int, int]) -> None:
+        screen, text, px = self.screen, self.text, self.text.px
+        w = screen.get_width()
+        if r.reliable:
+            sign = "+" if r.offset_ms > 0 else ""
+            text.draw(screen, f"{sign}{r.offset_ms}", ui.SCORE, center, anchor="center")
+            y = center[1] + px(150)
+            text.draw(
+                screen, "ms  suggested offset", ui.BODY, (center[0], y), ui.TEXT_DIM, "midtop"
             )
-        lines.append(
-            (f"Saving sets the audio offset to {result.offset_ms:+.0f} ms, so that playing "
-             "this way counts as on time.", ui.BODY, ui.TEXT_DIM)
-        )  # fmt: skip
-        y = self.draw_lines(lines, x, y, width)
-        # The heading already states the result; a second average here would
-        # only disagree with it by a rounding step.
-        self._draw_meter(x, y + self.px(8), width, show_average=False)
-        return "Enter save    Backspace measure again    Esc discard"
+            side = "late" if r.median_ms > 0 else "early"
+            if abs(r.median_ms) < 5:
+                detail = "You were on the beat already."
+            else:
+                detail = f"You landed {abs(r.median_ms):.0f} ms {side} on average"
+            detail += f" (spread {r.spread_ms:.0f} ms over {r.used} hits)"
+            text.draw(screen, text.fit(detail, ui.CAPTION + 2, w - px(64)), ui.CAPTION + 2,
+                      (center[0], y + px(40)), ui.TEXT, "midtop")  # fmt: skip
+        else:
+            text.draw(screen, "Try again", ui.VALUE, center, anchor="center")
+            y = center[1] + px(150)
+            text.draw(screen, text.fit(r.problem or "", ui.BODY, w - px(64)), ui.BODY,
+                      (center[0], y), ui.WARN, "midtop")  # fmt: skip
+
+    def _draw_footer(self) -> None:
+        screen, text, px = self.screen, self.text, self.text.px
+        w, h = screen.get_size()
+        y = h - px(76)
+        dot = ui.OK if self.midi_connected else ui.WARN
+        status = text.fit(self.midi_status, ui.CAPTION + 2, w - px(120))
+        sw = text.font(ui.CAPTION + 2).size(status)[0]
+        left = (w - sw - px(20)) // 2
+        pygame.draw.circle(screen, dot, (left + px(6), y + px(12)), px(5))
+        text.draw(screen, status, ui.CAPTION + 2, (left + px(20), y))
+        if self.audio is None:
+            text.draw(screen, "No audio device found: there is no click to follow",
+                      ui.CAPTION, (w // 2, y - px(30)), ui.WARN, "midtop")  # fmt: skip
+        elif not self.midi_connected:
+            text.draw(screen, "Keyboard hits are timed once per frame: calibrate on the kit",
+                      ui.CAPTION, (w // 2, y - px(30)), ui.WARN, "midtop")  # fmt: skip
+        if self.result is None:
+            hints = "R restart    Esc quit without saving"
+        elif self.result.reliable:
+            hints = "Enter save    R try again    Esc quit without saving"
+        else:
+            hints = "R try again    Esc quit"
+        text.draw(screen, hints, ui.CAPTION, (w // 2, y + px(30)), ui.TEXT_DIM, "midtop")

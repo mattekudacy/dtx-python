@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 from array import array
-from typing import Sequence
+from collections.abc import Sequence
 
 from drumgame.chart.model import Chart
 from drumgame.chart.timing import TempoMap, beat_grid

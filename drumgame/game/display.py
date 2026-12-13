@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+
 import pygame
 
 from drumgame.config import MIN_HEIGHT, MIN_WIDTH
@@ -13,8 +15,15 @@ def open_display(width: int, height: int, fullscreen: bool) -> pygame.Surface:
     if fullscreen:
         return pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
     screen = pygame.display.set_mode((width, height), pygame.RESIZABLE)
-    try:  # stop the window being dragged too small to read
+    # stop the window being dragged too small to read
+    with contextlib.suppress(AttributeError, pygame.error):
         pygame.Window.from_display_module().minimum_size = (MIN_WIDTH, MIN_HEIGHT)
-    except (AttributeError, pygame.error):
-        pass
     return screen
+
+
+def current_surface() -> pygame.Surface:
+    """The window's surface; there is always one once the display is open."""
+    surface = pygame.display.get_surface()
+    if surface is None:
+        raise RuntimeError("the display is not open")
+    return surface

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from bisect import bisect_right
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Iterable, Sequence
 
 from drumgame.chart.model import Chart, Note, TempoEvent, TimedNote, TimeSigEvent
 

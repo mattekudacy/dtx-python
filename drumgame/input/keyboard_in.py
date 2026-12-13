@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import queue
 import time
-from typing import Callable, Mapping
+from collections.abc import Callable, Mapping
 
 import pygame
 
@@ -27,7 +27,7 @@ def keymap_from_names(names: Mapping[str, str]) -> dict[int, str]:
 class KeyboardInput:
     def __init__(
         self,
-        out_queue: "queue.Queue[HitEvent]",
+        out_queue: queue.Queue[HitEvent],
         keymap: Mapping[int, str],
         time_fn: Callable[[], float] = time.perf_counter,
     ) -> None:
