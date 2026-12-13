@@ -91,6 +91,9 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
+TRAINER_START_SPEED = 0.6
+
+
 def load_chart(path: str | None, track: int | None = None) -> Chart:
     if path is None:
         from drumgame.chart.demo import rock_beat
@@ -283,7 +286,14 @@ class Session:
 
         pygame.display.set_caption(text)
 
-    def play_chart(self, chart: Chart, chart_path: str | None, scores=None, practice: bool = False):
+    def play_chart(
+        self,
+        chart: Chart,
+        chart_path: str | None,
+        scores=None,
+        practice: bool = False,
+        trainer: bool = False,
+    ):
         """Play `chart` to the end or until the player quits. Returns the screen
         (for what happened) and the stats. Records a best score if `scores` is given.
         With `practice` it opens paused, on the screen that lists the practice keys."""
@@ -296,9 +306,12 @@ class Session:
         )
         banner = find_chart_image(chart, chart_path)
         self.caption(f"drumgame - {chart.title}")
+        speed = self.args.speed
+        if trainer and speed >= 1.0:
+            speed = TRAINER_START_SPEED  # the trainer starts slow and climbs
         screen = PlayScreen(
             self.surface, chart, self.config, self.hits, self.keyboard, self.status,
-            self.connected, self.audio, music, banner, self.args.speed, practice,
+            self.connected, self.audio, music, banner, speed, practice, trainer,
         )  # fmt: skip
         stats = screen.run()
         print(
@@ -436,6 +449,28 @@ def run_learn(session: Session) -> str:
         session.reopen_midi()  # with the new map, if there is one
 
 
+def run_warmups(session: Session, state: dict) -> str:
+    """Pick a warm-up and play it, as often as the player likes. Returns a line to
+    show afterwards (empty if there is nothing to say)."""
+    from drumgame.chart.warmups import build
+    from drumgame.game.screens.warmup import WarmupScreen
+
+    picker = state.get("warmups")
+    if picker is None:
+        picker = state["warmups"] = WarmupScreen(session.surface, session.config)
+    elif picker.screen is not session.surface:
+        picker.set_screen(session.surface)
+    while (choice := picker.run()) is not None:
+        name, bpm = choice
+        session.play_chart(build(name, bpm), None)
+        if picker.screen is not session.surface:
+            picker.set_screen(session.surface)
+        session.caption("drumgame")
+    if picker.quit_requested:
+        session.quit_requested = True
+    return ""
+
+
 def run_settings(session: Session) -> str:
     """The settings screen. Saves what changed and returns a line to show afterwards."""
     from drumgame import saved
@@ -488,7 +523,7 @@ def menu(config: Config, args) -> int:
             screen.set_screen(session.surface)
         return screen
 
-    def pick_and_play(practice: bool) -> None:
+    def pick_and_play(practice: bool, trainer: bool = False) -> None:
         songs = song_screen()
         while (choice := songs.run()) is not None:
             _song, entry = choice
@@ -501,7 +536,7 @@ def menu(config: Config, args) -> int:
                     f"Could not load {entry.path.name if entry.path else 'chart'}: {exc}"
                 )
                 continue
-            session.play_chart(chart, path, scores, practice)
+            session.play_chart(chart, path, scores, practice, trainer)
             if songs.screen is not session.surface:
                 songs.set_screen(session.surface)
             session.caption("drumgame")
@@ -536,6 +571,12 @@ def menu(config: Config, args) -> int:
                 pick_and_play(practice=False)
             elif item.action == "practise":
                 pick_and_play(practice=True)
+            elif item.action == "trainer":
+                pick_and_play(practice=True, trainer=True)
+            elif item.action == "warmups":
+                message = run_warmups(session, state)
+                if session.quit_requested:
+                    break
             elif item.action == "calibrate":
                 message = run_calibration(session)
             elif item.action == "learn":

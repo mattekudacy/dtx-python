@@ -384,3 +384,77 @@ def test_speed_argument_is_validated(capsys):
     assert main(["--speed", "0.2"]) == 2
     assert main(["--speed", "1.5"]) == 2
     assert "--speed must be between" in capsys.readouterr().err
+
+
+def test_the_trainer_key_toggles_it_and_the_status_line_says_so(make_screen):
+    screen, pygame = make_screen()
+    screen.start()
+    assert screen.practice.trainer is None
+    assert screen._practice_key(pygame.K_t) and screen.practice.trainer is not None
+    assert "Speed trainer on" in screen.notice
+    screen.draw(0.5, 0.0)
+    assert screen._practice_key(pygame.K_t) and screen.practice.trainer is None
+    assert screen.notice == ""
+
+
+def finish_pass(screen, perfect_all=True):
+    """End the current loop pass as if the player played it, clean or not."""
+    s = screen.judge.stats
+    s.perfect, s.good, s.miss, s.stray = (s.total, 0, 0, 0) if perfect_all else (0, 0, s.total, 0)
+    screen.clock._anchor -= 10.0  # well past the end of the loop, whatever the speed
+    return screen._check_practice(1.0, screen.clock.now())
+
+
+def test_two_clean_loop_passes_raise_the_speed_and_a_miss_does_not_count(make_screen):
+    screen, pygame = make_screen(speed=0.6)
+    screen.start()
+    p = screen.practice
+    p.mark_start(2.5)
+    p.mark_end(3.5)
+    screen._practice_key(pygame.K_t)
+    screen.start()
+    finish_pass(screen)
+    assert p.trainer.streak == 1 and p.speed == 0.6
+    finish_pass(screen, perfect_all=False)  # a bad pass resets it
+    assert p.trainer.streak == 0 and p.speed == 0.6
+    finish_pass(screen)
+    finish_pass(screen)
+    assert p.speed == 0.65 and screen.clock.rate == 0.65 and p.passes == 4
+    assert "65%" in screen.notice
+    assert screen.clock.now() == pytest.approx(2.0, abs=0.05)  # back at the loop start
+
+
+def test_the_trainer_does_nothing_without_a_loop_and_stops_at_full_speed(make_screen):
+    screen, pygame = make_screen(speed=0.95)
+    screen.start()
+    screen._practice_key(pygame.K_t)
+    screen.clock._anchor -= 99  # no loop: nothing wraps, the song just runs on
+    assert screen.practice.window is None and not screen.practice.wrap_due(screen.clock.now())
+    p = screen.practice
+    p.mark_start(2.5)
+    p.mark_end(3.5)
+    screen.start()
+    finish_pass(screen)
+    finish_pass(screen)
+    assert p.speed == 1.0
+    finish_pass(screen)
+    finish_pass(screen)
+    assert p.speed == 1.0 and p.trainer.done and "Full speed" in screen.notice
+    screen.draw(0.5, 0.0)
+
+
+def test_a_trainer_speed_up_with_music_waits_for_the_stretch(make_screen):
+    music = np.zeros((44100 * 10, 2), dtype=np.float32)
+    screen, pygame = make_screen(speed=0.6, music=music, engine=True)
+    screen.start()
+    p = screen.practice
+    p.mark_start(2.5)
+    p.mark_end(3.5)
+    screen._practice_key(pygame.K_t)
+    screen.start()
+    finish_pass(screen)
+    finish_pass(screen)
+    assert screen._prep is not None and screen.clock.paused  # stretching 65% in the background
+    screen._prep[1].join(10)
+    screen._check_practice(2.0, screen.clock.now())
+    assert p.speed == 0.65 and screen._prep is None and not screen.clock.paused
