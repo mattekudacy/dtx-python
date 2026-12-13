@@ -1,0 +1,135 @@
+"""The menu pages and where you are in them. No pygame in here.
+
+An item either opens another page or names an action for the caller to carry
+out. Items that are planned but not built are listed as disabled, so the menu
+shows where the game is going.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Item:
+    label: str
+    hint: str  # a sentence or two, shown beside the list
+    action: str | None = None  # what the caller should do
+    page: str | None = None  # or a page to open
+    enabled: bool = True
+
+
+@dataclass(frozen=True)
+class Page:
+    id: str
+    title: str
+    items: tuple[Item, ...]
+
+    def first_enabled(self) -> int:
+        return next((i for i, item in enumerate(self.items) if item.enabled), 0)
+
+
+PAGES: dict[str, Page] = {
+    "main": Page(
+        "main",
+        "Main menu",
+        (
+            Item("Play", "Pick a song and drum along.", action="play"),
+            Item(
+                "Training",
+                "Practice tools: slow a song down, loop the hard bars, work on your weak spots.",
+                page="training",
+            ),
+            Item(
+                "Setup",
+                "Calibrate your timing and teach the game which pad is which.",
+                page="setup",
+            ),
+            Item("Quit", "Close the game.", action="quit"),
+        ),
+    ),
+    "training": Page(
+        "training",
+        "Training",
+        (
+            Item(
+                "Practise a song",
+                "Pick a song and start paused with the practice keys on screen. "
+                "[ and ] set the speed, 1 and 2 mark a loop, 3 clears it, "
+                "and W loops your weakest bars after a full run.",
+                action="practise",
+            ),
+            Item(
+                "Speed trainer",
+                "Coming soon: the tempo climbs a little each time you play a loop cleanly.",
+                enabled=False,
+            ),
+            Item(
+                "Warm-ups",
+                "Coming soon: rolls, paradiddles and a metronome with a pad-by-pad check. "
+                "No chart needed.",
+                enabled=False,
+            ),
+        ),
+    ),
+    "setup": Page(
+        "setup",
+        "Setup",
+        (
+            Item(
+                "Calibrate latency",
+                "Hit along to a click for about 25 seconds. The game measures how far your hits "
+                "land from the sound and corrects for it. Do it with the kit.",
+                action="calibrate",
+            ),
+            Item(
+                "Learn my pads",
+                "Hit each pad when asked and the game records which MIDI note it sends. "
+                "Use it if a pad plays the wrong lane.",
+                action="learn",
+            ),
+            Item(
+                "Settings",
+                "Coming soon: offset, layout, scroll speed, volume and keys, "
+                "without editing a file.",
+                enabled=False,
+            ),
+            Item(
+                "Reset saved settings",
+                "Forget the learned pad map and the calibration. Your config file is not touched.",
+                action="reset",
+            ),
+        ),
+    ),
+}
+ROOT = "main"
+
+
+class Navigator:
+    """A stack of pages. The bottom is the main menu."""
+
+    def __init__(self, pages: dict[str, Page] | None = None, start: str = ROOT) -> None:
+        self.pages = pages or PAGES
+        if start not in self.pages:
+            raise KeyError(start)
+        self._stack = [start]
+
+    @property
+    def page(self) -> Page:
+        return self.pages[self._stack[-1]]
+
+    @property
+    def depth(self) -> int:
+        return len(self._stack)
+
+    def open(self, page_id: str) -> None:
+        if page_id not in self.pages:
+            raise KeyError(page_id)
+        self._stack.append(page_id)
+
+    def back(self) -> bool:
+        """Go up one page. False (and no change) when already at the main menu."""
+        if len(self._stack) == 1:
+            return False
+        self._stack.pop()
+        return True

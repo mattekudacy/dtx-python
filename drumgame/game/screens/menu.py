@@ -55,6 +55,7 @@ class MenuScreen:
         self._typed_at = 0.0
         self._message = ""
         self._message_until = 0.0
+        self.quit_requested = False  # the window was closed, not just Esc
         # preview: what is wanted, what has been started, what has been decoded
         self._preview_want: object = None
         self._preview_since = 0.0
@@ -131,6 +132,7 @@ class MenuScreen:
                 wall = time.perf_counter()
                 for event in pygame.event.get():
                     if event.type == pygame.QUIT:
+                        self.quit_requested = True
                         running = False
                     elif event.type == pygame.VIDEORESIZE:
                         self.set_screen(current_surface())

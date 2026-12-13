@@ -67,10 +67,13 @@ class PlayScreen(Screen):
         music=None,
         banner_path=None,
         speed: float = 1.0,
+        start_paused: bool = False,
     ) -> None:
         """`audio` plays the click and `music` (decoded PCM, see
         `audio.load_music`); without it the game runs silent on the CPU clock.
-        `speed` (0.5 to 1) starts in practice mode at that fraction of full speed."""
+        `speed` (0.5 to 1) starts in practice mode at that fraction of full speed.
+        `start_paused` opens on the pause screen, which lists the practice keys."""
+        self.start_paused = start_paused
         self.chart = chart
         self.config = config  # arrange() needs it before Screen.__init__ runs
         self.hits = hits
@@ -391,6 +394,8 @@ class PlayScreen(Screen):
         frame_clock = pygame.time.Clock()
         started = time.perf_counter()
         self.start()
+        if self.start_paused:
+            self.toggle_pause()
         running = True
         while running:
             for event in pygame.event.get():
