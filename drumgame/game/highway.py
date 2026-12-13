@@ -8,7 +8,7 @@ from collections.abc import Sequence
 import pygame
 
 from drumgame.chart.model import TimedNote
-from drumgame.game import ui
+from drumgame.game import theme, ui
 from drumgame.game.judge import Judgement
 from drumgame.game.ui import JUDGE_COLORS, LANE_COLORS, LANE_LABELS, TEXT, TEXT_DIM, mix
 from drumgame.lanes import PEDAL_LANES, Layout
@@ -62,6 +62,7 @@ class Highway:
         self._background = self._make_background()
         self._footer = self._make_footer()
         self._fade = self._make_fade()
+        self._hit_glow = self._make_hit_glow()
 
     # -- pre-rendered pieces -------------------------------------------------
 
@@ -147,7 +148,19 @@ class Highway:
         surf = pygame.Surface((self.rect.width, h), pygame.SRCALPHA)
         for y in range(h):
             a = round(235 * (1 - y / h) ** 1.6)
-            pygame.draw.line(surf, (*ui.BG, a), (0, y), (self.rect.width, y))
+            pygame.draw.line(surf, (*ui.LANE_BASE, a), (0, y), (self.rect.width, y))
+        return surf.convert_alpha()
+
+    def _make_hit_glow(self) -> pygame.Surface:
+        """A soft cyan haze above and below the hit line."""
+        half = self.text.px(26)
+        surf = pygame.Surface((self.rect.width, half * 2), pygame.SRCALPHA)
+        for i in range(half):
+            a = round(90 * (1 - i / half) ** 2)
+            pygame.draw.line(
+                surf, (*theme.CYAN, a), (0, half - 1 - i), (self.rect.width, half - 1 - i)
+            )
+            pygame.draw.line(surf, (*theme.CYAN, a), (0, half + i), (self.rect.width, half + i))
         return surf.convert_alpha()
 
     # -- state ---------------------------------------------------------------
@@ -223,9 +236,12 @@ class Highway:
         strip = px(20)
         surface.blit(self._footer, (r.left, self.hit_y + strip))
         pygame.draw.rect(surface, ui.FOOTER_BG, pygame.Rect(r.left, self.hit_y, r.width, strip))
+        surface.blit(self._hit_glow, (r.left, self.hit_y - self._hit_glow.get_height() // 2))
         pygame.draw.line(
-            surface, ui.HIT_LINE, (r.left, self.hit_y), (r.right - 1, self.hit_y), px(3)
+            surface, theme.TEXT_GLOW, (r.left, self.hit_y), (r.right - 1, self.hit_y), px(3)
         )
+        pygame.draw.line(surface, theme.CYAN, (r.left, r.top), (r.left, r.bottom), px(3))
+        pygame.draw.line(surface, theme.PINK, (r.right - 1, r.top), (r.right - 1, r.bottom), px(3))
         self._draw_targets(surface, wall_time)
         self._draw_popups(surface, wall_time)
         surface.set_clip(prev_clip)

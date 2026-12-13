@@ -13,7 +13,7 @@ Color = tuple[int, int, int]
 BG: Color = (10, 11, 16)
 PANEL: Color = (20, 22, 31)
 PANEL_EDGE: Color = (44, 47, 64)
-TRACK: Color = (30, 33, 46)  # empty bar / gauge background
+TRACK: Color = (32, 22, 62)  # empty bar / gauge background
 TEXT: Color = (232, 234, 242)
 TEXT_DIM: Color = (160, 164, 184)  # secondary text; keeps about 7:1 on BG
 TEXT_FAINT: Color = (112, 116, 138)  # placeholders such as leading zeros
@@ -22,15 +22,15 @@ OK: Color = (110, 220, 140)
 WARN: Color = (240, 180, 80)
 
 # Highway surfaces.
-LANE_BASE: Color = (16, 17, 25)
+LANE_BASE: Color = (13, 7, 30)
 LANE_TINT = 0.13  # how much of its colour each lane's background carries
-SEPARATOR: Color = (8, 9, 13)
-BEAT_LINE: Color = (52, 55, 74)
-BAR_LINE: Color = (128, 132, 160)
+SEPARATOR: Color = (6, 3, 16)
+BEAT_LINE: Color = (62, 46, 112)
+BAR_LINE: Color = (156, 118, 228)
 HIT_LINE: Color = (240, 242, 250)
-FOOTER_BG: Color = (14, 15, 22)
-KEYCAP: Color = (30, 33, 46)
-KEYCAP_EDGE: Color = (62, 66, 88)
+FOOTER_BG: Color = (12, 6, 28)
+KEYCAP: Color = (30, 20, 58)
+KEYCAP_EDGE: Color = (96, 70, 170)
 
 # Type scale, in design pixels (see Text for how they reach the screen). The
 # player sits behind a kit, further from the screen than a desk user, so
