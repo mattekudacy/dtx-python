@@ -28,7 +28,7 @@ tests, tick it off here. IDs are stable, so "do B2" always means the same thing.
 ## B. Gameplay people will remember
 
 - [x] **B1** Results screen with a timing histogram, per-lane accuracy and a map of where you missed
-- [ ] **B2** "Practise my weak spots": one key loops the worst bars, using practice mode
+- [x] **B2** "Practise my weak spots": one key loops the worst bars, using practice mode
 - [ ] **B3** Speed trainer (speed rises after clean loop passes) and a wait mode
 - [ ] **B4** Hit sounds for keyboard players, and a volume mixer (music, click, hits)
 - [ ] **B5** In-game settings screen (offset, layout, scroll speed, volumes, key map)

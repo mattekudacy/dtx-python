@@ -59,10 +59,39 @@ class Report:
     mean_ms: float | None  # overall: positive = late
     spread_ms: float | None  # standard deviation of hit timing
 
+    def weak_spots(self, count: int = 3, max_bars: int = 4) -> list[tuple[int, int]]:
+        """Stretches of bars to practise, worst first, as (first, last) 0-based bar
+        indexes. Each starts at a bad bar and grows over neighbours that also had
+        misses, up to `max_bars`; stretches never overlap."""
+        missed = {b.index: b for b in self.bars if b.miss}
+        taken: set[int] = set()
+        spots: list[tuple[int, int]] = []
+        for b in self.worst_bars(len(self.bars)):
+            if b.index in taken:
+                continue
+            lo, hi = _extend((b.index, b.index), missed, taken, max_bars)
+            taken.update(range(lo, hi + 1))
+            spots.append((lo, hi))
+            if len(spots) == count:
+                break
+        return spots
+
     def worst_bars(self, n: int = 4) -> list[BarReport]:
         """The bars with the most misses (ties: the earlier), only ones with a miss."""
         bad = [b for b in self.bars if b.miss > 0]
         return sorted(bad, key=lambda b: (-b.miss / b.total, -b.miss, b.index))[:n]
+
+
+def _extend(spot: tuple[int, int], missed: dict[int, BarReport], taken: set[int], room: int):
+    """Grow `spot` over neighbouring bars that also had misses, worst first."""
+    lo, hi = spot
+    while hi - lo + 1 < room:
+        near = [missed[i] for i in (lo - 1, hi + 1) if i in missed and i not in taken]
+        if not near:
+            break
+        pick = max(near, key=lambda b: (b.miss / b.total, b.miss))
+        lo, hi = min(lo, pick.index), max(hi, pick.index)
+    return lo, hi
 
 
 def build_report(judge: Judge, bar_times: Sequence[float]) -> Report:
