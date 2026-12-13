@@ -459,7 +459,8 @@ def menu(config: Config, args) -> int:
                 session.audio, str(root),
             )  # fmt: skip
         screen = state["songs"]
-        screen.set_screen(session.surface)
+        if screen.screen is not session.surface:  # the window changed while away
+            screen.set_screen(session.surface)
         return screen
 
     def pick_and_play(practice: bool) -> None:
@@ -476,7 +477,8 @@ def menu(config: Config, args) -> int:
                 )
                 continue
             session.play_chart(chart, path, scores, practice)
-            songs.set_screen(session.surface)
+            if songs.screen is not session.surface:
+                songs.set_screen(session.surface)
             session.caption("drumgame")
         if songs.quit_requested:
             state["quit"] = True

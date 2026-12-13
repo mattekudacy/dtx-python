@@ -118,16 +118,26 @@ inside the menu takes effect straight away; the command-line flags
 ### The song list
 
 `drumgame` with no chart opens a menu of everything under `songs/` (or the folder
-given with `--songs DIR`), with the built-in rock beat at the top.
+given with `--songs DIR`), with the built-in rock beat always at the top. The
+chosen song's jacket picture stands on the left with its title, artist, BPM and
+your best score on each difficulty. On the right is a fan of song cards; the chosen
+one slides out and glows, and START is Enter.
 
 | Key | Does |
 |---|---|
-| Up, Down | choose a song (Page Up and Page Down jump eight, Home and End the ends) |
-| Left, Right | choose its difficulty |
+| Up, Down | choose a song (Page Up and Page Down jump six, Home and End the ends) |
+| Left, Right | choose its difficulty (the tabs above the list) |
+| letters | search titles and artists; every word you type must match |
+| Backspace | delete a letter of the search |
+| Tab | change the sort: title, artist, BPM, or best score |
 | Enter | play |
-| letters | jump to a title that starts with what you type |
 | F11 | fullscreen |
-| Esc | back to the main menu |
+| Esc | clear the search, and with none, go back to the main menu |
+
+Each card shows the difficulty you have chosen for that song with up to ten stars,
+read from the chart's `#DLEVEL`, which runs 0 to 100: 54 shows five stars,
+and halves round up, so 25 shows three. A yellow CLEAR badge marks a song you
+have finished on any difficulty. Charts with no `#DLEVEL` show no stars.
 
 The library is read from the files' headers, so a large collection opens quickly.
 A folder with a `set.def` is one song with the difficulties it lists, and shows

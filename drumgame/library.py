@@ -27,6 +27,7 @@ _COMMENT = re.compile(r"\s+;.*$")
 class ChartEntry:
     label: str
     path: Path | None  # None is the built-in demo
+    level: int | None = None  # the chart's #DLEVEL (0 to 100) when it has one
 
 
 @dataclass(frozen=True)
@@ -91,7 +92,11 @@ def _dtx_meta(path: Path) -> dict:
     bpm = None
     with contextlib.suppress(ValueError):
         bpm = float(h["BPM"].split()[0]) if h.get("BPM") else None
+    level = None
+    with contextlib.suppress(ValueError):
+        level = int(float(h["DLEVEL"].split()[0])) if h.get("DLEVEL") else None
     return {
+        "level": level,
         "title": h.get("TITLE", ""), "artist": h.get("ARTIST", ""),
         "banner": _sibling(path.parent, h.get("PREIMAGE")),
         "preview": _sibling(path.parent, h.get("PREVIEW")),
@@ -126,19 +131,20 @@ def scan(root: str | Path) -> Library:
                 lib.warnings.append(f"{folder / 'set.def'}: {exc}")
                 blocks = []
             for block in blocks:
-                charts = []
+                charts: list[ChartEntry] = []
+                meta: dict = {}
                 for label, name in block["charts"]:
                     real = find_file(folder, name)
                     if real is None:
                         lib.warnings.append(f"{folder}: set.def names {name!r}, which is missing")
                         continue
-                    charts.append(ChartEntry(label, folder / real))
+                    chart_meta = _safe_meta(folder / real, lib)
+                    if not charts:
+                        meta = chart_meta  # the song's banner, preview and BPM come from the first
+                    charts.append(ChartEntry(label, folder / real, chart_meta.get("level")))
                     claimed.add(real.lower())
                 if not charts:
                     continue
-                first_path = charts[0].path
-                assert first_path is not None
-                meta = _safe_meta(first_path, lib)
                 lib.songs.append(SongEntry(
                     block["title"] or meta.get("title") or folder.name,
                     block["artist"] or meta.get("artist", ""),
@@ -160,7 +166,9 @@ def scan(root: str | Path) -> Library:
                     SongEntry(path.stem, "", (ChartEntry(path.suffix[1:].upper(), path),), folder)
                 )
         for title, members in groups.items():
-            group_charts = tuple(ChartEntry(Path(n).stem, folder / n) for n, _ in members)
+            group_charts = tuple(
+                ChartEntry(Path(n).stem, folder / n, m.get("level")) for n, m in members
+            )
             first = members[0][1]
             lib.songs.append(SongEntry(
                 title, first.get("artist", ""), group_charts, folder,
