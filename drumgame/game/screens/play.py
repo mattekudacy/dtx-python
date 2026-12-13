@@ -19,9 +19,9 @@ from drumgame.chart.timing import beat_grid, chart_tempo_map, resolve_notes
 from drumgame.config import Config
 from drumgame.game import ui
 from drumgame.game.clock import SongClock
-from drumgame.game.display import open_display
 from drumgame.game.highway import Highway
 from drumgame.game.judge import Judge, Judgement, Stats, grade
+from drumgame.game.screens.base import Screen
 from drumgame.game.metronome import click_schedule, render_click_track
 from drumgame.input.events import HitEvent
 from drumgame.input.keyboard_in import KeyboardInput
@@ -30,7 +30,6 @@ END_PAD_S = 2.0
 MARGIN = 32
 GAUGE_W = 16
 GAUGE_CELLS = 24
-GAUGE_LOW = 0.25  # below this the gauge turns to the warning colour
 PANEL_MIN_W = 400
 PANEL_MAX_W = 470
 MAX_LANE_W = 96
@@ -41,7 +40,7 @@ GRADE_COLORS = {"S": ui.JUDGE_COLORS[Judgement.PERFECT], "A": ui.OK, "B": ui.ACC
                 "C": ui.WARN, "D": ui.JUDGE_COLORS[Judgement.MISS]}  # fmt: skip
 
 
-class PlayScreen:
+class PlayScreen(Screen):
     def __init__(
         self,
         screen: pygame.Surface,
@@ -53,13 +52,12 @@ class PlayScreen:
         midi_connected: bool = False,
     ) -> None:
         self.chart = chart
-        self.config = config
+        self.config = config  # arrange() needs it before Screen.__init__ runs
         self.hits = hits
         self.keyboard = keyboard
         self.midi_status = midi_status
         self.midi_connected = midi_connected
         self.layout = config.layout
-        self.fullscreen = bool(screen.get_flags() & pygame.FULLSCREEN)
 
         tempo_map = chart_tempo_map(chart)
         self.notes = resolve_notes(collapse_lanes(chart.notes, self.layout), tempo_map)
@@ -86,18 +84,14 @@ class PlayScreen:
         self.judge = Judge(self.notes, config.windows)
         self.deltas: deque[float] = deque(maxlen=TIMING_HISTORY)
         self.finished = False
-        self.failed = False
-        self.set_screen(screen)
+        super().__init__(screen, config)
 
     # -- layout --------------------------------------------------------------
 
-    def set_screen(self, screen: pygame.Surface) -> None:
-        """Lay everything out for this surface. Called again whenever the
-        window is resized or switches to or from fullscreen."""
-        self.screen = screen
-        w, h = screen.get_size()
-        self.text = ui.Text(ui.fit_scale(w, h, self.config.ui_scale))
-        px = self.px = self.text.px
+    def arrange(self) -> None:
+        """Lay everything out for the current surface."""
+        w, h = self.screen.get_size()
+        px = self.px
 
         # Left to right: gauge, highway, info panel; centred if the window is wider.
         n = len(self.layout.lanes)
@@ -125,10 +119,6 @@ class PlayScreen:
         r = px(95)
         self._count_disc = pygame.Surface((2 * r, 2 * r), pygame.SRCALPHA)
         pygame.draw.circle(self._count_disc, (*ui.BG, 215), (r, r), r)
-
-    def toggle_fullscreen(self) -> None:
-        self.fullscreen = not self.fullscreen
-        self.set_screen(open_display(self.config.width, self.config.height, self.fullscreen))
 
     def _make_song_map(self, width: int) -> tuple[pygame.Surface, pygame.Surface]:
         """The song as a strip of note density, with section starts marked.
@@ -183,7 +173,6 @@ class PlayScreen:
         self.deltas.clear()
         self.highway.hits.clear()
         self.finished = False
-        self.failed = False
         if self.click_channel is not None:
             self.click_channel.stop()
         if self.click_sound is not None:
@@ -203,13 +192,6 @@ class PlayScreen:
             if self.click_channel is not None:
                 self.click_channel.pause()
 
-    def _fail(self) -> None:
-        """The gauge ran out: stop the song where it is."""
-        self.failed = self.finished = True
-        self.clock.pause()
-        if self.click_channel is not None:
-            self.click_channel.stop()
-
     def run(self, max_seconds: float | None = None) -> Stats:
         """Run until the player quits. `max_seconds` caps wall time (for tests)."""
         frame_clock = pygame.time.Clock()
@@ -220,8 +202,8 @@ class PlayScreen:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     running = False
-                elif event.type == pygame.VIDEORESIZE:
-                    self.set_screen(pygame.display.get_surface())
+                elif self.system_event(event):
+                    pass
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                     # Esc never throws a run away in one press: it pauses first.
                     if self.finished or self.clock.paused:
@@ -232,8 +214,6 @@ class PlayScreen:
                     self.toggle_pause()
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_BACKSPACE:
                     self.start()
-                elif event.type == pygame.KEYDOWN and event.key == pygame.K_F11:
-                    self.toggle_fullscreen()
                 else:
                     self.keyboard.handle_event(event)
 
@@ -243,9 +223,7 @@ class PlayScreen:
             if not self.finished:
                 for res in self.judge.update(now):
                     self.highway.register(res.lane, res.judgement, wall)
-                if self.config.can_fail and self.judge.gauge.empty:
-                    self._fail()
-                elif now >= self.end_time:
+                if now >= self.end_time:
                     self.finished = True
 
             self.draw(now, wall)
@@ -292,20 +270,16 @@ class PlayScreen:
             self._draw_count_in(now)
 
     def _draw_gauge(self) -> None:
-        """Segmented meter of recent form, lit from the bottom. It turns to
-        the warning colour when nearly empty, which is when the song fails."""
+        """Segmented meter of recent form, lit from the bottom. Display only."""
         r, value = self.gauge_rect, self.judge.gauge.value
         cell_h = r.height / GAUGE_CELLS
         lit = round(value * GAUGE_CELLS)
-        low = self.config.can_fail and value < GAUGE_LOW
         for i in range(GAUGE_CELLS):
             cell = pygame.Rect(
                 r.left, round(r.bottom - (i + 1) * cell_h) + 1, r.width, max(2, round(cell_h) - 2)
             )
             if i >= lit:
                 color = ui.TRACK
-            elif low:
-                color = ui.JUDGE_COLORS[Judgement.MISS]
             elif i >= GAUGE_CELLS * 0.8:
                 color = ui.JUDGE_COLORS[Judgement.PERFECT]
             else:
@@ -372,7 +346,10 @@ class PlayScreen:
             text.tabular(screen, str(count), ui.BODY, (x + px(150), y), align="right")
             y += px(28)
 
-        self._draw_timing(pygame.Rect(x, y + px(24), p.width, px(70)))
+        ui.timing_meter(
+            screen, text, pygame.Rect(x, y + px(24), p.width, px(70)), tuple(self.deltas),
+            self.config.windows.perfect_s, self.config.windows.good_s, TIMING_HISTORY,
+        )  # fmt: skip
 
         # Input status and the controls that apply right now, bottom-aligned.
         by = p.bottom - px(52)
@@ -393,43 +370,6 @@ class PlayScreen:
             hints = "Esc pause    Backspace restart    F11 fullscreen"
         text.draw(screen, text.fit(hints, ui.CAPTION, p.width), ui.CAPTION, (x, by + px(30)),
                   ui.TEXT_DIM)  # fmt: skip
-
-    def _draw_timing(self, r: pygame.Rect) -> None:
-        """Recent hits on an early-to-late scale, with their average in words."""
-        screen, text, win, px = self.screen, self.text, self.config.windows, self.px
-        if self.deltas:
-            avg = sum(self.deltas) / len(self.deltas) * 1000
-            side = "late" if avg > 0 else "early"
-            label = "On the beat" if abs(avg) < 5 else f"{abs(avg):.0f} ms {side} on average"
-            text.tabular(screen, label, ui.CAPTION, r.topleft)
-        else:
-            empty = text.fit("Timing appears here once you hit a note", ui.CAPTION, r.width)
-            text.draw(screen, empty, ui.CAPTION, r.topleft, ui.TEXT_DIM)
-        track = pygame.Rect(r.left, r.top + px(28), r.width, px(18))
-        pygame.draw.rect(screen, ui.TRACK, track, border_radius=px(4))
-        half = track.width / 2
-        perfect_w = round(half * win.perfect_s / win.good_s)
-        zone = pygame.Rect(track.centerx - perfect_w, track.top, perfect_w * 2, track.height)
-        pygame.draw.rect(screen, ui.mix(ui.TRACK, ui.JUDGE_COLORS[Judgement.PERFECT], 0.16), zone)
-        pygame.draw.line(
-            screen, ui.TEXT_DIM, (track.centerx, track.top - px(3)),
-            (track.centerx, track.bottom + px(2)), max(1, px(1)),
-        )  # fmt: skip
-        count = len(self.deltas)
-        for i, delta in enumerate(self.deltas):  # oldest first, so the newest sits on top
-            k = max(-1.0, min(1.0, delta / win.good_s))
-            tx = round(track.centerx + k * (half - px(2)))
-            judgement = Judgement.PERFECT if abs(delta) <= win.perfect_s else Judgement.GOOD
-            age = (count - 1 - i) / TIMING_HISTORY
-            color = ui.mix(ui.JUDGE_COLORS[judgement], ui.TRACK, 0.75 * age)
-            pygame.draw.line(
-                screen, color, (tx, track.top + px(2)), (tx, track.bottom - px(3)), px(3)
-            )
-        text.draw(screen, "early", ui.CAPTION, (track.left, track.bottom + px(4)), ui.TEXT_DIM)
-        text.draw(
-            screen, "late", ui.CAPTION, (track.right, track.bottom + px(4)), ui.TEXT_DIM,
-            "topright",
-        )  # fmt: skip
 
     def _highway_point(self, fraction: float) -> tuple[int, int]:
         hw = self.highway
@@ -474,12 +414,6 @@ class PlayScreen:
             line("No notes to play", ui.VALUE, 110)
             line("This chart has no notes in the lanes shown.", ui.CAPTION, 160, ui.TEXT_DIM)
             line("Check the import warnings.", ui.CAPTION, 186, ui.TEXT_DIM)
-        elif self.failed:
-            line("Failed", ui.SCORE, 92, ui.JUDGE_COLORS[Judgement.MISS])
-            bars = max(len(self.bar_times) - 1, 1)
-            reached = min(self._bar_number(max(now, 0.0)), bars)
-            line(f"The gauge ran out at bar {reached} of {bars}", ui.BODY, 170)
-            line(summary, ui.CAPTION + 2, 212, ui.TEXT_DIM)
         else:
             letter = grade(stats.accuracy)
             line(letter, ui.GRADE, 92, GRADE_COLORS[letter])
