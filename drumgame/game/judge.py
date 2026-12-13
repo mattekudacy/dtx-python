@@ -98,6 +98,10 @@ class Judge:
         lo, hi = window if window else (float("-inf"), float("inf"))
         self._active = [lo <= n.time < hi for n in self.notes]
         self.results: list[Judgement | None] = [None] * len(self.notes)
+        # How far from its note each hit landed (seconds, positive = late), and
+        # the strays per lane: what the results screen is made from.
+        self.deltas: list[float | None] = [None] * len(self.notes)
+        self.stray_lanes: dict[str, int] = {}
         self.stats = Stats(total=sum(self._active))
         self.gauge = Gauge()
         self._head: dict[str, int] = {lane: 0 for lane in self._by_lane}
@@ -133,11 +137,13 @@ class Judge:
                 best, best_delta = i, delta
         if best is None:
             self.stats.stray += 1
+            self.stray_lanes[lane] = self.stray_lanes.get(lane, 0) + 1
             return JudgeResult(Judgement.STRAY, lane, t)
         judgement = (
             Judgement.PERFECT if abs(best_delta) <= self.windows.perfect_s else Judgement.GOOD
         )
         self.results[best] = judgement
+        self.deltas[best] = best_delta
         self.gauge.apply(judgement)
         s = self.stats
         if judgement is Judgement.PERFECT:

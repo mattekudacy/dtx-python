@@ -125,6 +125,21 @@ and shown beside the chart. Only an ordinary finished run counts: not one that
 was quit early, or used slowed-down or looped practice. When a song ends,
 Esc returns to the menu.
 
+## The results screen
+
+When a song ends you get a full-screen breakdown of the run:
+
+- **How early or late you hit:** a histogram from 100 ms early to 100 ms late,
+  with a marker at your average. Yellow bars are perfects, green are goods.
+- **Each drum:** the share of its notes you hit, and what went wrong. A drum
+  that is consistently early or late (8 ms or more over at least 8 hits) says
+  so, for example "14 ms late"; misses and stray hits are listed too.
+- **Where you missed:** the song as a strip, one cell per stretch of bars,
+  redder where you missed more, and the bars that went worst.
+
+After a practice loop the screen covers only the loop. `Backspace` retries,
+`Esc` leaves.
+
 ## Diagnostics overlay
 
 `F3` while playing shows what the timing is actually doing, from live
