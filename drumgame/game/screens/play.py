@@ -27,6 +27,8 @@ from drumgame.game.highway import Highway
 from drumgame.game.judge import Judge, Judgement, Stats, grade
 from drumgame.game.metronome import click_schedule
 from drumgame.game.practice import Practice
+from drumgame.game.report import Report, build_report
+from drumgame.game.results_view import draw_results
 from drumgame.game.screens.base import Screen
 from drumgame.game.stretch import stretch
 from drumgame.input.events import HitEvent
@@ -111,6 +113,7 @@ class PlayScreen(Screen):
         self.judge = Judge(self.notes, config.windows)
         self.deltas: deque[float] = deque(maxlen=TIMING_HISTORY)
         self.diagnostics = Diagnostics()
+        self._report: Report | None = None
         self.finished = False
         super().__init__(screen, config)
 
@@ -263,6 +266,7 @@ class PlayScreen(Screen):
         self.deltas.clear()
         self.highway.hits.clear()
         self.finished = False
+        self._report = None
         # Anchor immediately after starting audio; the first audio callback
         # then pins the clock exactly (see _sync_audio).
         if self.audio is not None:
@@ -628,31 +632,11 @@ class PlayScreen(Screen):
             )  # fmt: skip
 
     def _draw_results(self, now: float) -> None:
-        screen, text, stats, hw, px = (
-            self.screen,
-            self.text,
-            self.judge.stats,
-            self.highway,
-            self.px,
-        )
-        screen.blit(self._shade, hw.rect.topleft)
-        card = pygame.Rect(0, 0, min(px(460), hw.rect.width - px(40)), px(300))
-        card.center = self._highway_point(0.5)
-        ui.panel(screen, card, px(10))
-        cx, top, inner = card.centerx, card.top, card.width - px(32)
-
-        def line(s: str, size: int, y: int, color: ui.Color = ui.TEXT) -> None:
-            text.draw(screen, text.fit(s, size, inner), size, (cx, top + px(y)), color, "center")
-
-        summary = f"{stats.score} points    max combo {stats.max_combo}    {stats.miss} missed"
-        if stats.total == 0:
-            # Nothing was playable, so a grade would be a lie.
-            line("No notes to play", ui.VALUE, 110)
-            line("This chart has no notes in the lanes shown.", ui.CAPTION, 160, ui.TEXT_DIM)
-            line("Check the import warnings.", ui.CAPTION, 186, ui.TEXT_DIM)
-        else:
-            letter = grade(stats.accuracy)
-            line(letter, ui.GRADE, 92, GRADE_COLORS[letter])
-            line(f"{stats.accuracy * 100:.1f}% accuracy", ui.TITLE, 180)
-            line(summary, ui.CAPTION + 2, 220, ui.TEXT_DIM)
-        line("Backspace retry    Esc quit", ui.CAPTION, 272, ui.TEXT_DIM)
+        if self._report is None:
+            self._report = build_report(self.judge, self.bar_times)
+        letter = grade(self.judge.stats.accuracy)
+        draw_results(
+            self.screen, self.text, self._report, self.judge.stats, letter,
+            GRADE_COLORS[letter], self.config.windows, "Backspace retry    Esc quit",
+            self.chart.title,
+        )  # fmt: skip
