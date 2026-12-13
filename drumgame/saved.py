@@ -45,6 +45,14 @@ def save(patch: dict[str, Any], path: Path | None = None) -> Path:
     return path
 
 
+def save_section(section: str, values: dict[str, Any], path: Path | None = None) -> Path:
+    """Merge `values` into one section, keeping the section's other saved keys."""
+    path = path or saved_path()
+    current = load_saved(path).get(section)
+    merged = {**current, **values} if isinstance(current, dict) else dict(values)
+    return save({section: merged}, path)
+
+
 def reset(path: Path | None = None) -> bool:
     """Delete the saved settings. Returns whether there was anything to delete."""
     path = path or saved_path()

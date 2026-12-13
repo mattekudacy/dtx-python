@@ -118,6 +118,27 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
         data["midi_map"] = saved["midi_map"]
     if isinstance(saved.get("audio"), dict) and "offset_ms" in saved["audio"]:
         data["audio"]["offset_ms"] = saved["audio"]["offset_ms"]
+    _apply_saved_settings(data, saved)
     if overrides:
         data = _merge(data, overrides)
     return Config.from_dict(data)
+
+
+def _apply_saved_settings(data: dict[str, Any], saved: dict[str, Any]) -> None:
+    """What the settings screen saves. Values that do not make sense are ignored,
+    so a hand-edited saved.json cannot stop the game from starting."""
+    video = saved.get("video")
+    if isinstance(video, dict):
+        scroll = video.get("scroll_seconds")
+        if isinstance(scroll, (int, float)) and not isinstance(scroll, bool) and scroll > 0:
+            data["video"]["scroll_seconds"] = scroll
+        if isinstance(video.get("reduce_motion"), bool):
+            data["video"]["reduce_motion"] = video["reduce_motion"]
+        layout = video.get("layout")
+        if layout in LAYOUTS:
+            if layout != data["video"]["layout"]:
+                data["video"]["lane_order"] = []  # an order written for the other layout
+            data["video"]["layout"] = layout
+    keys = saved.get("input", {}).get("keyboard") if isinstance(saved.get("input"), dict) else None
+    if isinstance(keys, dict) and all(isinstance(k, str) and v in LANES for k, v in keys.items()):
+        data["input"]["keyboard"] = dict(keys)  # a rebound keyboard replaces the whole map

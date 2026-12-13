@@ -229,6 +229,7 @@ class Session:
         self.screen = open_display(config.width, config.height, config.fullscreen)
         pygame.display.set_caption(caption)
         self.status = ""
+        self.quit_requested = False  # a screen saw the window being closed
         self._open_midi()
         self.keyboard = KeyboardInput(self.hits, keymap_from_names(config.keyboard))
 
@@ -261,6 +262,10 @@ class Session:
             self.config = load_config(self.args.config, config_overrides(self.args))
         except (OSError, ValueError, KeyError) as exc:
             print(f"bad config: {exc}", file=sys.stderr)
+            return
+        from drumgame.input.keyboard_in import keymap_from_names
+
+        self.keyboard.keymap = keymap_from_names(self.config.keyboard)
 
     @property
     def connected(self) -> bool:
@@ -431,6 +436,26 @@ def run_learn(session: Session) -> str:
         session.reopen_midi()  # with the new map, if there is one
 
 
+def run_settings(session: Session) -> str:
+    """The settings screen. Saves what changed and returns a line to show afterwards."""
+    from drumgame import saved
+    from drumgame.game.screens.settings import SettingsScreen
+
+    screen = SettingsScreen(session.surface, session.config)
+    changes = screen.run()
+    if screen.quit_requested:
+        session.quit_requested = True
+    if not changes:
+        return ""
+    try:
+        for section, values in changes.items():
+            saved.save_section(section, values)
+    except OSError as exc:
+        return f"Could not save the settings: {exc}"
+    session.reload_config()
+    return "Settings saved."
+
+
 def menu(config: Config, args) -> int:
     """The main menu: pages of choices, songs to play, setup and training."""
     from drumgame import saved
@@ -515,6 +540,10 @@ def menu(config: Config, args) -> int:
                 message = run_calibration(session)
             elif item.action == "learn":
                 message = run_learn(session)
+            elif item.action == "settings":
+                message = run_settings(session)
+                if session.quit_requested:
+                    break
             elif item.action == "reset" and hub.confirm(
                 "Reset saved settings?",
                 "This forgets the learned pad map and the calibration. "

@@ -31,7 +31,7 @@ tests, tick it off here. IDs are stable, so "do B2" always means the same thing.
 - [x] **B2** "Practise my weak spots": one key loops the worst bars, using practice mode
 - [ ] **B3** Speed trainer (speed rises after clean loop passes) and a wait mode; listed under Training in M4
 - [ ] **B4** Hit sounds for keyboard players, and a volume mixer (music, click, hits)
-- [ ] **B5** In-game settings screen (offset, layout, scroll speed, volumes, key map), reached from M5
+- [x] **B5** In-game settings screen (offset, layout, scroll speed, volumes, key map), reached from M5
 - [x] **B6** MIDI learn: hit a pad to assign it (`--learn`)
 - [ ] **B7** Separate visual and audio offsets in calibration
 
