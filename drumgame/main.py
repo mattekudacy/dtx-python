@@ -16,6 +16,20 @@ from drumgame.input.midi_in import MidiInput, list_input_ports
 VIRTUAL_PORT_NAME = "drumgame"
 
 
+def config_overrides(args) -> dict:
+    """The config settings the command line asks for, on top of the files."""
+    overrides: dict = {}
+    if args.layout:
+        overrides["video"] = {"layout": args.layout, "lane_order": []}
+    if args.fullscreen:
+        overrides.setdefault("video", {})["fullscreen"] = True
+    if args.ui_scale is not None:
+        overrides.setdefault("video", {})["ui_scale"] = args.ui_scale
+    if args.no_click:
+        overrides["audio"] = {"metronome": False}
+    return overrides
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="drumgame", description="A rhythm game for electronic drums over MIDI."
@@ -210,20 +224,43 @@ class Session:
         self.config = config
         self.args = args
         self.hits: queue.Queue = queue.Queue()
-        self.midi = None
+        self.midi: MidiInput | None = None
         self.audio = open_audio(config)
         self.screen = open_display(config.width, config.height, config.fullscreen)
         pygame.display.set_caption(caption)
-        if args.no_midi:
-            self.status = "Keyboard only (MIDI off)"
-        else:
-            self.midi = open_midi(config, args, self.hits)
-            if self.midi.port_name is not None:
-                self.status = f"MIDI: {self.midi.port_name}"
-            else:
-                self.status = "Keyboard only: no MIDI device found"
-                print(f"MIDI unavailable ({self.midi.error}); using the keyboard", file=sys.stderr)
+        self.status = ""
+        self._open_midi()
         self.keyboard = KeyboardInput(self.hits, keymap_from_names(config.keyboard))
+
+    def _open_midi(self) -> None:
+        if self.args.no_midi:
+            self.status = "Keyboard only (MIDI off)"
+            return
+        self.midi = open_midi(self.config, self.args, self.hits)
+        if self.midi.port_name is not None:
+            self.status = f"MIDI: {self.midi.port_name}"
+        else:
+            self.status = "Keyboard only: no MIDI device found"
+            print(f"MIDI unavailable ({self.midi.error}); using the keyboard", file=sys.stderr)
+
+    def release_midi(self) -> None:
+        """Let go of the MIDI port, so another screen can open it (some systems
+        allow only one reader). `reopen_midi` takes it back."""
+        if self.midi is not None:
+            self.midi.close()
+            self.midi = None
+
+    def reopen_midi(self) -> None:
+        self.release_midi()
+        self._open_midi()
+
+    def reload_config(self) -> None:
+        """Read the config and saved settings again, e.g. after calibrating. A
+        config that no longer loads is reported and the old one kept."""
+        try:
+            self.config = load_config(self.args.config, config_overrides(self.args))
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"bad config: {exc}", file=sys.stderr)
 
     @property
     def connected(self) -> bool:
@@ -241,9 +278,10 @@ class Session:
 
         pygame.display.set_caption(text)
 
-    def play_chart(self, chart: Chart, chart_path: str | None, scores=None):
+    def play_chart(self, chart: Chart, chart_path: str | None, scores=None, practice: bool = False):
         """Play `chart` to the end or until the player quits. Returns the screen
-        (for what happened) and the stats. Records a best score if `scores` is given."""
+        (for what happened) and the stats. Records a best score if `scores` is given.
+        With `practice` it opens paused, on the screen that lists the practice keys."""
         from drumgame.game.judge import grade
         from drumgame.game.screens.play import PlayScreen
         from drumgame.scores import Best
@@ -255,7 +293,7 @@ class Session:
         self.caption(f"drumgame - {chart.title}")
         screen = PlayScreen(
             self.surface, chart, self.config, self.hits, self.keyboard, self.status,
-            self.connected, self.audio, music, banner, self.args.speed,
+            self.connected, self.audio, music, banner, self.args.speed, practice,
         )  # fmt: skip
         stats = screen.run()
         print(
@@ -323,37 +361,171 @@ def play(config: Config, args, chart: Chart, chart_path: str | None = None) -> i
     return 0
 
 
+def status_of(session: Session):
+    """What the menu's status strip shows right now."""
+    from drumgame import saved
+    from drumgame.game.screens.hub import Status
+
+    data = saved.load_saved().get("audio")
+    offset_ms = session.config.audio_offset_s * 1000
+    calibrated = (isinstance(data, dict) and "offset_ms" in data) or abs(offset_ms) > 0.01
+    return Status(session.status, session.connected, offset_ms, calibrated)
+
+
+def run_calibration(session: Session) -> str:
+    """Calibrate inside the menu session. Returns a line to show afterwards."""
+    from drumgame import saved
+    from drumgame.game.screens.calibrate import CalibrateScreen
+
+    session.caption("drumgame - calibration")
+    result, accepted = CalibrateScreen(
+        session.surface, session.config, session.hits, session.keyboard, session.status,
+        session.connected, session.audio,
+    ).run()  # fmt: skip
+    if result is None:
+        return "Calibration did not finish. Nothing was saved."
+    if not accepted:
+        return "Calibration not saved."
+    try:
+        saved.save({"audio": {"offset_ms": result.offset_ms}})
+    except OSError as exc:
+        return f"Could not save the calibration: {exc}"
+    session.reload_config()
+    return f"Saved: timing offset {result.offset_ms:+d} ms."
+
+
+def run_learn(session: Session) -> str:
+    """Learn the pads inside the menu session. Returns a line to show afterwards."""
+    from drumgame import saved
+    from drumgame.game.screens.learn import LearnScreen
+
+    if session.args.no_midi:
+        return "MIDI is turned off (--no-midi), so there is nothing to learn."
+    notes: queue.Queue = queue.Queue()
+
+    def listener(note, velocity, channel, lane, status):
+        if status != "filtered":  # respect the configured channel, ignore the old map
+            notes.put((note, velocity))
+
+    session.release_midi()  # some systems let only one program read the port
+    try:
+        midi = open_midi(session.config, session.args, queue.Queue(), listener)
+        try:
+            if midi.port_name is None:
+                return f"Learning needs the kit: could not open a MIDI input ({midi.error})."
+            session.caption("drumgame - learn my pads")
+            result = LearnScreen(
+                session.surface, session.config, notes, f"MIDI: {midi.port_name}"
+            ).run()
+        finally:
+            midi.close()
+        if not result:
+            return "Pad map not saved."
+        try:
+            saved.save({"midi_map": {str(n): lane for n, lane in sorted(result.items())}})
+        except OSError as exc:
+            return f"Could not save the pad map: {exc}"
+        session.reload_config()
+        return f"Learned {len(result)} notes."
+    finally:
+        session.reopen_midi()  # with the new map, if there is one
+
+
 def menu(config: Config, args) -> int:
-    """Pick songs from the library until the player quits."""
+    """The main menu: pages of choices, songs to play, setup and training."""
+    from drumgame import saved
+    from drumgame.game.pages import Navigator
+    from drumgame.game.screens.hub import HubScreen
     from drumgame.game.screens.menu import MenuScreen
     from drumgame.library import demo_song, scan
     from drumgame.scores import Scores
 
     root = Path(args.songs)
-    library = scan(root)
-    for warning in library.warnings:
-        print(f"warning: {warning}", file=sys.stderr)
-    songs = [demo_song(), *library.songs]
-    n = len(library.songs)
-    print(f"{n} song{'' if n == 1 else 's'} in {root}")
     scores = Scores()
     session = Session(config, args)
-    try:
-        screen = MenuScreen(session.surface, config, songs, scores, session.audio, str(root))
-        while (choice := screen.run()) is not None:
+    state: dict = {"status": status_of(session), "songs": None}
+    hubs: dict[str, HubScreen] = {}
+
+    def song_screen() -> MenuScreen:
+        """The song list, scanned the first time it is needed and then kept."""
+        if state["songs"] is None:
+            library = scan(root)
+            for warning in library.warnings:
+                print(f"warning: {warning}", file=sys.stderr)
+            n = len(library.songs)
+            print(f"{n} song{'' if n == 1 else 's'} in {root}")
+            state["songs"] = MenuScreen(
+                session.surface, session.config, [demo_song(), *library.songs], scores,
+                session.audio, str(root),
+            )  # fmt: skip
+        screen = state["songs"]
+        screen.set_screen(session.surface)
+        return screen
+
+    def pick_and_play(practice: bool) -> None:
+        songs = song_screen()
+        while (choice := songs.run()) is not None:
             _song, entry = choice
             path = str(entry.path) if entry.path else None
             try:
                 chart = load_chart(path, args.track)
             except (OSError, ValueError, KeyError) as exc:
                 print(f"could not load {entry.path}: {exc}", file=sys.stderr)
-                screen.show_message(
+                songs.show_message(
                     f"Could not load {entry.path.name if entry.path else 'chart'}: {exc}"
                 )
                 continue
-            session.play_chart(chart, path, scores)
-            screen.set_screen(session.surface)
+            session.play_chart(chart, path, scores, practice)
+            songs.set_screen(session.surface)
             session.caption("drumgame")
+        if songs.quit_requested:
+            state["quit"] = True
+
+    try:
+        nav = Navigator()
+        while not state.get("quit"):
+            page = nav.page
+            hub = hubs.get(page.id)
+            if hub is None:
+                hub = hubs[page.id] = HubScreen(
+                    session.surface, session.config, page, lambda: state["status"]
+                )
+            elif hub.screen is not session.surface:
+                hub.set_screen(session.surface)
+            item = hub.run()
+            if hub.quit_requested:
+                break
+            if item is None:
+                if not nav.back():
+                    break
+                continue
+            if item.page:
+                nav.open(item.page)
+                continue
+            message = ""
+            if item.action == "quit":
+                break
+            if item.action == "play":
+                pick_and_play(practice=False)
+            elif item.action == "practise":
+                pick_and_play(practice=True)
+            elif item.action == "calibrate":
+                message = run_calibration(session)
+            elif item.action == "learn":
+                message = run_learn(session)
+            elif item.action == "reset" and hub.confirm(
+                "Reset saved settings?",
+                "This forgets the learned pad map and the calibration. "
+                "Your config file is not touched.",
+            ):
+                removed = saved.reset()
+                session.reload_config()
+                session.reopen_midi()
+                message = "Saved settings removed." if removed else "Nothing was saved."
+            state["status"] = status_of(session)
+            session.caption("drumgame")
+            if message:
+                hub.show_message(message)
     finally:
         session.close()
     return 0
@@ -416,17 +588,8 @@ def main(argv: list[str] | None = None) -> int:
         print("--speed must be between 0.5 and 1", file=sys.stderr)
         return 2
 
-    overrides: dict = {}
-    if args.layout:
-        overrides["video"] = {"layout": args.layout, "lane_order": []}
-    if args.fullscreen:
-        overrides.setdefault("video", {})["fullscreen"] = True
-    if args.ui_scale is not None:
-        overrides.setdefault("video", {})["ui_scale"] = args.ui_scale
-    if args.no_click:
-        overrides["audio"] = {"metronome": False}
     try:
-        config = load_config(args.config, overrides)
+        config = load_config(args.config, config_overrides(args))
     except (OSError, ValueError, KeyError) as exc:
         print(f"bad config: {exc}", file=sys.stderr)
         return 2

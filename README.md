@@ -33,7 +33,7 @@ falls back to the keyboard.
 ## Running
 
 ```bash
-drumgame                      # the song menu (see below)
+drumgame                      # the main menu (see below)
 drumgame songs/song.mid       # import a MIDI file and play its drum part
 drumgame songs/chart.json     # play a chart in the internal format
 drumgame songs/song.dtx       # import a DTXMania chart and play it, with its backing track
@@ -99,7 +99,23 @@ drumgame --virtual-port
 python tools/send_test_notes.py --port drumgame
 ```
 
-## The song menu
+## The menus
+
+`drumgame` with no chart opens the main menu, in a neon synthwave style. Up and
+Down choose, Enter opens, Esc goes back (and quits from the main menu).
+
+| Page | Holds |
+|---|---|
+| Play | the song list, below |
+| Training | **Practise a song** (the song list, but each song opens paused on the screen that lists the practice keys); speed trainer and warm-ups are listed as coming soon |
+| Setup | **Calibrate latency**, **Learn my pads**, **Reset saved settings** (asks first); Settings is coming soon |
+
+A strip along the bottom shows whether a MIDI device is connected and your timing
+offset, or tells you to calibrate if you never have. Calibrating or learning pads
+inside the menu takes effect straight away; the command-line flags
+(`--calibrate`, `--learn`) still work as before.
+
+### The song list
 
 `drumgame` with no chart opens a menu of everything under `songs/` (or the folder
 given with `--songs DIR`), with the built-in rock beat at the top.
@@ -111,7 +127,7 @@ given with `--songs DIR`), with the built-in rock beat at the top.
 | Enter | play |
 | letters | jump to a title that starts with what you type |
 | F11 | fullscreen |
-| Esc | quit |
+| Esc | back to the main menu |
 
 The library is read from the files' headers, so a large collection opens quickly.
 A folder with a `set.def` is one song with the difficulties it lists, and shows
@@ -123,7 +139,7 @@ read are warnings on the terminal, never a stop.
 Your best score for each chart is kept in `~/.local/share/drumgame/scores.json`
 and shown beside the chart. Only an ordinary finished run counts: not one that
 was quit early, or used slowed-down or looped practice. When a song ends,
-Esc returns to the menu.
+Esc returns to the song list.
 
 ## The results screen
 

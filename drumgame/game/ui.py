@@ -50,6 +50,8 @@ DESIGN_W, DESIGN_H = 1280, 720
 MIN_DESIGN_W, MIN_DESIGN_H = 1024, 640
 
 FONT_FILES = {False: "BarlowSemiCondensed-SemiBold.ttf", True: "BarlowSemiCondensed-Bold.ttf"}
+# The heavy italic face for titles and big labels in the menus (see theme.py).
+DISPLAY_FONT_FILE = "BarlowSemiCondensed-ExtraBoldItalic.ttf"
 BOLD_FROM = VALUE  # sizes from here up use the bold cut
 # Barlow's digits and capitals are this fraction of the nominal size taller
 # than the face the sizes were first tuned on.
@@ -124,7 +126,7 @@ class Text:
 
     def __init__(self, scale: float = 1.0) -> None:
         self.scale = scale
-        self._fonts: dict[int, pygame.font.Font] = {}
+        self._fonts: dict[tuple[int, bool], pygame.font.Font] = {}
         self._cjk: dict[int, pygame.font.Font] = {}
         self._cache: dict[tuple, pygame.Surface] = {}
         self._cells: dict[int, int] = {}
@@ -134,22 +136,23 @@ class Text:
         v = round(n * self.scale)
         return v if v or not n else (1 if n > 0 else -1)
 
-    def font(self, size: int) -> pygame.font.Font:
-        if size not in self._fonts:
+    def font(self, size: int, display: bool = False) -> pygame.font.Font:
+        key = (size, display)
+        if key not in self._fonts:
             real = max(8, round(size * self.scale * FONT_SIZE_FACTOR))
-            name = FONT_FILES[size >= BOLD_FROM]
+            name = DISPLAY_FONT_FILE if display else FONT_FILES[size >= BOLD_FROM]
             try:
                 path = resources.files("drumgame").joinpath("data/fonts", name)
                 with resources.as_file(path) as f:
-                    self._fonts[size] = pygame.font.Font(str(f), real)
+                    self._fonts[key] = pygame.font.Font(str(f), real)
             except (OSError, pygame.error):  # font file missing: pygame's default
-                self._fonts[size] = pygame.font.Font(None, round(size * self.scale))
-        return self._fonts[size]
+                self._fonts[key] = pygame.font.Font(None, round(size * self.scale))
+        return self._fonts[key]
 
-    def font_for(self, text: str, size: int) -> pygame.font.Font:
+    def font_for(self, text: str, size: int, display: bool = False) -> pygame.font.Font:
         """The font that can draw `text`: Barlow, or a system CJK font for CJK text."""
         if not needs_cjk(text):
-            return self.font(size)
+            return self.font(size, display)
         if size not in self._cjk:
             path = next((p for p in map(pygame.font.match_font, CJK_FONT_NAMES) if p), None)
             real = max(8, round(size * self.scale * FONT_SIZE_FACTOR * CJK_SIZE_FACTOR))
@@ -159,14 +162,21 @@ class Text:
                 self._cjk[size] = self.font(size)
         return self._cjk[size]
 
-    def render(self, text: str, size: int, color: Color = TEXT, alpha: int = 255) -> pygame.Surface:
+    def render(
+        self,
+        text: str,
+        size: int,
+        color: Color = TEXT,
+        alpha: int = 255,
+        display: bool = False,
+    ) -> pygame.Surface:
         alpha = min(255, alpha | 15)  # 16 steps are plenty and keep the cache small
-        key = (text, size, color, alpha)
+        key = (text, size, color, alpha, display)
         surf = self._cache.get(key)
         if surf is None:
             if len(self._cache) > 1500:
                 self._cache.clear()
-            surf = self.font_for(text, size).render(text, True, color)
+            surf = self.font_for(text, size, display).render(text, True, color)
             if alpha < 255:
                 surf.set_alpha(alpha)
             self._cache[key] = surf
@@ -181,15 +191,16 @@ class Text:
         color: Color = TEXT,
         anchor: str = "topleft",
         alpha: int = 255,
+        display: bool = False,
     ) -> pygame.Rect:
-        surf = self.render(text, size, color, alpha)
+        surf = self.render(text, size, color, alpha, display)
         rect = surf.get_rect(**{anchor: (round(pos[0]), round(pos[1]))})
         target.blit(surf, rect)
         return rect
 
-    def fit(self, text: str, size: int, width: int) -> str:
+    def fit(self, text: str, size: int, width: int, display: bool = False) -> str:
         """Shorten with an ellipsis until the text fits in `width` pixels."""
-        font = self.font_for(text, size)
+        font = self.font_for(text, size, display)
         if font.size(text)[0] <= width:
             return text
         while len(text) > 1 and font.size(text + "...")[0] > width:

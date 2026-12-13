@@ -180,6 +180,22 @@ def quiet_main(monkeypatch, tmp_path):
     return main
 
 
+def script_hubs(monkeypatch, labels):
+    """Make each hub page return, in turn, the item with the next label (None = Esc)."""
+    from drumgame.game.screens.hub import HubScreen
+
+    todo = iter(labels)
+
+    def fake_run(self, max_seconds=None):
+        label = next(todo)
+        if label is None:
+            return None
+        return next(i for i in self.page.items if i.label == label)
+
+    monkeypatch.setattr(HubScreen, "run", fake_run)
+    return todo
+
+
 def test_menu_loop_plays_what_is_chosen_and_survives_a_broken_chart(
     quiet_main, monkeypatch, tmp_path, capsys
 ):
@@ -190,7 +206,7 @@ def test_menu_loop_plays_what_is_chosen_and_survives_a_broken_chart(
     (songs / "bad.gp5").write_bytes(b"not a guitar pro file")
     from drumgame.game.screens.menu import MenuScreen
 
-    picks = iter(["Rock Beat", "bad", "Good", None])
+    picks = iter(["Rock Beat", "bad", "Good", None, "Good", None])
 
     def fake_run(self, max_seconds=None):
         want = next(picks)
@@ -201,16 +217,92 @@ def test_menu_loop_plays_what_is_chosen_and_survives_a_broken_chart(
 
     played = []
 
-    def fake_play(self, chart, chart_path, scores=None):
-        played.append((chart.title, chart_path))
+    def fake_play(self, chart, chart_path, scores=None, practice=False):
+        played.append((chart.title, practice))
         return SimpleNamespace(), SimpleNamespace()
 
     monkeypatch.setattr(MenuScreen, "run", fake_run)
     monkeypatch.setattr(main.Session, "play_chart", fake_play)
+    # main menu: Play (three picks, one broken), then Training > Practise a song, back, Esc.
+    script_hubs(monkeypatch, ["Play", "Training", "Practise a song", None, None])
     args = main.build_parser().parse_args(["--songs", str(songs), "--no-midi"])
     assert main.menu(main.load_config(None, {}), args) == 0
-    assert [p[0] for p in played] == ["Rock Beat (built-in)", "Good"]  # the bad one was skipped
-    assert "could not load" in capsys.readouterr().err
+    assert played == [("Rock Beat (built-in)", False), ("Good", False), ("Good", True)]
+    assert "could not load" in capsys.readouterr().err  # the broken one was skipped
+
+
+def test_quit_item_and_closing_the_window_both_leave(quiet_main, monkeypatch, tmp_path):
+    main = quiet_main
+    args = main.build_parser().parse_args(["--songs", str(tmp_path), "--no-midi"])
+    script_hubs(monkeypatch, ["Quit"])
+    assert main.menu(main.load_config(None, {}), args) == 0
+    from drumgame.game.screens.hub import HubScreen
+
+    def closed(self, max_seconds=None):
+        self.quit_requested = True
+        return None
+
+    monkeypatch.setattr(HubScreen, "run", closed)
+    assert main.menu(main.load_config(None, {}), args) == 0
+
+
+def test_setup_actions_show_their_result_and_reset_asks_first(quiet_main, monkeypatch, tmp_path):
+    main = quiet_main
+    from drumgame import saved
+    from drumgame.game.screens.hub import HubScreen
+
+    shown = []
+    monkeypatch.setattr(HubScreen, "show_message", lambda self, m, seconds=6.0: shown.append(m))
+    monkeypatch.setattr(main, "run_calibration", lambda session: "Saved: timing offset -12 ms.")
+    answers = iter([False, True])
+    monkeypatch.setattr(HubScreen, "confirm", lambda self, q, d="", max_seconds=None: next(answers))
+    saved.save({"audio": {"offset_ms": -12.0}})
+    args = main.build_parser().parse_args(["--songs", str(tmp_path), "--no-midi"])
+    script_hubs(
+        monkeypatch,
+        ["Setup", "Calibrate latency", "Learn my pads", "Reset saved settings",
+         "Reset saved settings", None, None],
+    )  # fmt: skip
+    assert main.menu(main.load_config(None, {}), args) == 0
+    assert shown[0] == "Saved: timing offset -12 ms."
+    assert "--no-midi" in shown[1]  # learning needs a kit
+    assert saved.load_saved() == {}  # the first reset was declined, the second went through
+    assert shown[-1] == "Saved settings removed."
+    assert len(shown) == 3  # a declined reset says nothing
+
+
+def test_run_learn_without_midi_input_says_so_and_keeps_midi_open(quiet_main, monkeypatch):
+    main = quiet_main
+    session = make_session(main, None, monkeypatch)
+    try:
+        session.args.no_midi = False
+        monkeypatch.setattr(
+            main,
+            "open_midi",
+            lambda *a, **k: SimpleNamespace(port_name=None, error="no port", close=lambda: None),
+        )
+        assert "could not open a MIDI input (no port)" in main.run_learn(session)
+        reopened = []
+        monkeypatch.setattr(session, "reopen_midi", lambda: reopened.append(True))
+        main.run_learn(session)
+        assert reopened  # it hands the port back even when learning failed
+    finally:
+        session.close()
+
+
+def test_status_strip_knows_whether_the_player_has_calibrated(quiet_main, tmp_path):
+    main = quiet_main
+    from drumgame import saved
+
+    session = make_session(main, tmp_path, None)
+    try:
+        assert not main.status_of(session).calibrated
+        saved.save({"audio": {"offset_ms": 0.0}})
+        assert main.status_of(session).calibrated  # an offset of exactly 0 still counts
+        status = main.status_of(session)
+        assert status.midi == "Keyboard only (MIDI off)" and not status.midi_ok
+    finally:
+        session.close()
 
 
 def make_session(main, tmp_path, monkeypatch):
