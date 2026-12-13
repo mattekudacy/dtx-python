@@ -51,7 +51,7 @@ Build in this order:
 
 - [x] **M1** Theme: neon palette, gradient and perspective-grid background, glow, skewed panels and tabs, italic display font (an open-licence face, bundled like Barlow), shared by every screen in `ui.py`
 - [x] **M2** Navigation shell: main menu, Training and Setup pages, a screen stack so Esc backs out, existing screens plugged in, status strip
-- [ ] **M3** Song select restyle: tilted jacket art in a neon frame, staggered cards with the chosen one pulled out, skewed difficulty tabs, search box and sort (title, artist, BPM, best), CLEAR badge, difficulty stars (from `#DLEVEL` where a chart has one), best-score list, START button
+- [x] **M3** Song select restyle: tilted jacket art in a neon frame, staggered cards with the chosen one pulled out, skewed difficulty tabs, search box and sort (title, artist, BPM, best), CLEAR badge, difficulty stars (from `#DLEVEL` where a chart has one), best-score list, START button
 - [ ] **M4** Training page: practise a song, weak spots (from the last run), timing test; the speed trainer (B3) and warm-ups (M7) join it as they are built
 - [ ] **M5** Setup page: calibrate, learn pads, reset saved settings (with a confirm), diagnostics toggle, and the settings screen (B5)
 - [ ] **M6** Restyle the play, pause and results screens to match, so the game does not change look when a song starts

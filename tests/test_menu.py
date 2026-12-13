@@ -68,27 +68,96 @@ def test_difficulty_wraps_and_is_remembered_per_song(env):
     assert menu.chart == 0  # a one-chart song stays on its only chart
 
 
-def test_page_home_end_and_typing_jump(env):
+def test_page_home_and_end_jump(env):
     build, press, pg = env
     many = [song(f"{c} song") for c in "abcdefghijklmnopqrstuvwxyz"]
     menu = build(many)
     press(pg.K_END, pg.K_RETURN)
     assert menu.run(max_seconds=5)[0].title == "z song"
     press(pg.K_HOME, pg.K_PAGEDOWN, pg.K_RETURN)
-    assert menu.run(max_seconds=5)[0].title == "i song"  # eight down from "a"
+    assert menu.run(max_seconds=5)[0].title == "g song"  # a page is six songs
     press(pg.K_UP, pg.K_PAGEUP, pg.K_PAGEUP, pg.K_RETURN)
     assert menu.run(max_seconds=5)[0].title == "a song"
-    menu.selected = 0
-    t = time.perf_counter()
-    menu.type_char("m", t)
-    assert menu.song.title == "m song"
-    menu.type_char("x", t + 0.2)  # "mx" matches nothing: stays put
-    assert menu.song.title == "m song"
-    menu.type_char("q", t + 5.0)  # the earlier letters are forgotten
-    assert menu.song.title == "q song"
-    menu.type_char(" ", t + 5.1)  # spaces and control characters are ignored
-    menu.type_char("\x1b", t + 5.1)
-    assert menu.song.title == "q song"
+
+
+def test_typing_searches_titles_and_artists_and_enter_plays_a_match(env):
+    build, press, pg = env
+    songs = [
+        song("Alpha", artist="Zed"),
+        song("Bravo", artist="Yan"),
+        song("Charlie", artist="Yan"),
+    ]
+    menu = build(songs)
+    press(pg.K_y, text="y")
+    press(pg.K_a, text="a")
+    press(pg.K_n, text="n")
+    press(pg.K_DOWN, pg.K_RETURN)
+    chosen = menu.run(max_seconds=5)
+    assert menu.query == "yan"
+    assert [s.title for s in menu.songs] == ["Bravo", "Charlie"]  # by artist, Alpha is Zed's
+    assert chosen[0].title == "Charlie"
+
+
+def test_backspace_and_escape_undo_a_search_before_leaving(env):
+    build, press, pg = env
+    menu = build(SONGS)
+    for ch in "bra":
+        menu.type_char(ch)
+    assert [s.title for s in menu.songs] == ["Bravo"]
+    press(pg.K_BACKSPACE)
+    press(pg.K_ESCAPE)  # clears "br" and stays
+    press(pg.K_ESCAPE)  # now leaves
+    assert menu.run(max_seconds=5) is None
+    assert menu.query == "" and len(menu.songs) == 3
+
+
+def test_search_edge_cases(env):
+    build, press, pg = env
+    menu = build(SONGS)
+    menu.type_char(" ")  # no leading space
+    menu.type_char("\x1b")  # no control characters
+    assert menu.query == ""
+    menu.type_char("q")
+    menu.type_char(" ")
+    menu.type_char("z")
+    assert menu.query == "q z"  # inner spaces are fine
+    assert menu.songs == [] and menu.song is None and menu.chart == 0
+    assert menu.choice() is None
+    press(pg.K_RETURN, pg.K_LEFT, pg.K_RIGHT, pg.K_DOWN, pg.K_END, pg.K_ESCAPE, pg.K_ESCAPE)
+    assert (
+        menu.run(max_seconds=5) is None
+    )  # Enter, arrows and End with nothing to pick are harmless
+    for _ in range(60):
+        menu.type_char("x")
+    assert len(menu.query) <= 40
+
+
+def test_search_keeps_the_chosen_song_and_each_songs_difficulty(env):
+    build, _press, _pg = env
+    menu = build(SONGS)
+    menu.selected = 2  # Charlie
+    menu.choose_chart(1)
+    assert menu.chart == 1
+    menu.type_char("c")  # still shown: Charlie stays chosen, on the same difficulty
+    assert menu.song.title == "Charlie" and menu.chart == 1
+    menu.clear_query()
+    assert menu.song.title == "Charlie" and menu.chart == 1
+
+
+def test_tab_cycles_the_sort_and_the_built_in_beat_stays_first(env):
+    build, press, pg = env
+    songs = [demo_song(), song("Zulu", artist="Aaa"), song("Alpha", artist="Zzz")]
+    menu = build(songs)
+    assert [s.title for s in menu.songs] == ["Rock Beat", "Alpha", "Zulu"]
+    press(pg.K_TAB, pg.K_ESCAPE)
+    menu.run(max_seconds=5)
+    assert menu.sort_mode == "Artist"
+    assert [s.title for s in menu.songs] == ["Rock Beat", "Zulu", "Alpha"]
+    menu.scores.record(songs[2].charts[0].path, Best(500, 0.7, "C", 5))
+    menu.cycle_sort()  # BPM: every song has 120, so the title decides
+    menu.cycle_sort()  # Best: the played one first
+    assert menu.sort_mode == "Best"
+    assert [s.title for s in menu.songs] == ["Rock Beat", "Alpha", "Zulu"]
 
 
 def test_key_repeat_is_off_again_after_the_menu_closes(env):
@@ -105,11 +174,14 @@ def test_scores_and_messages_are_drawn(env):
     menu.scores.record(SONGS[0].charts[0].path, Best(1000, 0.9, "A", 10))
     menu.selected = 1
     menu.show_message("Could not load x: broken")
-    menu.draw()  # best score row, the message, the single-song hint
+    menu.draw(1.0)  # best score row, the message, the single-song hint
     menu.selected = 0
-    menu.draw()  # the built-in beat: no banner, no score
+    menu.draw(1.0)  # the built-in beat: no banner, no score
     solo = build([demo_song()])
-    solo.draw()  # "put charts in songs/" hint
+    solo.draw(1.0)
+    solo.query = "nothing"
+    solo.refresh()
+    solo.draw(1.0)  # no matches
     with pytest.raises(ValueError):
         build([])
 
@@ -121,7 +193,7 @@ def test_long_lists_scroll_and_a_missing_banner_is_fine(env, tmp_path):
     menu = build(many)
     for i in (0, 20, 39):
         menu.selected = i
-        menu.draw()
+        menu.draw(1.0)
 
 
 def test_preview_plays_after_a_rest_stops_on_move_and_survives_a_bad_clip(env, tmp_path):
