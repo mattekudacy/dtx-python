@@ -21,7 +21,7 @@ def test_every_page_item_opens_a_real_page_or_names_an_action():
 
 def test_planned_items_are_listed_but_disabled():
     disabled = {i.label for p in PAGES.values() for i in p.items if not i.enabled}
-    assert disabled == {"Speed trainer", "Warm-ups", "Settings"}
+    assert disabled == {"Speed trainer", "Warm-ups"}
     assert all(
         i.action is None and i.page is None
         for p in PAGES.values()

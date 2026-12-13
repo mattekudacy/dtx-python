@@ -90,9 +90,9 @@ PAGES: dict[str, Page] = {
             ),
             Item(
                 "Settings",
-                "Coming soon: offset, layout, scroll speed, volume and keys, "
+                "Audio offset, scroll speed, lane layout, reduced motion and the keyboard keys, "
                 "without editing a file.",
-                enabled=False,
+                action="settings",
             ),
             Item(
                 "Reset saved settings",

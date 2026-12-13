@@ -239,6 +239,12 @@ absolute offset, not a change on top of the current one. If it is far from 0
 
 ## Configuration
 
+**Setup > Settings** in the menu changes the common ones without editing a file:
+audio offset (Shift for steps of 10), scroll speed, lane layout, reduced motion, and
+which keyboard key plays each lane (Enter on a lane, then press the key; Backspace
+unbinds; the keys the game itself uses are refused). Esc saves and goes back. These
+go in `saved.json` and win over `config.toml`; **Reset saved settings** removes them.
+
 Defaults live in [`drumgame/data/default.toml`](drumgame/data/default.toml),
 which documents every setting. Put overrides in
 `~/.config/drumgame/config.toml` (or pass `--config FILE`); only the keys you

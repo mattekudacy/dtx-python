@@ -434,3 +434,52 @@ def test_no_chart_argument_opens_the_menu_and_a_chart_goes_straight_to_play(
     )  # the built-in beat, saved: no menu
     assert main.main(["whatever-does-not-exist.dtx"]) == 2
     assert calls == ["menu"]
+
+
+def test_settings_are_saved_and_reach_the_running_session(quiet_main, monkeypatch, tmp_path):
+    main = quiet_main
+    import pygame
+
+    from drumgame import saved
+    from drumgame.game.screens.hub import HubScreen
+    from drumgame.game.screens.settings import SettingsScreen
+
+    shown = []
+    monkeypatch.setattr(HubScreen, "show_message", lambda self, m, seconds=6.0: shown.append(m))
+    seen = {}
+
+    def fake_run(self, max_seconds=None):
+        self.values.step_offset(1, big=True)
+        self.values.assign("snare", "g")
+        return self.changes
+
+    monkeypatch.setattr(SettingsScreen, "run", fake_run)
+    real_close = main.Session.close
+
+    def close(self):
+        seen["keymap"] = dict(self.keyboard.keymap)
+        seen["offset"] = self.config.audio_offset_s
+        real_close(self)
+
+    monkeypatch.setattr(main.Session, "close", close)
+    args = main.build_parser().parse_args(["--songs", str(tmp_path), "--no-midi"])
+    script_hubs(monkeypatch, ["Setup", "Settings", None, None])
+    assert main.menu(main.load_config(None, {}), args) == 0
+    assert shown == ["Settings saved."]
+    assert saved.load_saved()["audio"] == {"offset_ms": 10}
+    assert seen["offset"] == 0.01
+    assert seen["keymap"][pygame.K_g] == "snare" and pygame.K_d not in seen["keymap"]
+
+
+def test_closing_the_window_inside_settings_leaves_the_game(quiet_main, monkeypatch, tmp_path):
+    main = quiet_main
+    from drumgame.game.screens.settings import SettingsScreen
+
+    def closed(self, max_seconds=None):
+        self.quit_requested = True
+        return {}
+
+    monkeypatch.setattr(SettingsScreen, "run", closed)
+    args = main.build_parser().parse_args(["--songs", str(tmp_path), "--no-midi"])
+    script_hubs(monkeypatch, ["Setup", "Settings"])  # a third hub would run out of script
+    assert main.menu(main.load_config(None, {}), args) == 0
