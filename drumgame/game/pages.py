@@ -61,14 +61,15 @@ PAGES: dict[str, Page] = {
             ),
             Item(
                 "Speed trainer",
-                "Coming soon: the tempo climbs a little each time you play a loop cleanly.",
-                enabled=False,
+                "Pick a song, mark a loop with 1 and 2, and play it slow. After two clean passes "
+                "in a row the tempo climbs a step, until you reach full speed.",
+                action="trainer",
             ),
             Item(
                 "Warm-ups",
-                "Coming soon: rolls, paradiddles and a metronome with a pad-by-pad check. "
+                "Rolls, paradiddles, triplets and a pad-by-pad check at a tempo you choose. "
                 "No chart needed.",
-                enabled=False,
+                action="warmups",
             ),
         ),
     ),

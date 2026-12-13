@@ -289,7 +289,7 @@ def test_menu_loop_plays_what_is_chosen_and_survives_a_broken_chart(
 
     played = []
 
-    def fake_play(self, chart, chart_path, scores=None, practice=False):
+    def fake_play(self, chart, chart_path, scores=None, practice=False, trainer=False):
         played.append((chart.title, practice))
         return SimpleNamespace(), SimpleNamespace()
 
@@ -483,3 +483,56 @@ def test_closing_the_window_inside_settings_leaves_the_game(quiet_main, monkeypa
     args = main.build_parser().parse_args(["--songs", str(tmp_path), "--no-midi"])
     script_hubs(monkeypatch, ["Setup", "Settings"])  # a third hub would run out of script
     assert main.menu(main.load_config(None, {}), args) == 0
+
+
+def test_trainer_and_warmups_start_what_they_say(quiet_main, monkeypatch, tmp_path):
+    main = quiet_main
+    from drumgame.game.screens.menu import MenuScreen
+    from drumgame.game.screens.warmup import WarmupScreen
+
+    picks = iter(["Rock Beat", None])
+
+    def fake_pick(self, max_seconds=None):
+        want = next(picks)
+        if want is None:
+            return None
+        self.selected = next(i for i, s in enumerate(self.songs) if s.title == want)
+        return self.choice()
+
+    asks = iter([("Paradiddles", 90), ("Triplets", 70), None])
+    monkeypatch.setattr(MenuScreen, "run", fake_pick)
+    monkeypatch.setattr(WarmupScreen, "run", lambda self, max_seconds=None: next(asks))
+    played = []
+
+    def fake_play(self, chart, chart_path, scores=None, practice=False, trainer=False):
+        played.append((chart.title, chart_path, practice, trainer))
+        return SimpleNamespace(), SimpleNamespace()
+
+    monkeypatch.setattr(main.Session, "play_chart", fake_play)
+    script_hubs(monkeypatch, ["Training", "Speed trainer", "Warm-ups", None, None])
+    args = main.build_parser().parse_args(["--songs", str(tmp_path), "--no-midi"])
+    assert main.menu(main.load_config(None, {}), args) == 0
+    assert played == [
+        ("Rock Beat (built-in)", None, True, True),  # the trainer: practice on, trainer armed
+        ("Paradiddles at 90 BPM", None, False, False),  # warm-ups need no file and set no record
+        ("Triplets at 70 BPM", None, False, False),
+    ]
+
+
+def test_closing_the_window_in_the_warmup_picker_leaves_the_game(quiet_main, monkeypatch, tmp_path):
+    main = quiet_main
+    from drumgame.game.screens.warmup import WarmupScreen
+
+    def closed(self, max_seconds=None):
+        self.quit_requested = True
+
+    monkeypatch.setattr(WarmupScreen, "run", closed)
+    script_hubs(monkeypatch, ["Training", "Warm-ups"])
+    args = main.build_parser().parse_args(["--songs", str(tmp_path), "--no-midi"])
+    assert main.menu(main.load_config(None, {}), args) == 0
+
+
+def test_the_trainer_starts_slow_unless_a_speed_was_asked_for():
+    from drumgame.main import TRAINER_START_SPEED
+
+    assert 0.5 <= TRAINER_START_SPEED < 1.0

@@ -19,15 +19,11 @@ def test_every_page_item_opens_a_real_page_or_names_an_action():
     assert PAGES["main"].items[-1].action == "quit"
 
 
-def test_planned_items_are_listed_but_disabled():
-    disabled = {i.label for p in PAGES.values() for i in p.items if not i.enabled}
-    assert disabled == {"Speed trainer", "Warm-ups"}
-    assert all(
-        i.action is None and i.page is None
-        for p in PAGES.values()
-        for i in p.items
-        if not i.enabled
-    )
+def test_every_item_is_built_and_does_something():
+    for page in PAGES.values():
+        for item in page.items:
+            assert item.enabled, item.label
+            assert (item.action is None) != (item.page is None), item.label
 
 
 def test_navigator_opens_pages_and_backs_out_to_the_root():
@@ -106,9 +102,14 @@ def test_closing_the_window_sets_quit_requested(pg):
 
 
 def test_a_disabled_item_cannot_be_opened_and_says_why(pg):
-    hub = make_hub(pg, "training")
-    assert hub.item.label == "Practise a song"
-    press(pg, pg.K_DOWN, pg.K_RETURN)  # onto "Speed trainer", which is not built
+    page = Page("p", "P", (Item("ok", "", action="x"), Item("soon", "", enabled=False)))
+    from drumgame.config import load_config
+    from drumgame.game.display import open_display
+    from drumgame.game.screens.hub import HubScreen, Status
+
+    status = Status("Keyboard only", False, 0.0, False)
+    hub = HubScreen(open_display(800, 450, False), load_config(), page, lambda: status)
+    press(pg, pg.K_DOWN, pg.K_RETURN)  # onto "soon", which is not built
     assert hub.run(max_seconds=0.2) is None  # still waiting: nothing was chosen
     assert "not built yet" in hub._message
 

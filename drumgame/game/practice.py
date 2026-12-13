@@ -14,6 +14,42 @@ SPEED_STEP = 0.05
 MIN_SPEED, MAX_SPEED = 0.5, 1.0
 SETTLE_S = 0.7  # wait this long after the last speed key before acting on it
 MIN_LOOP_S = 0.25
+CLEAN_PASSES = 2  # clean passes in a row before the speed trainer goes faster
+CLEAN_PERFECT = 0.8  # share of notes that must be perfect for a pass to count as clean
+
+
+class SpeedTrainer:
+    """Raises the speed a step after a few clean loop passes in a row.
+
+    A pass is clean when every note was hit, none were strays, and most were
+    perfect. Anything else starts the count again. At full speed it is done.
+    """
+
+    def __init__(self, needed: int = CLEAN_PASSES) -> None:
+        self.needed = needed
+        self.streak = 0
+        self.done = False
+
+    def record(self, total: int, perfect: int, good: int, stray: int, speed: float) -> float | None:
+        """Score one loop pass played at `speed`. Returns the faster speed to go
+        to, or None to stay."""
+        if self.done or total <= 0:
+            return None
+        clean = perfect + good >= total and stray == 0 and perfect >= total * CLEAN_PERFECT
+        self.streak = self.streak + 1 if clean else 0
+        if self.streak < self.needed:
+            return None
+        self.streak = 0
+        faster = clamp_speed(speed + SPEED_STEP)
+        if faster <= speed:
+            self.done = True
+            return None
+        return faster
+
+    def describe(self, speed: float) -> str:
+        if self.done:
+            return "speed trainer: full speed reached"
+        return f"speed trainer: {self.streak}/{self.needed} clean passes"
 
 
 class Practice:
@@ -26,6 +62,7 @@ class Practice:
         self.loop_start: float | None = None
         self.loop_end: float | None = None
         self.passes = 0
+        self.trainer: SpeedTrainer | None = None
 
     # -- speed ---------------------------------------------------------------
 
@@ -90,6 +127,8 @@ class Practice:
     def describe(self) -> str:
         """One line for the screen: the speed and the loop, whichever are in play."""
         parts: list[str] = []
+        if self.trainer is not None:
+            parts.append(self.trainer.describe(self.speed))
         if self.pending is not None:
             parts.append(f"{self.speed * 100:.0f}% -> {self.pending * 100:.0f}%")
         elif self.speed < 1.0:

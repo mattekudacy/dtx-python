@@ -29,7 +29,8 @@ tests, tick it off here. IDs are stable, so "do B2" always means the same thing.
 
 - [x] **B1** Results screen with a timing histogram, per-lane accuracy and a map of where you missed
 - [x] **B2** "Practise my weak spots": one key loops the worst bars, using practice mode
-- [ ] **B3** Speed trainer (speed rises after clean loop passes) and a wait mode; listed under Training in M4
+- [x] **B3** Speed trainer: loop a section, and the speed rises a step after two clean passes in a row (T in practice, or Training > Speed trainer)
+- [ ] **B3b** Wait mode: the song stops until you hit the next note
 - [ ] **B4** Hit sounds for keyboard players, and a volume mixer (music, click, hits)
 - [x] **B5** In-game settings screen (offset, layout, scroll speed, volumes, key map), reached from M5
 - [x] **B6** MIDI learn: hit a pad to assign it (`--learn`)
@@ -55,7 +56,7 @@ Build in this order:
 - [ ] **M4** Training page: practise a song, weak spots (from the last run), timing test; the speed trainer (B3) and warm-ups (M7) join it as they are built
 - [ ] **M5** Setup page: calibrate, learn pads, reset saved settings (with a confirm), diagnostics toggle, and the settings screen (B5)
 - [ ] **M6** Restyle the play, pause and results screens to match, so the game does not change look when a song starts
-- [ ] **M7** Warm-ups: built-in exercises that need no chart (metronome with pad-by-pad check, single-stroke rolls, paradiddles at a chosen BPM)
+- [x] **M7** Warm-ups: built-in exercises that need no chart (metronome with pad-by-pad check, single-stroke rolls, paradiddles at a chosen BPM)
 - [ ] **M8** Menu sounds and motion: move and select sounds (needs the mixer from B4), slide and glow transitions
 
 Order of work: M1, M2, M3, then B5 (settings), then B3 and M7 (speed trainer and

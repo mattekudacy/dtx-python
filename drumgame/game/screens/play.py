@@ -26,7 +26,7 @@ from drumgame.game.diagnostics import Diagnostics
 from drumgame.game.highway import Highway
 from drumgame.game.judge import Judge, Judgement, Stats, grade
 from drumgame.game.metronome import click_schedule
-from drumgame.game.practice import Practice
+from drumgame.game.practice import Practice, SpeedTrainer
 from drumgame.game.report import Report, build_report
 from drumgame.game.results_view import draw_results
 from drumgame.game.screens.base import Screen
@@ -47,7 +47,15 @@ BANNER_SIDE = 76  # the banner fits a square this big, beside the title
 STRETCH_CACHE = 3  # stretched copies of the song kept, most recent first out
 MAP_BIN = 6  # width of one song-map column, including its 2 px gap
 PRACTICE_KEYS = frozenset(
-    (pygame.K_LEFTBRACKET, pygame.K_RIGHTBRACKET, pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_w)
+    (
+        pygame.K_LEFTBRACKET,
+        pygame.K_RIGHTBRACKET,
+        pygame.K_1,
+        pygame.K_2,
+        pygame.K_3,
+        pygame.K_w,
+        pygame.K_t,
+    )
 )
 GRADE_COLORS = {"S": ui.JUDGE_COLORS[Judgement.PERFECT], "A": ui.OK, "B": ui.ACCENT,
                 "C": ui.WARN, "D": ui.JUDGE_COLORS[Judgement.MISS]}  # fmt: skip
@@ -68,11 +76,13 @@ class PlayScreen(Screen):
         banner_path=None,
         speed: float = 1.0,
         start_paused: bool = False,
+        trainer: bool = False,
     ) -> None:
         """`audio` plays the click and `music` (decoded PCM, see
         `audio.load_music`); without it the game runs silent on the CPU clock.
         `speed` (0.5 to 1) starts in practice mode at that fraction of full speed.
-        `start_paused` opens on the pause screen, which lists the practice keys."""
+        `start_paused` opens on the pause screen, which lists the practice keys.
+        `trainer` arms the speed trainer (T switches it on and off)."""
         self.start_paused = start_paused
         self.chart = chart
         self.config = config  # arrange() needs it before Screen.__init__ runs
@@ -100,6 +110,9 @@ class PlayScreen(Screen):
         self.has_music = music is not None
         self._clicks = clicks
         self.practice = Practice(self.bar_times, self.end_time, speed)
+        self.notice = ""  # a line shown under the practice status, e.g. after a speed-up
+        if trainer:
+            self.practice.trainer = SpeedTrainer()
         self._stretched: dict[float, object] = {}
         self._prep: tuple[float, threading.Thread] | None = None  # a speed being prepared
         self._prep_error: str | None = None
@@ -305,6 +318,9 @@ class PlayScreen(Screen):
             p.mark_end(now)
         elif key == pygame.K_w:
             self._practise_weak_spot()
+        elif key == pygame.K_t:
+            p.trainer = None if p.trainer is not None else SpeedTrainer()
+            self.notice = "" if p.trainer is None else "Speed trainer on: loop a section (1, 2)"
         else:
             p.clear_loop()
         return True
@@ -373,9 +389,26 @@ class PlayScreen(Screen):
             return self.clock.now()
         if self.practice.wrap_due(now):
             self.practice.passes += 1
-            self.start()
+            faster = self._trainer_verdict()
+            if faster is not None:
+                self._change_speed(faster)  # starts the loop again once it is ready
+            else:
+                self.start()
             return self.clock.now()
         return now
+
+    def _trainer_verdict(self) -> float | None:
+        """Score the loop pass that just ended. Returns the faster speed to move to."""
+        trainer = self.practice.trainer
+        if trainer is None:
+            return None
+        s = self.judge.stats
+        faster = trainer.record(s.total, s.perfect, s.good, s.stray, self.practice.speed)
+        if faster is not None:
+            self.notice = f"Clean! Up to {faster * 100:.0f}%"
+        elif trainer.done:
+            self.notice = "Full speed reached. Nice."
+        return faster
 
     def toggle_pause(self) -> None:
         if self.finished:
@@ -575,6 +608,11 @@ class PlayScreen(Screen):
         if practice:
             text.draw(screen, text.fit(practice, ui.CAPTION, p.width), ui.CAPTION,
                       (x, y + px(26)), ui.ACCENT)  # fmt: skip
+        if practice:
+            if self.notice:
+                text.draw(screen, text.fit(self.notice, ui.CAPTION, p.width), ui.CAPTION,
+                          (x, y + px(48)), ui.OK)  # fmt: skip
+            y += px(22)  # always, so the tallies below do not jump
 
         # Judgement tallies: the count sits right beside its name.
         y += px(52)
@@ -648,7 +686,7 @@ class PlayScreen(Screen):
         width = self.highway.rect.width - self.px(24)
         for i, line in enumerate((
             "Enter resume    Backspace restart    Esc quit",
-            "[ ] speed    1 2 loop start and end    3 clear loop"
+            "[ ] speed    1 2 loop start and end    3 clear loop    T speed trainer"
             + ("    W weak spot" if self._weak else ""),
         )):  # fmt: skip
             self.text.draw(

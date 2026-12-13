@@ -220,6 +220,24 @@ The stretch is accurate to about 10 ms from the first bar to the last. (A first
 version let WSOLA round its step size, which put the music 0.4 s behind the notes
 by the end of a 4-minute song; `drumgame/game/stretch.py` explains the fix.)
 
+### Speed trainer
+
+Press `T` in practice mode (or pick **Training > Speed trainer**, which starts at 60%)
+and mark a loop with `1` and `2`. Play the loop; after **two clean passes in a row** the
+speed goes up one step (5%), until you reach full speed. A pass is clean when you hit
+every note, none of your hits were strays, and at least 80% were perfect. Anything
+else starts the count over. The panel shows the count and a "Clean! Up to 65%" line.
+Like all practice, it sets no best score.
+
+## Warm-ups
+
+**Training > Warm-ups** plays exercises that need no chart, on the normal play
+screen with the count-in, click and timing meter: a pad check (each pad in turn, one
+bar each), single strokes in eighths and sixteenths, double strokes, paradiddles and
+triplets. Pick the tempo (40 to 220 BPM; Shift steps by 10); each exercise remembers
+its own tempo while the game is open. Accented strokes are drawn as full notes and
+the rest as ghost notes. Warm-ups never set a best score.
+
 ## Calibrating latency
 
 ```bash
