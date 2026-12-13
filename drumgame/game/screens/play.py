@@ -46,6 +46,9 @@ MAP_H = 44  # song map height
 BANNER_SIDE = 76  # the banner fits a square this big, beside the title
 STRETCH_CACHE = 3  # stretched copies of the song kept, most recent first out
 MAP_BIN = 6  # width of one song-map column, including its 2 px gap
+PRACTICE_KEYS = frozenset(
+    (pygame.K_LEFTBRACKET, pygame.K_RIGHTBRACKET, pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_w)
+)
 GRADE_COLORS = {"S": ui.JUDGE_COLORS[Judgement.PERFECT], "A": ui.OK, "B": ui.ACCENT,
                 "C": ui.WARN, "D": ui.JUDGE_COLORS[Judgement.MISS]}  # fmt: skip
 
@@ -114,6 +117,8 @@ class PlayScreen(Screen):
         self.deltas: deque[float] = deque(maxlen=TIMING_HISTORY)
         self.diagnostics = Diagnostics()
         self._report: Report | None = None
+        self._weak: list[tuple[int, int]] = []  # bars to practise, from the last report
+        self._weak_i = 0
         self.finished = False
         super().__init__(screen, config)
 
@@ -280,9 +285,8 @@ class PlayScreen(Screen):
         return self.practice.speed < 1.0 or self.practice.window is not None
 
     def _practice_key(self, key: int) -> bool:
-        """[ and ] change the speed, 1 and 2 mark a loop, 3 clears it."""
-        keys = (pygame.K_LEFTBRACKET, pygame.K_RIGHTBRACKET, pygame.K_1, pygame.K_2, pygame.K_3)
-        if key not in keys:
+        """[ and ] change the speed, 1 and 2 mark a loop, 3 clears it, W loops a weak spot."""
+        if key not in PRACTICE_KEYS:
             return False
         if self._prep is not None:
             return True  # busy; the keys are ours, but ignored
@@ -296,9 +300,24 @@ class PlayScreen(Screen):
             p.mark_start(now)
         elif key == pygame.K_2:
             p.mark_end(now)
+        elif key == pygame.K_w:
+            self._practise_weak_spot()
         else:
             p.clear_loop()
         return True
+
+    def _spot_name(self, spot: tuple[int, int]) -> str:
+        first, last = spot[0] + 1, spot[1] + 1
+        return f"bar {first}" if first == last else f"bars {first}-{last}"
+
+    def _practise_weak_spot(self) -> None:
+        """Loop the worst stretch from the last results; again for the next worst."""
+        if not self._weak:
+            return
+        first, last = self._weak[self._weak_i % len(self._weak)]
+        self._weak_i += 1
+        self.practice.set_loop_bars(first, last)
+        self.start()
 
     def _change_speed(self, speed: float) -> None:
         """Switch to `speed`. The song is stretched in the background first if it
@@ -624,19 +643,28 @@ class PlayScreen(Screen):
         width = self.highway.rect.width - self.px(24)
         for i, line in enumerate((
             "Enter resume    Backspace restart    Esc quit",
-            "[ ] speed    1 2 loop start and end    3 clear loop",
+            "[ ] speed    1 2 loop start and end    3 clear loop"
+            + ("    W weak spot" if self._weak else ""),
         )):  # fmt: skip
             self.text.draw(
                 self.screen, self.text.fit(line, ui.CAPTION, width), ui.CAPTION,
                 (cx, cy + self.px(60 + 28 * i)), ui.TEXT_DIM, "center",
             )  # fmt: skip
 
+    def _results_hints(self) -> str:
+        hints = "Backspace retry    Esc quit"
+        if self._weak:
+            hints = f"W practise {self._spot_name(self._weak[0])}    " + hints
+        return hints
+
     def _draw_results(self, now: float) -> None:
         if self._report is None:
             self._report = build_report(self.judge, self.bar_times)
+            self._weak = self._report.weak_spots()
+            self._weak_i = 0
         letter = grade(self.judge.stats.accuracy)
         draw_results(
             self.screen, self.text, self._report, self.judge.stats, letter,
-            GRADE_COLORS[letter], self.config.windows, "Backspace retry    Esc quit",
+            GRADE_COLORS[letter], self.config.windows, self._results_hints(),
             self.chart.title,
         )  # fmt: skip
