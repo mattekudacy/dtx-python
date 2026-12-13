@@ -188,3 +188,108 @@ def test_results_with_misses_and_with_no_notes_both_draw(finished_screen):
     empty._report = None
     empty.draw(100.0, 0.0)
     assert empty.judge.stats.total == 0
+
+
+# -- weak spots ---------------------------------------------------------------
+
+TEN_BARS = [i * 2.0 for i in range(11)]
+
+
+def misses_in_bars(bars_missed, per_bar=4, bars=10):
+    """A kick on every half-second of each bar; the player hits all but the bars given
+    (a dict of bar -> how many of its notes to miss)."""
+    spec, hits = [], []
+    for b in range(bars):
+        for k in range(per_bar):
+            t = b * 2.0 + 0.25 + k * 0.5
+            spec.append(("kick", t))
+            if k >= bars_missed.get(b, 0):
+                hits.append(("kick", t))
+    return build_report(run(spec, hits), TEN_BARS)
+
+
+def test_weak_spot_grows_over_neighbours_that_also_missed():
+    r = misses_in_bars({3: 4, 4: 2, 5: 1})
+    assert r.weak_spots() == [(3, 5)]  # one trouble spot, not three
+
+
+def test_weak_spots_are_ranked_and_do_not_overlap():
+    r = misses_in_bars({1: 2, 2: 2, 7: 4})
+    assert r.weak_spots() == [(7, 7), (1, 2)]  # the whole-bar miss first
+    assert r.weak_spots(count=1) == [(7, 7)]
+
+
+def test_weak_spots_stop_at_the_size_limit():
+    r = misses_in_bars({0: 4, 1: 3, 2: 3, 3: 3, 4: 3, 5: 3})
+    first = r.weak_spots(max_bars=3)[0]
+    assert first == (0, 2)  # grows from bar 0 only as far as 3 bars
+    assert r.weak_spots(max_bars=3)[1] == (3, 5)  # and the rest becomes the next spot
+
+
+def test_a_bar_between_two_bad_ones_does_not_get_swallowed_if_it_was_clean():
+    r = misses_in_bars({2: 4, 4: 4})
+    assert r.weak_spots() == [(2, 2), (4, 4)]  # bar 3 is clean, so the spots stay apart
+
+
+def test_a_perfect_run_has_no_weak_spots():
+    assert misses_in_bars({}).weak_spots() == []
+    assert build_report(Judge([]), []).weak_spots() == []
+
+
+def test_set_loop_bars_clamps_and_uses_the_song_end_for_the_last_bar():
+    from drumgame.game.practice import Practice
+
+    p = Practice(TEN_BARS[:-1], end_time=20.0)  # nine bar starts, so bar 8 is the last
+    assert p.set_loop_bars(2, 3) == (4.0, 8.0)
+    assert p.window == (4.0, 8.0)
+    assert p.set_loop_bars(8, 99) == (16.0, 20.0)  # past the end: the last bar
+    assert p.set_loop_bars(-5, -5) == (0.0, 2.0)
+    p.passes = 4
+    p.set_loop_bars(1, 1)
+    assert p.passes == 0
+
+
+def test_w_loops_the_worst_stretch_then_the_next_and_restarts_there(finished_screen):
+    screen, pg = finished_screen()
+    bars = screen.bar_times
+    assert len(bars) >= 4  # the chart is four one-second bars
+    after = bars[4] if len(bars) > 4 else 1e9
+    bad = (bars[1], bars[2]), (bars[3], after)  # bars 2 and 4 (1-based) are missed entirely
+    screen.judge.restart()
+    for n in screen.notes:
+        if not any(lo <= n.time < hi for lo, hi in bad):
+            screen.judge.hit(n.lane, n.time)
+    screen.judge.update(1e6)
+    screen._report = None
+    screen.draw(100.0, 0.0)
+    assert sorted(screen._weak) == [(1, 1), (3, 3)]  # two separate trouble spots
+    by_bar = {b.index: b.miss for b in screen._report.bars}
+    first, second = screen._weak
+    assert by_bar[first[0]] >= by_bar[second[0]]  # the one with more misses leads
+    assert f"W practise bar {first[0] + 1}" in screen._results_hints()
+    assert screen.practice.window is None  # nothing is looped until W
+
+    def loop_of(spot):
+        return bars[spot[0]], bars[spot[1] + 1]
+
+    press_w = pg.event.Event(pg.KEYDOWN, key=pg.K_w, unicode="w", mod=0)
+    pg.event.post(press_w)
+    screen.run(max_seconds=0.15)
+    assert screen.practice.window == loop_of(first)
+    assert not screen.finished and screen.practising
+    assert screen.clock.now() >= bars[first[0]] - 0.05  # it started at the loop, not the song
+    pg.event.post(press_w)  # again, mid-practice: the next one
+    screen.run(max_seconds=0.15)
+    assert screen.practice.window == loop_of(second)
+    pg.event.post(press_w)  # and round to the first again
+    screen.run(max_seconds=0.15)
+    assert screen.practice.window == loop_of(first)
+
+
+def test_w_with_no_weak_spots_does_nothing(finished_screen):
+    screen, pg = finished_screen(hit_every=1)  # every note hit
+    screen.draw(100.0, 0.0)
+    assert screen._weak == [] and "W practise" not in screen._results_hints()
+    pg.event.post(pg.event.Event(pg.KEYDOWN, key=pg.K_w, unicode="w", mod=0))
+    screen.run(max_seconds=0.1)
+    assert screen.practice.window is None

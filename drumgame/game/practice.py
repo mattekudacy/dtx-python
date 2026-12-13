@@ -59,6 +59,17 @@ class Practice:
         self.loop_end = self.bar_times[nxt] if nxt < len(self.bar_times) else self.end_time
         return self.loop_end
 
+    def set_loop_bars(self, first: int, last: int) -> tuple[float, float]:
+        """Loop bars `first` to `last` (0-based, inclusive)."""
+        first = min(max(first, 0), len(self.bar_times) - 1)
+        last = min(max(last, first), len(self.bar_times) - 1)
+        self.loop_start = self.bar_times[first]
+        self.loop_end = (
+            self.bar_times[last + 1] if last + 1 < len(self.bar_times) else self.end_time
+        )
+        self.passes = 0
+        return self.loop_start, self.loop_end
+
     def clear_loop(self) -> None:
         self.loop_start = self.loop_end = None
         self.passes = 0

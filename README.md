@@ -138,7 +138,7 @@ When a song ends you get a full-screen breakdown of the run:
   redder where you missed more, and the bars that went worst.
 
 After a practice loop the screen covers only the loop. `Backspace` retries,
-`Esc` leaves.
+`W` loops your weakest spot, `Esc` leaves.
 
 ## Diagnostics overlay
 
@@ -167,6 +167,7 @@ Slow a song down and loop the hard part. Both work while you play:
 | `1` | start the loop at the beginning of the bar you are in |
 | `2` | end the loop at the end of the bar you are in |
 | `3` | clear the loop |
+| `W` | loop your weakest spot (see below) |
 
 Press `1` in one bar and `2` in a later one (the same bar is fine) and the song
 jumps back to the start of the loop every time it reaches the end. `Backspace`
@@ -179,6 +180,15 @@ about 3 to 15 seconds the first time you use it, then is remembered; the keys
 take effect once you stop pressing for under a second. The notes still judge in
 song time, so the hit windows are the same size in the music but last longer in
 real time. A chart with no backing track slows down instantly.
+
+### Practise your weak spots
+
+After a full run, the results screen picks the stretches you missed most and
+`W` loops the worst one. It starts from the bar with the biggest share missed and
+grows over neighbouring bars you also missed, up to four bars. Press `W` again,
+mid-practice or from the pause screen, for the next worst, then round to the first.
+A perfect run has none. Slow it down with `[` as usual. Practice runs do not set
+best scores; clear the loop with `3` and play the whole song to get a fresh report.
 
 The stretch is accurate to about 10 ms from the first bar to the last. (A first
 version let WSOLA round its step size, which put the music 0.4 s behind the notes
