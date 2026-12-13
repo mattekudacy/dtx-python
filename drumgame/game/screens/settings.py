@@ -19,12 +19,13 @@ ROW_H = 58
 ROW_GAP = 12
 ROW_W = 760
 SKEW = 20
-ROWS = ("offset", "scroll", "layout", "motion", "keys")
+ROWS = ("offset", "scroll", "layout", "motion", "diag", "keys")
 LABELS = {
     "offset": "Audio offset",
     "scroll": "Scroll speed",
     "layout": "Lane layout",
     "motion": "Reduce motion",
+    "diag": "Diagnostics overlay",
     "keys": "Keyboard keys",
 }
 HELP = {
@@ -34,6 +35,8 @@ HELP = {
     "Hold Shift for bigger steps.",
     "layout": "Full shows all ten lanes. Compact folds them into six.",
     "motion": "On: no hit beams, and judgement text and pad targets stay still.",
+    "diag": "Show the timing overlay (frame times, input delay, clock error) from the start "
+    "of every song. F3 toggles it while playing either way.",
     "keys": "Which keyboard key plays which lane, for playing without a kit. Enter to change.",
 }
 
@@ -74,6 +77,8 @@ class SettingsScreen(Screen):
             self.values.step_layout(direction)
         elif name == "motion":
             self.values.toggle_motion()
+        elif name == "diag":
+            self.values.toggle_diagnostics()
 
     def bind(self, key: int) -> None:
         """The key pressed while waiting for a lane's new key."""
@@ -158,6 +163,7 @@ class SettingsScreen(Screen):
             "scroll": f"{v.scroll_seconds:.1f} s",
             "layout": v.layout.title(),
             "motion": "On" if v.reduce_motion else "Off",
+            "diag": "On" if v.diagnostics else "Off",
             "keys": f"{len(v.keyboard)} keys",
         }[name]
 

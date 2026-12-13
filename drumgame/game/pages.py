@@ -66,6 +66,18 @@ PAGES: dict[str, Page] = {
                 action="trainer",
             ),
             Item(
+                "Weak spots",
+                "Loop the bars you missed most in your last full run, slowed down if you like. "
+                "Play a song through first so there is a run to look at.",
+                action="weakspots",
+            ),
+            Item(
+                "Timing test",
+                "Steady quarter notes on the snare for 16 bars. The results screen shows how "
+                "early or late you land on average and how even you are.",
+                action="timingtest",
+            ),
+            Item(
                 "Warm-ups",
                 "Rolls, paradiddles, triplets and a pad-by-pad check at a tempo you choose. "
                 "No chart needed.",

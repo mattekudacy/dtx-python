@@ -132,6 +132,7 @@ class PlayScreen(Screen):
         self.judge = Judge(self.notes, config.windows)
         self.deltas: deque[float] = deque(maxlen=TIMING_HISTORY)
         self.diagnostics = Diagnostics()
+        self.diagnostics.visible = config.diagnostics
         self._report: Report | None = None
         self._weak: list[tuple[int, int]] = []  # bars to practise, from the last report
         self._weak_i = 0
@@ -328,6 +329,17 @@ class PlayScreen(Screen):
     def _spot_name(self, spot: tuple[int, int]) -> str:
         first, last = spot[0] + 1, spot[1] + 1
         return f"bar {first}" if first == last else f"bars {first}-{last}"
+
+    @property
+    def weak_spots(self) -> list[tuple[int, int]]:
+        """The worst stretches (first bar, last bar, 0-based) of the last full run."""
+        return list(self._weak)
+
+    def set_weak_spots(self, spots: list[tuple[int, int]]) -> None:
+        """Start with `spots` as the weak spots, looping the worst one."""
+        self._weak = list(spots)
+        self._weak_i = 0
+        self._practise_weak_spot()
 
     def _practise_weak_spot(self) -> None:
         """Loop the worst stretch from the last results; again for the next worst."""

@@ -159,3 +159,11 @@ def test_warmup_screen_leaves_wraps_and_draws(env):
     pg.event.post(pg.event.Event(pg.QUIT))
     screen.run(max_seconds=5)
     assert screen.quit_requested
+
+
+def test_timing_test_is_sixteen_even_bars_of_quarters():
+    chart = build("Timing test")
+    assert len(chart.notes) == 64 and {n.lane for n in chart.notes} == {"snare"}
+    assert not any(n.ghost for n in chart.notes)
+    ts = times(chart)
+    assert ts[1] - ts[0] == pytest.approx(60 / 90)

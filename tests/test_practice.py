@@ -458,3 +458,15 @@ def test_a_trainer_speed_up_with_music_waits_for_the_stretch(make_screen):
     screen._prep[1].join(10)
     screen._check_practice(2.0, screen.clock.now())
     assert p.speed == 0.65 and screen._prep is None and not screen.clock.paused
+
+
+def test_starting_with_weak_spots_loops_the_worst_one_and_w_moves_on(make_screen):
+    screen, pygame = make_screen()
+    screen.set_weak_spots([(2, 3), (5, 5)])
+    assert screen.weak_spots == [(2, 3), (5, 5)]
+    assert screen.practice.window == (2.0, 4.0)  # bpm 240: a bar is a second; bars 3-4
+    screen._practice_key(pygame.K_w)
+    assert screen.practice.window == (5.0, 6.0)
+    assert screen.weak_spots == [(2, 3), (5, 5)]  # a copy: callers cannot change the screen's
+    screen.weak_spots.clear()
+    assert screen.weak_spots

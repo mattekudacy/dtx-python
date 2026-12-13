@@ -191,7 +191,7 @@ def test_window_close_is_reported(screen_env):
 def test_screen_rebinds_a_key_and_refuses_reserved_ones(screen_env):
     build, press, pg = screen_env
     s = build()
-    press(*([pg.K_DOWN] * 4), pg.K_RETURN)  # open the key map
+    press(*([pg.K_DOWN] * 5), pg.K_RETURN)  # open the key map
     press(*([pg.K_DOWN] * 3), pg.K_RETURN)  # lane 3 is the snare; wait for its key
     press(pg.K_ESCAPE)  # cancels the capture, not the page
     press(pg.K_RETURN)  # wait again
@@ -211,7 +211,7 @@ def test_screen_rebinds_a_key_and_refuses_reserved_ones(screen_env):
 def test_screen_unbinds_with_backspace_and_draws_every_state(screen_env):
     build, press, pg = screen_env
     s = build()
-    for row in range(5):
+    for row in range(6):
         s.row = row
         s.draw(1.0)
     s.keys_open = True
@@ -224,3 +224,40 @@ def test_screen_unbinds_with_backspace_and_draws_every_state(screen_env):
     assert s.values.keys_for("crash_l") == []
     s.show_message("hello")
     s.draw(1.0)
+
+
+def test_diagnostics_start_setting_saves_loads_and_shows_the_overlay(cfg_home):
+    s = Settings.from_config(load_config())
+    original = s.copy()
+    assert not s.diagnostics
+    s.toggle_diagnostics()
+    assert s.changes(original) == {"video": {"diagnostics": True}}
+    saved.save_section("video", {"diagnostics": True})
+    assert load_config().diagnostics
+    saved.save_section("video", {"diagnostics": "yes"})
+    assert not load_config().diagnostics  # not a boolean: ignored
+
+
+def test_the_play_screen_opens_with_the_overlay_when_asked(cfg_home):
+    import queue
+
+    import pygame
+
+    from drumgame.chart.demo import rock_beat
+    from drumgame.game.display import open_display
+    from drumgame.game.screens.play import PlayScreen
+    from drumgame.input.keyboard_in import KeyboardInput
+
+    pygame.display.init()
+    pygame.font.init()
+    try:
+        for flag in (False, True):
+            saved.save_section("video", {"diagnostics": flag})
+            hits = queue.Queue()
+            screen = PlayScreen(
+                open_display(800, 450, False), rock_beat(), load_config(), hits,
+                KeyboardInput(hits, {}), "t",
+            )  # fmt: skip
+            assert screen.diagnostics.visible is flag
+    finally:
+        pygame.quit()

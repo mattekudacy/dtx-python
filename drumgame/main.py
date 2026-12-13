@@ -6,6 +6,7 @@ import argparse
 import queue
 import sys
 import time
+from dataclasses import dataclass
 from pathlib import Path
 
 from drumgame.chart.model import Chart
@@ -92,6 +93,15 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 TRAINER_START_SPEED = 0.6
+
+
+@dataclass
+class LastRun:
+    """A finished run that left weak spots behind, for Training > Weak spots."""
+
+    chart: Chart
+    path: str | None
+    weak: list[tuple[int, int]]
 
 
 def load_chart(path: str | None, track: int | None = None) -> Chart:
@@ -233,6 +243,7 @@ class Session:
         pygame.display.set_caption(caption)
         self.status = ""
         self.quit_requested = False  # a screen saw the window being closed
+        self.last_run: LastRun | None = None  # the latest run with weak spots to practise
         self._open_midi()
         self.keyboard = KeyboardInput(self.hits, keymap_from_names(config.keyboard))
 
@@ -293,6 +304,7 @@ class Session:
         scores=None,
         practice: bool = False,
         trainer: bool = False,
+        weak: list[tuple[int, int]] | None = None,
     ):
         """Play `chart` to the end or until the player quits. Returns the screen
         (for what happened) and the stats. Records a best score if `scores` is given.
@@ -313,7 +325,11 @@ class Session:
             self.surface, chart, self.config, self.hits, self.keyboard, self.status,
             self.connected, self.audio, music, banner, speed, practice, trainer,
         )  # fmt: skip
+        if weak:
+            screen.set_weak_spots(weak)
         stats = screen.run()
+        if screen.weak_spots:
+            self.last_run = LastRun(chart, chart_path, screen.weak_spots)
         print(
             f"score {stats.score}  perfect {stats.perfect}  good {stats.good}  "
             f"miss {stats.miss}  stray {stats.stray}  max combo {stats.max_combo}"
@@ -449,6 +465,16 @@ def run_learn(session: Session) -> str:
         session.reopen_midi()  # with the new map, if there is one
 
 
+def run_weak_spots(session: Session, scores) -> str:
+    """Practise the weak spots of the last run. Returns a line to show if there are none."""
+    last = session.last_run
+    if last is None:
+        return "No weak spots yet: play a song all the way through, then come back."
+    session.play_chart(last.chart, last.path, scores, practice=True, weak=last.weak)
+    session.caption("drumgame")
+    return ""
+
+
 def run_warmups(session: Session, state: dict) -> str:
     """Pick a warm-up and play it, as often as the player likes. Returns a line to
     show afterwards (empty if there is nothing to say)."""
@@ -573,6 +599,13 @@ def menu(config: Config, args) -> int:
                 pick_and_play(practice=True)
             elif item.action == "trainer":
                 pick_and_play(practice=True, trainer=True)
+            elif item.action == "weakspots":
+                message = run_weak_spots(session, scores)
+            elif item.action == "timingtest":
+                from drumgame.chart.warmups import build
+
+                session.play_chart(build("Timing test"), None)
+                session.caption("drumgame")
             elif item.action == "warmups":
                 message = run_warmups(session, state)
                 if session.quit_requested:

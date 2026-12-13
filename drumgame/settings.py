@@ -25,6 +25,7 @@ class Settings:
     layout: str
     reduce_motion: bool
     keyboard: dict[str, str] = field(default_factory=dict)  # key name -> lane
+    diagnostics: bool = False
 
     @classmethod
     def from_config(cls, config: Config) -> Settings:
@@ -34,6 +35,7 @@ class Settings:
             config.layout.name,
             config.reduce_motion,
             dict(config.keyboard),
+            config.diagnostics,
         )
 
     def copy(self) -> Settings:
@@ -43,6 +45,7 @@ class Settings:
             self.layout,
             self.reduce_motion,
             dict(self.keyboard),
+            self.diagnostics,
         )
 
     def step_offset(self, direction: int, big: bool = False) -> None:
@@ -57,6 +60,9 @@ class Settings:
     def step_layout(self, direction: int) -> None:
         names = sorted(LAYOUTS)
         self.layout = names[(names.index(self.layout) + direction) % len(names)]
+
+    def toggle_diagnostics(self) -> None:
+        self.diagnostics = not self.diagnostics
 
     def toggle_motion(self) -> None:
         self.reduce_motion = not self.reduce_motion
@@ -99,6 +105,8 @@ class Settings:
             video["layout"] = self.layout
         if self.reduce_motion != original.reduce_motion:
             video["reduce_motion"] = self.reduce_motion
+        if self.diagnostics != original.diagnostics:
+            video["diagnostics"] = self.diagnostics
         if video:
             out["video"] = video
         if self.keyboard != original.keyboard:
