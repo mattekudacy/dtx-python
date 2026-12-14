@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+<!-- A bass drum, from the front. Key colours: #ff00ff base, #ff80ff light, #800080 dark; the game
+     swaps them for a lane or button colour. -->
+<defs><radialGradient id="h" gradientUnits="userSpaceOnUse" cx="44" cy="42" r="46"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#c3c9da"/></radialGradient><linearGradient id="ring" gradientUnits="userSpaceOnUse" x1="0" y1="10" x2="0" y2="92"><stop offset="0" stop-color="#ff80ff"/><stop offset="0.5" stop-color="#ff00ff"/><stop offset="1" stop-color="#800080"/></linearGradient></defs>
+<path d="M22,82 L10,97 M78,82 L90,97" stroke="#a7b0c4" stroke-width="4" stroke-linecap="round"/>
+<circle cx="50" cy="50" r="44" fill="url(#ring)" stroke="#1a1020" stroke-width="2"/>
+<circle cx="50" cy="50" r="34" fill="url(#h)" stroke="#e6eaf2" stroke-width="4"/>
+<circle cx="50" cy="50" r="15" fill="#ff00ff" stroke="#800080" stroke-width="2"/>
+<circle cx="50" cy="50" r="6" fill="#ffffff" opacity="0.9"/>
+<ellipse cx="38" cy="30" rx="12" ry="5" fill="#ffffff" opacity="0.7"/>
+<circle cx="89.0" cy="50.0" r="2.6" fill="#e6eaf2"/>
+<circle cx="77.6" cy="77.6" r="2.6" fill="#e6eaf2"/>
+<circle cx="50.0" cy="89.0" r="2.6" fill="#e6eaf2"/>
+<circle cx="22.4" cy="77.6" r="2.6" fill="#e6eaf2"/>
+<circle cx="11.0" cy="50.0" r="2.6" fill="#e6eaf2"/>
+<circle cx="22.4" cy="22.4" r="2.6" fill="#e6eaf2"/>
+<circle cx="50.0" cy="11.0" r="2.6" fill="#e6eaf2"/>
+<circle cx="77.6" cy="22.4" r="2.6" fill="#e6eaf2"/>
+
+</svg>

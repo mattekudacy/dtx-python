@@ -1,6 +1,6 @@
-"""A themed menu page: a list of items, what the chosen one does, and a status
-strip. The main menu, Training and Setup are all this screen with different
-pages (see pages.py)."""
+"""A themed menu page: a column of glossy buttons, what the chosen one does,
+and a status bar. The main menu, Training and Setup are all this screen with
+different pages (see pages.py)."""
 
 from __future__ import annotations
 
@@ -10,43 +10,36 @@ from dataclasses import dataclass
 import pygame
 
 from drumgame.config import Config
-from drumgame.game import theme, ui
+from drumgame.game import art, chrome, theme, ui
+from drumgame.game.chrome import wrap
 from drumgame.game.pages import Item, Page
 from drumgame.game.screens.base import Screen
 
-MARGIN = 70
+__all__ = ["HubScreen", "Status", "wrap"]
+
+MARGIN = 60
+# main menu: big buttons down the right
+MAIN_W = 560
+MAIN_H = 112
+MAIN_GAP = 18
+# Training and Setup: a column of buttons and a detail panel
 CARD_H = 74
 CARD_GAP = 14
-CARD_W = 500
-SKEW = 24
-SLIDE = 36  # how far the chosen card slides out
+CARD_W = 520
+SLIDE = 36  # how far the chosen button slides out
 MESSAGE_S = 6.0
+STATUS_H = 60
+VERSION = "drumgame"
 
 
 @dataclass(frozen=True)
 class Status:
-    """What the strip along the bottom reports."""
+    """What the bar along the bottom reports."""
 
     midi: str
     midi_ok: bool
     offset_ms: float
     calibrated: bool
-
-
-def wrap(text: str, font: pygame.font.Font, width: int) -> list[str]:
-    """Break `text` into lines no wider than `width` (a word wider than that stays whole)."""
-    lines: list[str] = []
-    line = ""
-    for word in text.split():
-        trial = f"{line} {word}".strip()
-        if line and font.size(trial)[0] > width:
-            lines.append(line)
-            line = word
-        else:
-            line = trial
-    if line:
-        lines.append(line)
-    return lines
 
 
 class HubScreen(Screen):
@@ -156,205 +149,256 @@ class HubScreen(Screen):
     # -- drawing -------------------------------------------------------------
 
     def draw(self, now: float) -> None:
-        screen, px = self.screen, self.px
-        w, _h = screen.get_size()
         still = self.config.reduce_motion
-        self.backdrop.draw(screen, 0.0 if still else now)
-        self._draw_header(now)
-        top = px(170)
-        pitch = px(CARD_H + CARD_GAP)
+        self.backdrop.draw(self.screen, 0.0 if still else now)
         if self._born is None:
             self._born = now
         dt = 0.0 if self._last is None else now - self._last
         self._last = now
-        for i, item in enumerate(self.page.items):
+        for i in range(len(self.page.items)):
             target = 1.0 if i == self.selected else 0.0
             pull = target if still else theme.approach(self._pull.get(i, 0.0), target, dt)
             self._pull[i] = pull
-            slide = 1.0 if still else theme.entrance(now, self._born, i)
-            rect = pygame.Rect(px(MARGIN + 20), top + i * pitch, px(CARD_W), px(CARD_H))
-            self._draw_card(
-                item, i == self.selected, rect.move(-round(px(90) * (1 - slide)), 0), now, pull
-            )
-        panel = pygame.Rect(
-            px(MARGIN + CARD_W + 110),
-            top,
-            w - px(2 * MARGIN + CARD_W + 110 - 20),
-            max(len(self.page.items), 3) * pitch - px(CARD_GAP),
-        )
-        self._draw_detail(panel, now)
+        if self.page.id == "main":
+            self._draw_main(now, still)
+        else:
+            self._draw_page(now, still)
         self._draw_footer(now)
 
-    def _draw_header(self, now: float) -> None:
-        screen, text, px = self.screen, self.text, self.px
-        x, y = px(MARGIN), px(44)
-        if self.page.id != "main":  # a back arrow, as on the reference
-            pygame.draw.polygon(
-                screen,
-                theme.CYAN,
-                [(x, y + px(20)), (x + px(26), y + px(2)), (x + px(26), y + px(38))],
-                0,
-            )
-            x += px(44)
-        rect = text.draw(
-            screen, self.page.title.upper(), ui.VALUE, (x, y), theme.TEXT_GLOW, display=True
-        )
-        pygame.draw.line(
-            screen,
-            theme.PINK,
-            (rect.left, rect.bottom + px(6)),
-            (rect.left + px(240), rect.bottom + px(6)),
-            max(2, px(3)),
-        )
-        pygame.draw.line(
-            screen,
-            theme.CYAN,
-            (rect.left + px(250), rect.bottom + px(6)),
-            (rect.left + px(290), rect.bottom + px(6)),
-            max(2, px(3)),
-        )
+    def _slide(self, now: float, i: int, still: bool) -> float:
+        return 1.0 if still else theme.entrance(now, self._born or now, i)
 
-    def _draw_card(
-        self, item: Item, chosen: bool, rect: pygame.Rect, now: float, pull: float | None = None
-    ) -> None:
-        screen, text, px = self.screen, self.text, self.px
-        rect = rect.move(round(px(SLIDE) * (float(chosen) if pull is None else pull)), 0)
-        if chosen:
-            theme.neon_card(
-                screen, rect, theme.CYAN, px(SKEW), 0.7 + 0.3 * theme.pulse(now), max(2, px(3))
+    # the main menu: logo on the left, big buttons on the right
+
+    def _draw_main(self, now: float, still: bool) -> None:
+        screen, px = self.screen, self.px
+        w, h = screen.get_size()
+        logo_bottom = self._draw_logo(px(MARGIN), px(44))
+        # the mascot, between the logo and the status bar, left of the buttons
+        mh = h - px(STATUS_H) - logo_bottom - px(10)
+        mw = min(mh * 5 // 4, w // 2 - px(MARGIN))
+        if mh > px(120):
+            mascot = art.asset_surface("drummer", mw, mw * 4 // 5)
+            screen.blit(mascot, mascot.get_rect(midbottom=(px(MARGIN) + px(250), h - px(STATUS_H))))
+        bw = min(px(MAIN_W), w // 2 - px(20))
+        n = len(self.page.items)
+        room = h - px(STATUS_H) - px(40) - px(36)
+        bh = min(px(MAIN_H), (room - (n - 1) * px(MAIN_GAP)) // n)
+        top = px(36) + (room - (n * bh + (n - 1) * px(MAIN_GAP))) // 2
+        for i, item in enumerate(self.page.items):
+            slide = self._slide(now, i, still)
+            x = (
+                w
+                - px(MARGIN)
+                - bw
+                - round(px(SLIDE) * self._pull[i])
+                + round(px(140) * (1 - slide))
             )
-        else:
-            theme.neon_card(screen, rect, theme.PINK, px(SKEW), 0.0 if not item.enabled else 0.3)
-        color = theme.TEXT_GLOW if chosen else (ui.TEXT_DIM if item.enabled else ui.TEXT_FAINT)
+            rect = pygame.Rect(x, top + i * (bh + px(MAIN_GAP)), bw, bh)
+            self._draw_big_button(item, rect, i == self.selected)
+
+    def _draw_logo(self, x: int, y: int) -> int:
+        """The game's name in chrome over its emblem. Returns the bottom edge."""
+        screen, text, px = self.screen, self.text, self.px
+        size = ui.GRADE - 50
+        emblem = px(190)
+        surf = art.asset_surface("emblem", emblem, emblem)
+        screen.blit(surf, (x + px(250), y - px(20)))
+        r = ui.fancy(
+            text,
+            screen,
+            "drumgame",
+            size,
+            (x, y + px(40)),
+            ui.CHROME_FILL,
+            outline=(12, 22, 66),
+            glow=(80, 140, 255),
+        )
+        line_y = r.bottom + px(14)
+        lx = r.left + px(10)
+        if text.has_cjk():
+            k = text.draw(screen, "ドラムゲーム", ui.BODY, (lx, line_y), (255, 214, 90))
+            lx = k.right + px(16)
+        tag = pygame.Rect(lx, line_y - px(2), px(300), px(34))
+        art.plate(screen, tag, text.scale, cut=8)
         text.draw(
             screen,
-            item.label.upper(),
-            ui.TITLE,
-            (rect.left + px(SKEW + 28), rect.centery),
-            color,
-            "midleft",
+            "LIVE ROCK RHYTHM ACTION",
+            ui.CAPTION,
+            tag.center,
+            ui.TEXT,
+            "center",
             display=True,
+        )
+        return tag.bottom
+
+    def _draw_big_button(self, item: Item, rect: pygame.Rect, chosen: bool) -> None:
+        screen, text, px = self.screen, self.text, self.px
+        color = art.BUTTON_COLORS.get(item.color, art.STEEL) if item.enabled else art.STEEL
+        art.button(screen, rect, color, text.scale, lit=chosen, skew=22, cut=16)
+        light = art.shade(color, 0.55 if chosen else 0.35)
+        x = rect.left + px(48)
+        title_size = ui.VALUE + 8 if rect.h >= px(100) else ui.VALUE
+        ui.fancy(
+            text,
+            screen,
+            item.label.upper(),
+            title_size,
+            (x, rect.top + rect.h * 0.36),
+            ui.fill_from(light),
+            "midleft",
+            outline=art.shade(color, -0.75),
+        )
+        sub = item.tagline.upper() if item.tagline else ""
+        if item.kana and text.has_cjk():
+            sub = f"{item.kana}  {sub}"
+        if not item.enabled:
+            sub = "COMING SOON"
+        if sub:
+            strip = pygame.Rect(x - px(14), rect.top + rect.h * 0.62, rect.w - px(150), px(30))
+            art.plate(screen, strip, text.scale, alpha=0.6, cut=6)
+            text.draw(
+                screen,
+                text.fit(sub, ui.CAPTION, strip.w - px(20)),
+                ui.CAPTION,
+                (strip.left + px(12), strip.centery),
+                ui.TEXT,
+                "midleft",
+                display=True,
+            )
+        if item.icon:
+            side = min(px(72), rect.h - px(30))
+            icon = art.icon_surface(item.icon, side, side, art.shade(color, 0.2))
+            screen.blit(icon, icon.get_rect(midright=(rect.right - px(40), rect.centery)))
+
+    # Training and Setup: buttons on the left, the chosen one explained on the right
+
+    def _draw_page(self, now: float, still: bool) -> None:
+        screen, px = self.screen, self.px
+        w, h = screen.get_size()
+        plate = chrome.title_plate(screen, self.text, self.page.title.upper())
+        top = plate.bottom + px(34)
+        n = len(self.page.items)
+        room = h - px(STATUS_H) - px(30) - top
+        pitch = min(px(CARD_H + CARD_GAP), room // max(n, 1))
+        card_h = pitch - px(CARD_GAP)
+        card_w = min(px(CARD_W), w // 2 - px(MARGIN))
+        for i, item in enumerate(self.page.items):
+            slide = self._slide(now, i, still)
+            x = px(MARGIN) + round(px(SLIDE) * self._pull[i]) - round(px(90) * (1 - slide))
+            self._draw_card(
+                item, i == self.selected, pygame.Rect(x, top + i * pitch, card_w, card_h)
+            )
+        left = px(MARGIN) + card_w + px(SLIDE) + px(50)
+        panel = pygame.Rect(left, top - px(8), w - left - px(MARGIN), max(n, 3) * pitch)
+        self._draw_detail(panel)
+
+    def _draw_card(self, item: Item, chosen: bool, rect: pygame.Rect) -> None:
+        screen, text, px = self.screen, self.text, self.px
+        color = art.BUTTON_COLORS.get(item.color, art.STEEL) if item.enabled else art.STEEL
+        art.button(screen, rect, color, text.scale, lit=chosen, skew=16, cut=12)
+        light = art.shade(color, 0.6 if chosen else 0.4)
+        size = ui.TITLE if rect.h >= px(60) else ui.BODY
+        room = rect.w - px(110)
+        ui.fancy(
+            text,
+            screen,
+            text.fit(item.label.upper(), size, room, True),
+            size,
+            (rect.left + px(40), rect.centery),
+            ui.fill_from(light),
+            "midleft",
+            outline=art.shade(color, -0.75),
         )
         if not item.enabled:
             text.draw(
                 screen,
                 "SOON",
                 ui.CAPTION,
-                (rect.right - px(SKEW + 18), rect.centery),
-                theme.YELLOW,
+                (rect.right - px(36), rect.centery),
+                ui.WARN,
                 "midright",
                 display=True,
             )
-        elif item.page:
-            x = rect.right - px(SKEW + 26)  # a chevron: this opens another page
-            c = theme.CYAN if chosen else theme.CARD_EDGE
+        elif item.page:  # a chevron: this opens another page
+            x, cy = rect.right - px(40), rect.centery
             pygame.draw.lines(
                 screen,
-                c,
+                ui.TEXT,
                 False,
-                [
-                    (x - px(8), rect.centery - px(10)),
-                    (x, rect.centery),
-                    (x - px(8), rect.centery + px(10)),
-                ],
-                max(2, px(3)),
+                [(x - px(9), cy - px(11)), (x, cy), (x - px(9), cy + px(11))],
+                max(2, px(4)),
             )
 
-    def _draw_detail(self, rect: pygame.Rect, now: float) -> None:
+    def _draw_detail(self, rect: pygame.Rect) -> None:
         screen, text, px = self.screen, self.text, self.px
         item = self.item
-        theme.neon_card(screen, rect, theme.VIOLET, px(SKEW), 0.35)
-        x, y = rect.left + px(SKEW + 40), rect.top + px(34)
-        inner = rect.width - px(SKEW + 90)
-        text.draw(
-            screen,
-            text.fit(item.label.upper(), ui.VALUE, inner, True),
-            ui.VALUE,
-            (x, y),
-            theme.TEXT_GLOW,
-            display=True,
-        )
-        y += px(78)
+        color = art.BUTTON_COLORS.get(item.color, art.STEEL)
+        inner = art.panel(screen, rect, text.scale, accent=color)
+        x, y = inner.left + px(28), inner.top + px(30)
+        room = inner.width - px(56)
+        ui.fancy(text, screen, text.fit(item.label.upper(), ui.VALUE, room, True), ui.VALUE, (x, y))
+        y += px(76)
         if not item.enabled:
-            text.draw(screen, "COMING SOON", ui.CAPTION, (x, y), theme.YELLOW, display=True)
+            text.draw(screen, "COMING SOON", ui.CAPTION, (x, y), ui.WARN, display=True)
             y += px(36)
         font = text.font(ui.BODY)
-        for line in wrap(item.hint, font, inner):
+        for line in wrap(item.hint, font, room):
+            if y + font.get_linesize() > inner.bottom - px(10):
+                break
             text.draw(screen, line, ui.BODY, (x, y), ui.TEXT_DIM)
             y += font.get_linesize() + px(4)
 
     def _draw_footer(self, now: float) -> None:
         screen, text, px = self.screen, self.text, self.px
-        w, h = screen.get_size()
+        w, _h = screen.get_size()
         status: Status = self.status_fn()
-        y = h - px(MARGIN) // 2 - px(40)
-        dot = theme.CYAN if status.midi_ok else theme.YELLOW
-        pygame.draw.circle(screen, dot, (px(MARGIN) + px(6), y + px(12)), px(6))
+        inner = chrome.status_bar(screen, text, STATUS_H)
+        cy = inner.centery
+        x = inner.left + px(24)
+        chrome.led(screen, text, (x, cy), status.midi_ok)
         label = text.draw(
             screen,
-            text.fit(status.midi, ui.CAPTION + 2, w // 2 - px(MARGIN)),
+            text.fit(status.midi, ui.CAPTION + 2, w // 4),
             ui.CAPTION + 2,
-            (px(MARGIN + 22), y),
+            (x + px(18), cy),
             ui.TEXT,
+            "midleft",
         )
+        x = label.right + px(28)
         if status.calibrated:
-            note, color = f"Timing offset {status.offset_ms:+.0f} ms", ui.TEXT_DIM
+            note = text.draw(
+                screen,
+                f"TIMING OFFSET {status.offset_ms:+.0f} ms",
+                ui.CAPTION + 2,
+                (x, cy),
+                ui.TEXT_DIM,
+                "midleft",
+                display=True,
+            )
         else:
-            note, color = "Not calibrated: Setup > Calibrate latency", theme.YELLOW
-        text.draw(
-            screen,
-            text.fit(note, ui.CAPTION + 2, w - label.right - px(2 * MARGIN)),
-            ui.CAPTION + 2,
-            (w - px(MARGIN), y),
-            color,
-            "topright",
-        )
+            note = text.draw(
+                screen,
+                "NOT CALIBRATED: SETUP > CALIBRATE LATENCY",
+                ui.CAPTION,
+                (x, cy),
+                ui.WARN,
+                "midleft",
+                display=True,
+            )
         hints = (
             "Up Down choose    Enter open    Esc back"
             if self.page.id != "main"
             else "Up Down choose    Enter open    Esc quit"
         )
-        text.draw(
-            screen, hints, ui.CAPTION, (px(MARGIN), h - px(MARGIN) // 2), ui.TEXT_DIM, "midleft"
-        )
+        right = inner.right - px(20)
+        chrome.key_hints(screen, text, hints, (right, cy), right - note.right - px(30), "right")
         if self._message and time.perf_counter() < self._message_until:
-            text.draw(
-                screen,
-                text.fit(self._message, ui.BODY, w - px(2 * MARGIN)),
-                ui.BODY,
-                (px(MARGIN), y - px(44)),
-                theme.YELLOW,
-            )
+            msg = text.fit(self._message, ui.BODY, w - px(2 * MARGIN) - px(40))
+            mw = text.font(ui.BODY).size(msg)[0]
+            box = pygame.Rect(px(MARGIN), inner.top - px(70), mw + px(48), px(46))
+            art.plate(screen, box, text.scale, edge=ui.WARN, lit=0.6)
+            text.draw(screen, msg, ui.BODY, (box.left + px(24), box.centery), ui.WARN, "midleft")
 
     def _draw_dialog(self, question: str, detail: str) -> None:
-        screen, text, px = self.screen, self.text, self.px
-        w, h = screen.get_size()
-        shade = pygame.Surface((w, h), pygame.SRCALPHA)
-        shade.fill((6, 2, 16, 190))
-        screen.blit(shade, (0, 0))
-        card = pygame.Rect(0, 0, min(px(760), w - px(80)), px(260))
-        card.center = (w // 2, h // 2)
-        theme.neon_card(screen, card, theme.PINK, px(SKEW), 1.0, max(2, px(3)))
-        inner = card.width - px(2 * SKEW + 80)
-        x = card.left + px(SKEW + 40)
-        text.draw(
-            screen,
-            text.fit(question.upper(), ui.TITLE, inner, True),
-            ui.TITLE,
-            (x, card.top + px(36)),
-            theme.TEXT_GLOW,
-            display=True,
-        )
-        y = card.top + px(100)
-        font = text.font(ui.BODY)
-        for line in wrap(detail, font, inner):
-            text.draw(screen, line, ui.BODY, (x, y), ui.TEXT_DIM)
-            y += font.get_linesize() + px(4)
-        text.draw(
-            screen,
-            "Enter yes    Esc no",
-            ui.CAPTION,
-            (x, card.bottom - px(48)),
-            theme.CYAN,
-            display=True,
-        )
+        chrome.dialog(self.screen, self.text, question, detail)

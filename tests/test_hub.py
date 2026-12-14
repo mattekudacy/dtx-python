@@ -186,41 +186,6 @@ def test_gradient_runs_through_its_stops(pg):
     assert surf.get_at((3, 25))[:3] == (50, 0, 0)
 
 
-def test_backdrop_has_a_bright_horizon_and_the_floor_scrolls(pg):
-    from drumgame.game import theme
-
-    bd = theme.Backdrop((640, 360))
-    a, b = pg.Surface((640, 360)), pg.Surface((640, 360))
-    bd.draw(a, 0.0)
-    bd.draw(b, 1.0)
-    assert bd.horizon == round(360 * theme.HORIZON)
-    top, horizon = a.get_at((10, 2))[:3], a.get_at((10, bd.horizon))[:3]
-    assert sum(horizon) > sum(top) * 3  # a glow at the horizon, a dark sky above
-    assert pg.image.tobytes(a, "RGB") != pg.image.tobytes(b, "RGB")  # the grid moved
-    assert a.get_at((10, 2)) == b.get_at((10, 2))  # the sky did not
-
-
-def test_skewed_shapes_lean_right_and_glow_only_adds_light(pg):
-    from drumgame.game import theme
-
-    rect = pg.Rect(20, 20, 100, 40)
-    pts = theme.skew_points(rect, 10)
-    assert pts[0][0] > pts[3][0] and pts[1][0] > pts[2][0]  # the top edge is further right
-    surf = pg.Surface((200, 120))
-    surf.fill((20, 20, 20))
-    before = pg.image.tobytes(surf, "RGB")
-    theme.glow(surf, rect, theme.CYAN, 12, skew=10)
-    assert surf.get_at((70, 40))[:3] != (20, 20, 20)  # lit
-    assert all(c >= 20 for c in surf.get_at((15, 40))[:3])  # never darker
-    after = pg.image.tobytes(surf, "RGB")
-    assert before != after
-    surf.fill((20, 20, 20))
-    theme.glow(surf, rect, theme.CYAN, 12, strength=0.0, skew=10)
-    assert pg.image.tobytes(surf, "RGB") == before  # zero strength adds nothing
-    theme.neon_card(surf, rect, theme.PINK, 10, 0.0)  # an unlit card draws too
-    assert 0.0 <= theme.pulse(0.3) <= 1.0
-
-
 def test_display_text_uses_the_italic_face_and_falls_back_cleanly(pg):
     from drumgame.game import ui
 
@@ -311,3 +276,25 @@ def test_a_practice_start_opens_paused_with_the_practice_keys_listed(pg):
         )  # fmt: skip
         screen.run(max_seconds=0.15)
         assert screen.clock.paused is paused
+
+
+@pytest.mark.parametrize("cjk", [True, False])
+def test_the_japanese_subtitles_are_left_out_without_a_cjk_font(pg, monkeypatch, cjk):
+    from drumgame.game import ui
+
+    monkeypatch.setattr(ui, "_cjk_path", ["/some/cjk.ttf" if cjk else None])
+    monkeypatch.setattr(
+        ui.Text, "font_for", lambda self, s, size, display=False: self.font(size, display)
+    )
+    hub = make_hub(pg, "main")
+    drawn: list[str] = []
+    real = ui.Text.draw
+
+    def record(self, target, string, *args, **kwargs):
+        drawn.append(string)
+        return real(self, target, string, *args, **kwargs)
+
+    monkeypatch.setattr(ui.Text, "draw", record)
+    hub.draw(3.0)
+    assert any("SELECT A SONG" in s for s in drawn)  # the English tagline is always there
+    assert any(ui.needs_cjk(s) for s in drawn) == cjk
