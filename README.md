@@ -292,6 +292,18 @@ midi_channel = 10
 perfect_ms = 40
 ```
 
+## Hit sounds and volumes
+
+Keyboard players hear a drum sound for each key: a kick, snare, hats, toms, crashes
+and ride, synthesised in code (no sound files). With an e-kit the sounds are off by
+default, since the pads already make their own; **Setup > Settings > Hit sounds** can
+make it `Always` (pads too) or `Off`. The same screen sets the volume of the music, the
+click and the hit sounds, 0 to 100 (Shift steps by 20). In `config.toml` they are
+`audio.music_volume`, `audio.click_volume`, `audio.hit_volume` and `audio.hit_sounds`.
+
+A hit sound starts on the next audio buffer after the game sees the key, so it can
+trail the key by a frame and a buffer. That does not affect scoring, only how it feels.
+
 ## Backing audio
 
 A chart can name an audio file (`"audio": {"file": "song.ogg", "offset_ms": 0}`

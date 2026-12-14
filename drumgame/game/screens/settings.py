@@ -19,13 +19,20 @@ ROW_H = 58
 ROW_GAP = 12
 ROW_W = 760
 SKEW = 20
-ROWS = ("offset", "scroll", "layout", "motion", "diag", "keys")
+ROWS = (
+    "offset", "scroll", "layout", "motion", "diag", "music", "click", "hits", "hitmode", "keys",
+)  # fmt: skip
+VOLUME_ROWS = {"music": "music_volume", "click": "click_volume", "hits": "hit_volume"}
 LABELS = {
     "offset": "Audio offset",
     "scroll": "Scroll speed",
     "layout": "Lane layout",
     "motion": "Reduce motion",
     "diag": "Diagnostics overlay",
+    "music": "Music volume",
+    "click": "Click volume",
+    "hits": "Hit sound volume",
+    "hitmode": "Hit sounds",
     "keys": "Keyboard keys",
 }
 HELP = {
@@ -37,6 +44,11 @@ HELP = {
     "motion": "On: no hit beams, and judgement text and pad targets stay still.",
     "diag": "Show the timing overlay (frame times, input delay, clock error) from the start "
     "of every song. F3 toggles it while playing either way.",
+    "music": "How loud the backing song is, 0 to 100. Hold Shift for steps of 20.",
+    "click": "How loud the metronome click and count-in are, 0 to 100.",
+    "hits": "How loud the drum sounds are when you hit a key, 0 to 100.",
+    "hitmode": "Keyboard: only keys make a sound, since an e-kit already makes its own. "
+    "Always: pads too. Off: silence.",
     "keys": "Which keyboard key plays which lane, for playing without a kit. Enter to change.",
 }
 
@@ -79,6 +91,10 @@ class SettingsScreen(Screen):
             self.values.toggle_motion()
         elif name == "diag":
             self.values.toggle_diagnostics()
+        elif name in VOLUME_ROWS:
+            self.values.step_volume(VOLUME_ROWS[name], direction, big)
+        elif name == "hitmode":
+            self.values.step_hit_sounds(direction)
 
     def bind(self, key: int) -> None:
         """The key pressed while waiting for a lane's new key."""
@@ -164,6 +180,10 @@ class SettingsScreen(Screen):
             "layout": v.layout.title(),
             "motion": "On" if v.reduce_motion else "Off",
             "diag": "On" if v.diagnostics else "Off",
+            "music": f"{v.music_volume}%",
+            "click": f"{v.click_volume}%",
+            "hits": f"{v.hit_volume}%",
+            "hitmode": v.hit_sounds.title(),
             "keys": f"{len(v.keyboard)} keys",
         }[name]
 
@@ -209,28 +229,33 @@ class SettingsScreen(Screen):
 
     def _draw_rows(self, x: int, y: int, width: int, now: float) -> None:
         screen, text, px = self.screen, self.text, self.px
+        # Ten rows have to fit: shrink them (and their text) on a short window.
+        room = screen.get_height() - y - px(150)
+        step = min(px(ROW_H + ROW_GAP), room // len(ROWS))
+        row_h = max(px(30), step - px(8))
+        size = ui.BODY if row_h >= px(46) else ui.CAPTION + 2
         for i, name in enumerate(ROWS):
             chosen = i == self.row
-            rect = pygame.Rect(x + (px(30) if chosen else 0), y, width - px(30), px(ROW_H))
+            rect = pygame.Rect(x + (px(30) if chosen else 0), y, width - px(30), row_h)
             theme.neon_card(screen, rect, theme.CYAN if chosen else theme.PINK,
                             px(SKEW), 0.7 + 0.3 * theme.pulse(now) if chosen else 0.25)  # fmt: skip
             color = theme.TEXT_GLOW if chosen else ui.TEXT_DIM
             text.draw(
                 screen,
                 LABELS[name].upper(),
-                ui.BODY,
+                size,
                 (rect.left + px(SKEW + 22), rect.centery),
                 color,
                 "midleft",
                 display=True,
             )
             value = self.value_text(name)
-            arrows = name in ("offset", "scroll", "layout")
+            arrows = name not in ("motion", "diag", "keys")
             vx = rect.right - px(SKEW + 24)
             shown = text.draw(
                 screen,
                 value,
-                ui.BODY,
+                size,
                 (vx - (px(26) if arrows else 0), rect.centery),
                 theme.YELLOW if chosen else ui.TEXT,
                 "midright",
@@ -238,18 +263,18 @@ class SettingsScreen(Screen):
             )
             if arrows and chosen:
                 text.draw(
-                    screen, ">", ui.BODY, (vx, rect.centery), theme.CYAN, "midright", display=True
+                    screen, ">", size, (vx, rect.centery), theme.CYAN, "midright", display=True
                 )
                 text.draw(
                     screen,
                     "<",
-                    ui.BODY,
+                    size,
                     (shown.left - px(14), rect.centery),
                     theme.CYAN,
                     "midright",
                     display=True,
                 )
-            y += px(ROW_H + ROW_GAP)
+            y += step
         y += px(10)
         help_lines = HELP[ROWS[self.row]]
         for line in wrap(help_lines, text.font(ui.CAPTION + 2), width):

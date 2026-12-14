@@ -375,7 +375,7 @@ def calibrate(config: Config, args) -> int:
         print("not saved")
         return 0 if result.reliable else 1
     try:
-        path = saved.save({"audio": {"offset_ms": result.offset_ms}})
+        path = saved.save_section("audio", {"offset_ms": result.offset_ms})
     except OSError as exc:
         print(f"could not save: {exc}", file=sys.stderr)
         print(f"set it by hand: [audio] offset_ms = {result.offset_ms}", file=sys.stderr)
@@ -421,7 +421,7 @@ def run_calibration(session: Session) -> str:
     if not accepted:
         return "Calibration not saved."
     try:
-        saved.save({"audio": {"offset_ms": result.offset_ms}})
+        saved.save_section("audio", {"offset_ms": result.offset_ms})
     except OSError as exc:
         return f"Could not save the calibration: {exc}"
     session.reload_config()

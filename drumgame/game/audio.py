@@ -23,10 +23,12 @@ from pathlib import Path
 import numpy as np
 
 from drumgame.game.metronome import Click, render_click_track
+from drumgame.game.sounds import SoundBank
 
 CHANNELS = 2
 CALLBACKS_KEPT = 512
 LATE_FACTOR = 1.5  # a callback this many buffers after the last one was late
+MAX_VOICES = 24  # drum sounds playing at once; a flam of 24 is plenty
 OBSERVATIONS_KEPT = 256  # more than a frame ever needs; old ones are stale anyway
 
 
@@ -40,12 +42,14 @@ def build_program(
     clicks: Sequence[Click] = (),
     music: np.ndarray | None = None,
     music_start_s: float = 0.0,
+    music_gain: float = 1.0,
+    click_gain: float = 1.0,
 ) -> np.ndarray:
     """Mix the click track and the backing song into one (frames, 2) int16 buffer.
 
     Frame 0 is song time -`lead_in_s`. The music's own first sample lands at
     song time `music_start_s`; if that is before the buffer starts, the part
-    that would play before it is dropped.
+    that would play before it is dropped. The gains scale each part (0 mutes it).
     """
     click_pcm = (
         _as_frames(render_click_track(clicks, lead_in_s, rate, CHANNELS)) if clicks else None
@@ -55,14 +59,14 @@ def build_program(
     if music is not None and len(music):
         music_end = music_at + len(music)
     total = max(len(click_pcm) if click_pcm is not None else 0, music_end, 0)
-    mix = np.zeros((total, CHANNELS), dtype=np.int32)
+    mix = np.zeros((total, CHANNELS), dtype=np.float32)
     if click_pcm is not None:
-        mix[: len(click_pcm)] += click_pcm
+        mix[: len(click_pcm)] += click_pcm * np.float32(click_gain)
     if music is not None and len(music):
         skip = max(0, -music_at)
         start = max(0, music_at)
-        mix[start : start + len(music) - skip] += music[skip:]
-    return np.clip(mix, -32768, 32767).astype(np.int16)
+        mix[start : start + len(music) - skip] += music[skip:] * np.float32(music_gain)
+    return np.clip(np.round(mix), -32768, 32767).astype(np.int16)
 
 
 def load_music(path: str | Path, rate: int) -> np.ndarray:
@@ -109,6 +113,8 @@ class AudioEngine:
         # of recent callbacks, and how many arrived late.
         self._callbacks: deque[tuple[float, float, int]] = deque(maxlen=CALLBACKS_KEPT)
         self.late_callbacks = 0
+        self._voices: list[list] = []  # [samples, next frame, gain]: sounds playing now
+        self._sounds = SoundBank(sample_rate)
 
     @property
     def latency_s(self) -> float:
@@ -174,6 +180,17 @@ class AudioEngine:
             self._playing = True
             self._observations.clear()
 
+    def play_sound(self, lane: str, gain: float = 1.0) -> None:
+        """Play a drum sound over whatever else is playing, starting with the
+        next buffer. Works when the program is paused or empty, too."""
+        if gain <= 0:
+            return
+        samples = self._sounds.get(lane)
+        with self._lock:
+            if len(self._voices) >= MAX_VOICES:
+                del self._voices[0]  # the oldest is the quietest by now
+            self._voices.append([samples, 0, gain])
+
     def pause(self) -> None:
         with self._lock:
             self._playing = False
@@ -231,13 +248,32 @@ class AudioEngine:
     def _render(self, frames: int, stamp: float) -> np.ndarray:
         out = np.zeros((frames, CHANNELS), dtype=np.int16)
         with self._lock:
-            if not self._playing:
-                return out
-            pos = self._pos
-            chunk = self._program[pos : pos + frames]
-            out[: len(chunk)] = chunk
-            self._pos = pos + frames  # keeps counting past the end, so the clock keeps going
-            self._observations.append(
-                ((pos / self.sample_rate - self._lead_in_s - self.latency_s) * self._speed, stamp)
-            )
+            if self._playing:
+                pos = self._pos
+                chunk = self._program[pos : pos + frames]
+                out[: len(chunk)] = chunk
+                self._pos = pos + frames  # keeps counting past the end, so the clock keeps going
+                self._observations.append(
+                    (
+                        (pos / self.sample_rate - self._lead_in_s - self.latency_s) * self._speed,
+                        stamp,
+                    )
+                )
+            if self._voices:
+                out = self._mix_voices(out)
         return out
+
+    def _mix_voices(self, out: np.ndarray) -> np.ndarray:
+        """Add every playing sound into `out` and drop the ones that finished.
+        Called with the lock held."""
+        mixed = out.astype(np.int32)
+        alive = []
+        for voice in self._voices:
+            samples, at, gain = voice
+            chunk = samples[at : at + len(out)]
+            mixed[: len(chunk)] += (chunk * gain).astype(np.int32)
+            voice[1] = at + len(out)
+            if voice[1] < len(samples):
+                alive.append(voice)
+        self._voices = alive
+        return np.clip(mixed, -32768, 32767).astype(np.int16)

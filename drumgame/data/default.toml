@@ -75,6 +75,14 @@ buffer = 1024
 # `drumgame --calibrate` measures and saves this for you.
 offset_ms = 0
 metronome = true
+# Loudness, 0 to 100, of the backing song, the click, and the drum sounds you
+# hear when you hit a key.
+music_volume = 100
+click_volume = 100
+hit_volume = 80
+# Which hits make a drum sound: "keyboard" (a pad on an e-kit already makes
+# its own), "always", or "off".
+hit_sounds = "keyboard"
 
 [video]
 # Window size when not fullscreen. The window can be resized, and the whole

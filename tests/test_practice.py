@@ -470,3 +470,63 @@ def test_starting_with_weak_spots_loops_the_worst_one_and_w_moves_on(make_screen
     assert screen.weak_spots == [(2, 3), (5, 5)]  # a copy: callers cannot change the screen's
     screen.weak_spots.clear()
     assert screen.weak_spots
+
+
+@pytest.mark.parametrize(
+    "mode, source, voices",
+    [
+        ("keyboard", "keyboard", 1),
+        ("keyboard", "midi", 0),  # an e-kit already makes its own sound
+        ("always", "midi", 1),
+        ("always", "keyboard", 1),
+        ("off", "keyboard", 0),
+    ],
+)
+def test_hit_sounds_follow_the_mode_and_the_source(make_screen, mode, source, voices):
+    from drumgame.input.events import HitEvent
+
+    screen, _ = make_screen(engine=True)
+    screen.start()
+    screen.config.hit_sounds = mode
+    screen.hits.put(HitEvent(0.0, "snare", 100, source))
+    screen._drain_hits(0.0)
+    assert len(screen.audio._voices) == voices
+
+
+def test_hit_sounds_play_for_strays_while_paused_and_at_the_set_volume(make_screen):
+    from drumgame.input.events import HitEvent
+
+    screen, _ = make_screen(engine=True)
+    screen.start()
+    screen.toggle_pause()
+    screen.config.hit_volume = 40
+    screen.hits.put(HitEvent(0.0, "kick", 100, "keyboard"))
+    screen._drain_hits(0.0)
+    assert len(screen.audio._voices) == 1 and screen.audio._voices[0][2] == pytest.approx(0.4)
+    screen.config.hit_volume = 0
+    screen.hits.put(HitEvent(0.0, "kick", 100, "keyboard"))
+    screen._drain_hits(0.0)
+    assert len(screen.audio._voices) == 1  # volume 0 adds nothing
+
+
+def test_no_audio_device_means_no_hit_sounds_and_no_crash(make_screen):
+    from drumgame.input.events import HitEvent
+
+    screen, _ = make_screen()  # no engine
+    screen.start()
+    screen.hits.put(HitEvent(0.0, "snare", 100, "keyboard"))
+    screen._drain_hits(0.0)
+
+
+def test_the_volume_settings_reach_the_program_the_screen_builds(make_screen):
+    music = np.full((44100 * 3, 2), 10000, dtype=np.int16)
+    screen, _ = make_screen(music=music, engine=True)
+    screen.config.music_volume = 50
+    screen._load_audio()
+    program = screen.audio._program
+    mid = program[len(program) // 2]
+    assert abs(int(mid[0]) - 5000) <= 1
+    screen.config.music_volume = 0
+    screen._load_audio()
+    program = screen.audio._program
+    assert tuple(program[len(program) // 2]) == (0, 0)  # the song is muted
