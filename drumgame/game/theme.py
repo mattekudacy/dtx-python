@@ -2,7 +2,8 @@
 skewed panels. Everything is drawn with pygame and cached per window size, so
 a menu frame is a blit plus a few lines.
 
-The play screen keeps its calmer colours from ui.py for now (roadmap M6).
+The play, pause and results screens use it too, over a still backdrop so the
+notes are what moves. Lane colours stay as they are: they carry meaning.
 """
 
 from __future__ import annotations

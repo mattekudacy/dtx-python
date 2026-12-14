@@ -293,3 +293,73 @@ def test_w_with_no_weak_spots_does_nothing(finished_screen):
     pg.event.post(pg.event.Event(pg.KEYDOWN, key=pg.K_w, unicode="w", mod=0))
     screen.run(max_seconds=0.1)
     assert screen.practice.window is None
+
+
+def test_results_draw_over_the_backdrop_or_a_plain_fill_when_its_size_is_stale(monkeypatch):
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    import pygame
+
+    from drumgame.chart.model import TimedNote
+    from drumgame.game import theme, ui
+    from drumgame.game.judge import HitWindows, Judge, grade
+    from drumgame.game.report import build_report
+    from drumgame.game.results_view import draw_results
+
+    pygame.display.init()
+    pygame.font.init()
+    try:
+        judge = Judge([TimedNote(1.0, "snare"), TimedNote(2.0, "kick")])
+        judge.hit("snare", 1.01)
+        judge.update(9.0)
+        report = build_report(judge, [0.0, 4.0])
+        letter = grade(judge.stats.accuracy)
+        size = (900, 560)
+        screen = pygame.Surface(size)
+        text = ui.Text(ui.fit_scale(*size, 1.0))
+        args = (text, report, judge.stats, letter, ui.OK, HitWindows(), "hints", "Title")
+
+        draw_results(screen, *args, backdrop=theme.Backdrop(size))
+        with_backdrop = screen.get_at((size[0] - 8, 4))[:3]
+        assert with_backdrop != ui.BG  # the sky, not the old flat fill
+
+        draw_results(screen, *args, backdrop=theme.Backdrop((100, 100)))  # stale size: plain fill
+        draw_results(screen, *args)
+        assert screen.get_at((size[0] - 8, 4))[:3] == ui.BG
+    finally:
+        pygame.quit()
+
+
+def test_the_play_screen_draws_the_neon_chrome_over_the_backdrop(monkeypatch, tmp_path):
+    monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    import queue
+
+    import pygame
+
+    from drumgame.chart.demo import rock_beat
+    from drumgame.config import load_config
+    from drumgame.game import theme
+    from drumgame.game.display import open_display
+    from drumgame.game.screens.play import PlayScreen
+    from drumgame.input.keyboard_in import KeyboardInput
+
+    pygame.display.init()
+    pygame.font.init()
+    try:
+        hits = queue.Queue()
+        screen = PlayScreen(
+            open_display(1280, 720, False), rock_beat(), load_config(), hits, KeyboardInput(hits, {}), "t"
+        )  # fmt: skip
+        screen.start()
+        screen.draw(screen.clock.now(), 0.0)
+        hw = screen.highway
+        # the highway has a cyan edge on its left and a pink one on its right
+        assert screen.screen.get_at((hw.rect.left, 100))[:3] == theme.CYAN
+        assert screen.screen.get_at((hw.rect.right - 1, 100))[:3] == theme.PINK
+        assert screen.screen.get_at((hw.rect.centerx, hw.hit_y))[:3] == theme.TEXT_GLOW
+        # a window resize rebuilds the backdrop at the new size
+        screen.set_screen(open_display(1024, 640, False))
+        assert screen.backdrop.size == (1024, 640)
+        screen.draw(screen.clock.now(), 0.0)
+    finally:
+        pygame.quit()

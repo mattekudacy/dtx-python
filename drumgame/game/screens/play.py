@@ -19,7 +19,7 @@ from drumgame.chart.model import Chart
 from drumgame.chart.simplify import collapse_lanes
 from drumgame.chart.timing import beat_grid, chart_tempo_map, resolve_notes
 from drumgame.config import Config
-from drumgame.game import ui
+from drumgame.game import theme, ui
 from drumgame.game.audio import AudioEngine, build_program
 from drumgame.game.clock import SongClock
 from drumgame.game.diagnostics import Diagnostics
@@ -167,12 +167,14 @@ class PlayScreen(Screen):
         self.panel = pygame.Rect(hw_rect.right + px(MARGIN), top, panel_w, h - 2 * top)
         self._map_ahead, self._map_played = self._make_song_map(self.panel.width)
         self._banner = self._fit_banner(px(BANNER_SIDE))
+        self.backdrop = theme.Backdrop((w, h))
         self._shade = pygame.Surface(hw_rect.size, pygame.SRCALPHA)
-        self._shade.fill((*ui.BG, 185))
+        self._shade.fill((*ui.LANE_BASE, 205))
         # Backdrop for the count-in number, so notes scrolling past stay out of it.
         r = px(95)
         self._count_disc = pygame.Surface((2 * r, 2 * r), pygame.SRCALPHA)
-        pygame.draw.circle(self._count_disc, (*ui.BG, 215), (r, r), r)
+        pygame.draw.circle(self._count_disc, (*ui.LANE_BASE, 225), (r, r), r)
+        pygame.draw.circle(self._count_disc, theme.PINK, (r, r), r, max(2, px(3)))
 
     def _make_song_map(self, width: int) -> tuple[pygame.Surface, pygame.Surface]:
         """The song as a strip of note density, with section starts marked.
@@ -512,7 +514,8 @@ class PlayScreen(Screen):
 
     def draw(self, now: float, wall: float) -> None:
         screen, hw = self.screen, self.highway
-        screen.fill(ui.BG)
+        self.backdrop.draw(screen, 0.0)  # still while playing: the notes are what moves
+        self._draw_panel_card()
         # The combo number would sit right under the pause and results overlays.
         combo = 0 if self.finished or self.clock.paused else self.judge.stats.combo
         hw.draw(screen, now, wall, self.judge.results, self.grid, combo)
@@ -557,10 +560,16 @@ class PlayScreen(Screen):
             if i >= lit:
                 color = ui.TRACK
             elif i >= GAUGE_CELLS * 0.8:
-                color = ui.JUDGE_COLORS[Judgement.PERFECT]
+                color = theme.YELLOW
             else:
-                color = ui.OK
+                color = theme.PINK if i >= GAUGE_CELLS * 0.4 else theme.CYAN
             pygame.draw.rect(self.screen, color, cell, border_radius=self.px(2))
+
+    def _draw_panel_card(self) -> None:
+        """The neon card the side panel sits on."""
+        px = self.px
+        card = self.panel.inflate(px(36), px(28)).clip(self.screen.get_rect())
+        theme.neon_card(self.screen, card, theme.PINK, px(14), 0.35)
 
     def _bar_number(self, t: float) -> int:
         return min(max(bisect_right(self.bar_times, t), 1), max(len(self.bar_times), 1))
@@ -589,7 +598,8 @@ class PlayScreen(Screen):
         if banner is not None:
             screen.blit(banner, (x, y))
             tx, tw = x + banner.get_width() + px(16), p.width - banner.get_width() - px(16)
-        text.draw(screen, text.fit(self.chart.title, ui.TITLE, tw), ui.TITLE, (tx, y))
+        text.draw(screen, text.fit(self.chart.title, ui.TITLE, tw, True), ui.TITLE, (tx, y),
+                  theme.TEXT_GLOW, display=True)  # fmt: skip
         y += px(34)
         if self.chart.artist:
             text.draw(
@@ -674,17 +684,20 @@ class PlayScreen(Screen):
         center = self._highway_point(0.36)
         if counted:
             self.screen.blit(self._count_disc, self._count_disc.get_rect(center=center))
-            self.text.draw(self.screen, str(counted), ui.DISPLAY, center, anchor="center")
+            self.text.draw(self.screen, str(counted), ui.DISPLAY, center, theme.TEXT_GLOW,
+                           "center", display=True)  # fmt: skip
         else:
-            self.text.draw(self.screen, "Get ready", ui.VALUE, center, anchor="center")
+            self.text.draw(self.screen, "GET READY", ui.VALUE, center, theme.TEXT_GLOW,
+                           "center", display=True)  # fmt: skip
 
     def _draw_preparing(self) -> None:
         self.screen.blit(self._shade, self.highway.rect.topleft)
         cx, cy = self._highway_point(0.4)
         speed = self._prep[0] if self._prep else self.practice.speed
         self.text.draw(
-            self.screen, f"Preparing {speed * 100:.0f}% speed", ui.VALUE, (cx, cy), anchor="center"
-        )
+            self.screen, f"PREPARING {speed * 100:.0f}% SPEED", ui.VALUE, (cx, cy),
+            theme.TEXT_GLOW, "center", display=True,
+        )  # fmt: skip
         dots = "." * (int(time.perf_counter() * 3) % 4)
         self.text.draw(
             self.screen, f"Stretching the song{dots}", ui.CAPTION,
@@ -694,8 +707,12 @@ class PlayScreen(Screen):
     def _draw_paused(self) -> None:
         self.screen.blit(self._shade, self.highway.rect.topleft)
         cx, cy = self._highway_point(0.4)
-        self.text.draw(self.screen, "Paused", ui.SCORE, (cx, cy), anchor="center")
         width = self.highway.rect.width - self.px(24)
+        card = pygame.Rect(0, 0, width, self.px(210))
+        card.center = (cx, cy + self.px(30))
+        theme.neon_card(self.screen, card, theme.CYAN, self.px(18), 0.8, max(2, self.px(3)))
+        self.text.draw(self.screen, "PAUSED", ui.SCORE, (cx, cy), theme.TEXT_GLOW, "center",
+                       display=True)  # fmt: skip
         for i, line in enumerate((
             "Enter resume    Backspace restart    Esc quit",
             "[ ] speed    1 2 loop start and end    3 clear loop    T speed trainer"
@@ -721,5 +738,5 @@ class PlayScreen(Screen):
         draw_results(
             self.screen, self.text, self._report, self.judge.stats, letter,
             GRADE_COLORS[letter], self.config.windows, self._results_hints(),
-            self.chart.title,
+            self.chart.title, self.backdrop,
         )  # fmt: skip

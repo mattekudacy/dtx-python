@@ -5,12 +5,12 @@ from __future__ import annotations
 
 import pygame
 
-from drumgame.game import ui
+from drumgame.game import theme, ui
 from drumgame.game.judge import HitWindows, Judgement, Stats
 from drumgame.game.report import Report
 
 MARGIN = 44
-GAP = 36
+GAP = 64
 LANE_NAMES = {
     "crash_l": "Left crash", "hihat": "Hi-hat", "hh_pedal": "Hi-hat pedal", "snare": "Snare",
     "tom_hi": "High tom", "kick": "Kick", "tom_mid": "Mid tom", "tom_floor": "Floor tom",
@@ -40,22 +40,32 @@ def draw_results(
     windows: HitWindows,
     hints: str,
     title: str = "",
+    backdrop: theme.Backdrop | None = None,
 ) -> None:
     px = text.px
     w, h = screen.get_size()
-    screen.fill(ui.BG)
+    if backdrop is not None and backdrop.size == (w, h):
+        backdrop.draw(screen, 0.0)
+    else:
+        screen.fill(ui.BG)
     left = pygame.Rect(px(MARGIN), px(MARGIN), min(px(340), w // 3), h - px(2 * MARGIN + 190))
     right = pygame.Rect(
         left.right + px(GAP), px(MARGIN), w - left.right - px(GAP + MARGIN), left.height
     )
-    _draw_summary(screen, text, left, stats, letter, letter_color, report, title)
     hist_h = px(190)
-    _draw_histogram(screen, text, pygame.Rect(right.left, right.top, right.width, hist_h),
-                    report, windows)  # fmt: skip
     lanes = pygame.Rect(right.left, right.top + hist_h + px(24), right.width,
                         right.height - hist_h - px(24))  # fmt: skip
+    strip = pygame.Rect(px(MARGIN), left.bottom + px(28), w - px(2 * MARGIN), px(150))
+    pad = (px(40), px(16))
+    hist = pygame.Rect(right.left, right.top, right.width, hist_h)
+    for rect, color in (
+        (left, theme.PINK), (hist, theme.CYAN), (lanes, theme.CYAN), (strip, theme.PINK),
+    ):  # fmt: skip
+        theme.neon_card(screen, rect.inflate(*pad), color, px(8), 0.3)
+    _draw_summary(screen, text, left, stats, letter, letter_color, report, title)
+    _draw_histogram(screen, text, pygame.Rect(right.left, right.top, right.width, hist_h),
+                    report, windows)  # fmt: skip
     _draw_lanes(screen, text, lanes, report)
-    strip = pygame.Rect(px(MARGIN), left.bottom + px(20), w - px(2 * MARGIN), px(150))
     _draw_miss_map(screen, text, strip, report)
     text.draw(screen, text.fit(hints, ui.CAPTION, w - px(2 * MARGIN)), ui.CAPTION,
               (px(MARGIN), h - px(MARGIN) // 2), ui.TEXT_DIM, "midleft")  # fmt: skip
@@ -65,14 +75,15 @@ def _draw_summary(screen, text, r, stats, letter, color, report, title) -> None:
     px = text.px
     y = r.top
     if title:
-        text.draw(screen, text.fit(title, ui.BODY, r.width), ui.BODY, (r.left, y), ui.TEXT_DIM)
+        text.draw(screen, text.fit(title, ui.BODY, r.width, True), ui.BODY, (r.left, y),
+                  theme.TEXT_GLOW, display=True)  # fmt: skip
         y += px(36)
     if stats.total == 0:
         text.draw(screen, "No notes to play", ui.VALUE, (r.left, y))
         note = text.fit("This chart has no notes in the lanes shown.", ui.CAPTION, r.width)
         text.draw(screen, note, ui.CAPTION, (r.left, y + px(60)), ui.TEXT_DIM)
         return
-    text.draw(screen, letter, ui.GRADE, (r.left - px(4), y - px(20)), color)
+    text.draw(screen, letter, ui.GRADE, (r.left - px(4), y - px(20)), color, display=True)
     y += px(150)
     text.draw(screen, f"{stats.accuracy * 100:.1f}%", ui.VALUE, (r.left, y))
     text.draw(screen, f"{stats.score} points", ui.BODY, (r.left, y + px(54)), ui.TEXT_DIM)
@@ -94,7 +105,7 @@ def _draw_summary(screen, text, r, stats, letter, color, report, title) -> None:
 
 def _draw_histogram(screen, text, r, report, windows) -> None:
     px = text.px
-    text.draw(screen, "How early or late you hit", ui.BODY, r.topleft)
+    text.draw(screen, "HOW EARLY OR LATE YOU HIT", ui.BODY, r.topleft, theme.CYAN, display=True)
     caption = timing_words(report.mean_ms, report.spread_ms)
     text.draw(screen, text.fit(caption, ui.CAPTION, r.width), ui.CAPTION,
               (r.left, r.top + px(32)), ui.TEXT_DIM)  # fmt: skip
@@ -135,7 +146,7 @@ def _draw_histogram(screen, text, r, report, windows) -> None:
 
 def _draw_lanes(screen, text, r, report) -> None:
     px = text.px
-    text.draw(screen, "Each drum", ui.BODY, r.topleft)
+    text.draw(screen, "EACH DRUM", ui.BODY, r.topleft, theme.CYAN, display=True)
     y = r.top + px(38)
     rows = report.lanes
     if not rows:
@@ -174,7 +185,7 @@ def _draw_lanes(screen, text, r, report) -> None:
 
 def _draw_miss_map(screen, text, r, report) -> None:
     px = text.px
-    text.draw(screen, "Where you missed", ui.BODY, r.topleft)
+    text.draw(screen, "WHERE YOU MISSED", ui.BODY, r.topleft, theme.PINK, display=True)
     bars = report.bars
     track = pygame.Rect(r.left, r.top + px(38), r.width, px(40))
     pygame.draw.rect(screen, ui.TRACK, track, border_radius=px(4))
