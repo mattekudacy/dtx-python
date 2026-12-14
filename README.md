@@ -553,10 +553,15 @@ uv run pytest                 # the tests
 uv run ruff check .           # lint
 uv run ruff format --check .  # formatting
 uv run mypy                   # types
+uv run pytest --cov           # tests with a coverage report (line and branch)
 ```
 
-GitHub Actions runs all four on every push and pull request, and the tests on
-Linux, macOS and Windows.
+GitHub Actions runs lint, types and the tests on Linux for every pull request (the
+minutes are limited), and the full Linux, macOS and Windows matrix, plus the package
+install check on all three, after a merge to main or on demand (Actions tab, Run workflow). One Linux job measures coverage, prints the table in the
+run's summary, keeps `coverage.xml` as a download, and **fails if coverage drops
+below the floor** (`fail_under` in `pyproject.toml`, 90% now; it is about 93%).
+Raise the floor when coverage has risen; add tests rather than lowering it.
 
 Game logic (`chart/`, `game/judge.py`, `game/clock.py`, `game/metronome.py`,
 `input/mapping.py`, `input/midi_in.py`) has no pygame imports and is covered by

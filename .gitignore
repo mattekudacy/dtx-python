@@ -8,3 +8,8 @@ dist/
 
 # Charts and audio are user-supplied and often copyrighted: never commit them.
 songs/
+
+# Coverage output
+.coverage
+coverage.xml
+htmlcov/
