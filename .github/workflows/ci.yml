@@ -45,4 +45,22 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --extra dev --python ${{ matrix.python }}
-      - run: uv run pytest -q
+      - name: Tests
+        if: ${{ !(matrix.os == 'ubuntu-latest' && matrix.python == '3.13') }}
+        run: uv run pytest -q
+      # One job also measures coverage. The floor is `fail_under` in pyproject.toml.
+      - name: Tests with coverage (fails below the floor)
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
+        run: uv run pytest -q --cov --cov-report=xml
+      - name: Coverage summary
+        if: ${{ always() && matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
+        run: |
+          echo '### Test coverage' >> "$GITHUB_STEP_SUMMARY"
+          uv run coverage report --format=markdown --skip-covered >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Keep the coverage report
+        if: ${{ always() && matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          if-no-files-found: ignore
