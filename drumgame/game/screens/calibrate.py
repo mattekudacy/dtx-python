@@ -110,6 +110,10 @@ class CalibrateScreen(Screen):
                         running = False
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_r:
                     self.start()
+                elif event.type == pygame.MOUSEBUTTONDOWN and (
+                    event.button == 3 or (event.button == 1 and self.hover(event) == "back")
+                ):
+                    running = False
                 else:
                     self.keyboard.handle_event(event)
 
@@ -122,7 +126,7 @@ class CalibrateScreen(Screen):
                 self.result = analyze(self.click_times, self.hit_times, self.first_counted)
 
             self.draw(now)
-            pygame.display.flip()
+            self.present()
             frame_clock.tick(self.config.fps)
             if max_seconds is not None and time.perf_counter() - started >= max_seconds:
                 running = False
@@ -164,9 +168,11 @@ class CalibrateScreen(Screen):
     def draw(self, now: float) -> None:
         screen, text, px = self.screen, self.text, self.text.px
         w, h = screen.get_size()
+        self.zones.clear()
         self.backdrop.draw(screen, 0.0)  # still: the click is what to follow
-        _plate, content = chrome.screen_frame(screen, text, "CALIBRATE", self._hints(),
-                                              (self.midi_status, self.midi_connected))  # fmt: skip
+        plate, content = chrome.screen_frame(screen, text, "CALIBRATE", self._hints(),
+                                             (self.midi_status, self.midi_connected))  # fmt: skip
+        self.zones.add(plate, "back")
         words = text.fit("Hit any pad on every click. Stay with the sound.", ui.BODY,
                          content.width - px(80))  # fmt: skip
         tip = pygame.Rect(0, content.top, text.width(words, ui.BODY) + px(60), px(48))

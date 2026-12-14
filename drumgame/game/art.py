@@ -699,6 +699,7 @@ def clear_caches() -> None:
         glow_surface,
         icon_surface,
         asset_surface,
+        mascot_surface,
     ):
         fn.cache_clear()
 
@@ -727,3 +728,45 @@ def glow_frame(target: pygame.Surface, rect: pygame.Rect, color: Color, s: float
     """A glow in `color` round a panel filling `rect` (draw it before the panel)."""
     pad = max(4, round(14 * s))
     target.blit(glow_frame_surface(rect.w, rect.h, color, _q(s), pad), (rect.x - pad, rect.y - pad))
+
+
+MASCOT_NAMES = ("mascot.png", "mascot.webp", "mascot.jpg")
+_mascot_source: list[pygame.Surface | None] = []
+
+
+def mascot_source() -> pygame.Surface | None:
+    """The picture on the main menu: a `mascot.png` (or .webp, .jpg) in the
+    player's config folder if there is one, else the bundled artwork. Use a
+    picture with a transparent background so it sits on the stage. None if
+    nothing could be loaded."""
+    if _mascot_source:
+        return _mascot_source[0]
+    from importlib import resources
+
+    from drumgame.config import user_config_path
+
+    found: pygame.Surface | None = None
+    candidates: list = [user_config_path().parent / name for name in MASCOT_NAMES]
+    candidates.append(resources.files("drumgame").joinpath("assets", "mascot.webp"))
+    for path in candidates:
+        try:
+            if path.is_file():
+                found = pygame.image.load(str(path))
+                if pygame.display.get_surface() is not None:
+                    found = found.convert_alpha()
+                break
+        except (pygame.error, OSError):
+            continue
+    _mascot_source.append(found)
+    return found
+
+
+@lru_cache(maxsize=16)
+def mascot_surface(w: int, h: int) -> pygame.Surface | None:
+    """The mascot scaled to fit inside `w` x `h`, keeping its shape."""
+    src = mascot_source()
+    if src is None:
+        return None
+    sw, sh = src.get_size()
+    k = min(w / sw, h / sh)
+    return pygame.transform.smoothscale(src, (max(1, round(sw * k)), max(1, round(sh * k))))

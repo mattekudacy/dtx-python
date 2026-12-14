@@ -279,13 +279,10 @@ def test_a_practice_start_opens_paused_with_the_practice_keys_listed(pg):
 
 
 @pytest.mark.parametrize("cjk", [True, False])
-def test_the_japanese_subtitles_are_left_out_without_a_cjk_font(pg, monkeypatch, cjk):
+def test_the_main_menu_draws_no_japanese_whatever_fonts_exist(pg, monkeypatch, cjk):
     from drumgame.game import ui
 
     monkeypatch.setattr(ui, "_cjk_path", ["/some/cjk.ttf" if cjk else None])
-    monkeypatch.setattr(
-        ui.Text, "font_for", lambda self, s, size, display=False: self.font(size, display)
-    )
     hub = make_hub(pg, "main")
     drawn: list[str] = []
     real = ui.Text.draw
@@ -296,5 +293,5 @@ def test_the_japanese_subtitles_are_left_out_without_a_cjk_font(pg, monkeypatch,
 
     monkeypatch.setattr(ui.Text, "draw", record)
     hub.draw(3.0)
-    assert any("SELECT A SONG" in s for s in drawn)  # the English tagline is always there
-    assert any(ui.needs_cjk(s) for s in drawn) == cjk
+    assert any("SELECT A SONG" in s for s in drawn)  # the English tagline is there
+    assert not any(ui.needs_cjk(s) for s in drawn)

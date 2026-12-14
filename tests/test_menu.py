@@ -625,3 +625,77 @@ def test_play_chart_remembers_weak_spots_and_hands_them_to_the_screen(
         assert session.last_run.path == "a.dtx"
     finally:
         session.close()
+
+
+# -- the mouse -----------------------------------------------------------------
+
+
+def _click(pg, pos, button=1):
+    pg.event.post(pg.event.Event(pg.MOUSEBUTTONDOWN, pos=pos, button=button))
+
+
+def _at(menu, tag):
+    rect = menu.zones.find(tag)
+    assert rect is not None, tag
+    return rect.center
+
+
+def test_clicking_a_card_selects_it_and_clicking_it_again_plays_it(env):
+    build, _press, pg = env
+    menu = build(SONGS)
+    menu.draw(3.0)
+    _click(pg, _at(menu, ("song", 2)))
+    assert menu.run(max_seconds=0.3) is None  # the first click only chooses
+    assert menu.selected == 2
+    menu.draw(3.0)
+    _click(pg, _at(menu, ("song", 2)))
+    chosen = menu.run(max_seconds=5)
+    assert chosen is not None and chosen[0].title == "Charlie"
+
+
+def test_hovering_a_card_moves_the_selection(env):
+    build, _press, pg = env
+    menu = build(SONGS)
+    menu.draw(3.0)
+    pg.event.post(
+        pg.event.Event(pg.MOUSEMOTION, pos=_at(menu, ("song", 1)), rel=(0, 0), buttons=(0, 0, 0))
+    )
+    menu.run(max_seconds=0.3)
+    assert menu.selected == 1
+
+
+def test_clicking_a_difficulty_tab_picks_that_chart(env):
+    build, _press, pg = env
+    menu = build(SONGS)
+    menu.draw(3.0)
+    _click(pg, _at(menu, ("chart", 1)))
+    menu.run(max_seconds=0.3)
+    assert menu.chart == 1
+    menu.draw(3.0)
+    _click(pg, _at(menu, "start"))
+    chosen = menu.run(max_seconds=5)
+    assert chosen is not None and chosen[1].label == "Hard"
+
+
+def test_clicking_sort_cycles_it_and_right_click_leaves(env):
+    build, _press, pg = env
+    menu = build(SONGS)
+    menu.draw(3.0)
+    before = menu.sort_mode
+    _click(pg, _at(menu, "sort"))
+    menu.run(max_seconds=0.3)
+    assert menu.sort_mode != before
+    _click(pg, (3, 3), button=3)
+    assert menu.run(max_seconds=5) is None
+
+
+def test_the_header_is_a_back_button_and_the_wheel_scrolls(env):
+    build, _press, pg = env
+    menu = build(SONGS)
+    menu.draw(3.0)
+    pg.event.post(pg.event.Event(pg.MOUSEWHEEL, x=0, y=-1))  # one notch down = three songs
+    menu.run(max_seconds=0.3)
+    assert menu.selected == len(SONGS) - 1  # clamped at the end
+    menu.draw(3.0)
+    _click(pg, _at(menu, "back"))
+    assert menu.run(max_seconds=5) is None and not menu.quit_requested

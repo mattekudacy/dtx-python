@@ -231,6 +231,7 @@ class Session:
     def __init__(self, config: Config, args, caption: str = "drumgame") -> None:
         import pygame
 
+        from drumgame.game import chrome
         from drumgame.game.display import open_display
         from drumgame.input.keyboard_in import KeyboardInput, keymap_from_names
 
@@ -242,6 +243,7 @@ class Session:
         self.audio = open_audio(config)
         self.sounds = UiSounds(self.audio, lambda: self.config.menu_volume)
         self.screen = open_display(config.width, config.height, config.fullscreen)
+        chrome.set_hints(config.hints)
         pygame.display.set_caption(caption)
         self.status = ""
         self.quit_requested = False  # a screen saw the window being closed

@@ -471,6 +471,12 @@ class PlayScreen(Screen):
                     self.toggle_pause()
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_BACKSPACE:
                     self.start()
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 3:
+                    # right click: pause or resume; on the results screen, leave
+                    if self.finished:
+                        running = False
+                    elif self._prep is None:
+                        self.toggle_pause()
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_F3:
                     self.diagnostics.toggle()
                 elif (
@@ -495,7 +501,7 @@ class PlayScreen(Screen):
                     self.finished = True
 
             self.draw(now, wall)
-            pygame.display.flip()
+            self.present(idle_hide=True)
             frame_clock.tick(self.config.fps)
             if max_seconds is not None and wall - started >= max_seconds:
                 running = False

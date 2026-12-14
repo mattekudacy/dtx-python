@@ -141,6 +141,63 @@ class SettingsScreen(Screen):
             self.values.clear(LANES[self.lane])
             self.sounds.back()
 
+    # -- the mouse ----------------------------------------------------------
+
+    def _step(self, delta: int) -> None:
+        """Up or down one row, or one lane on the keys page (not while one is being set)."""
+        if self.capturing:
+            return
+        if self.keys_open:
+            self.lane = (self.lane + delta) % len(LANES)
+        else:
+            self.row = (self.row + delta) % len(ROWS)
+        self.sounds.move()
+
+    def _hover(self, event: pygame.event.Event) -> None:
+        tag = self.hover(event)
+        if self.capturing or not isinstance(tag, tuple):
+            return
+        if tag[0] == "row" and not self.keys_open and tag[1] != self.row:
+            self.row = tag[1]
+            self.sounds.move()
+        elif tag[0] == "lane" and self.keys_open and tag[1] != self.lane:
+            self.lane = tag[1]
+            self.sounds.move()
+
+    def _click(self, event: pygame.event.Event) -> bool:
+        """Act on a click. True means leave the screen."""
+        tag = self.hover(event)
+        if event.button == 3 or tag == "back":
+            if self.capturing or self.keys_open:
+                self._keys_event(pygame.K_ESCAPE)
+            else:
+                return True
+            return False
+        if not isinstance(tag, tuple):
+            return False
+        kind, i = tag
+        if self.keys_open:
+            if kind == "lane" and not self.capturing:
+                if i == self.lane:
+                    self._keys_event(pygame.K_RETURN)  # a click on the chosen lane sets its key
+                else:
+                    self.lane = i
+                    self.sounds.move()
+            return False
+        if kind in ("dec", "inc"):
+            self.row = i
+            self.adjust(-1 if kind == "dec" else 1)
+        elif kind == "row":
+            if i != self.row:
+                self.row = i
+                self.sounds.move()
+            elif ROWS[i] == "keys":
+                self.keys_open = True
+                self.sounds.select()
+            elif ROWS[i] in ("motion", "diag"):
+                self.adjust(1)
+        return False
+
     def run(self, max_seconds: float | None = None) -> dict:
         """Show the screen until the player leaves. Returns the sections to save
         (empty if nothing changed)."""
@@ -181,8 +238,19 @@ class SettingsScreen(Screen):
                                 self.sounds.select()
                             else:
                                 self.adjust(1)
+                    elif event.type == pygame.MOUSEMOTION:
+                        self._hover(event)
+                    elif event.type == pygame.MOUSEWHEEL and event.y:
+                        self._step(-1 if event.y > 0 else 1)
+                    elif (
+                        event.type == pygame.MOUSEBUTTONDOWN
+                        and event.button in (1, 3)
+                        and self._click(event)
+                    ):
+                        running = False
+                        self.sounds.back()
                 self.draw(wall)
-                pygame.display.flip()
+                self.present()
                 clock.tick(60)
                 if max_seconds is not None and wall - started >= max_seconds:
                     running = False
@@ -210,6 +278,7 @@ class SettingsScreen(Screen):
 
     def draw(self, now: float) -> None:
         screen, text, px = self.screen, self.text, self.px
+        self.zones.clear()
         self.backdrop.draw(screen, 0.0 if self.config.reduce_motion else now)
         if self.keys_open:
             title = "KEYBOARD KEYS"
@@ -222,7 +291,8 @@ class SettingsScreen(Screen):
         notice = None
         if self._message and time.perf_counter() < self._message_until:
             notice = (self._message, theme.YELLOW)
-        _plate, content = chrome.screen_frame(screen, text, title, hint, notice=notice)
+        plate, content = chrome.screen_frame(screen, text, title, hint, notice=notice)
+        self.zones.add(plate, "back")
         # The list on the left; what the chosen row does in a panel beside it, or below it.
         list_w = min(px(ROW_W), content.width)
         side = content.width - list_w - px(24)
@@ -256,6 +326,7 @@ class SettingsScreen(Screen):
             rect = pygame.Rect(area.left + (px(SLIDE) if chosen else 0), y, area.width - px(SLIDE),
                                row_h)  # fmt: skip
             x = chrome.list_row(screen, text, rect, chosen)
+            self.zones.add(rect, ("row", i))
             color = ui.TEXT if chosen else ui.TEXT_DIM
             text.draw(screen, LABELS[name].upper(), size, (x, rect.centery), color, "midleft",
                       display=True)  # fmt: skip
@@ -277,6 +348,9 @@ class SettingsScreen(Screen):
                     pts = [(tip, rect.centery), (tip - side * d, rect.centery - d),
                            (tip - side * d, rect.centery + d)]  # fmt: skip
                     pygame.draw.polygon(screen, theme.CYAN, pts)
+                    hit = pygame.Rect(0, 0, px(34), rect.h)
+                    hit.center = (tip - side * px(5), rect.centery)
+                    self.zones.add(hit, ("inc" if side == 1 else "dec", i))
             y += step
 
     def _draw_keys(self, area: pygame.Rect) -> None:
@@ -287,6 +361,7 @@ class SettingsScreen(Screen):
             rect = pygame.Rect(area.left + (px(SLIDE) if chosen else 0), area.top + i * step,
                                area.width - px(SLIDE), step - px(6))  # fmt: skip
             x = chrome.list_row(screen, text, rect, chosen, ui.LANE_COLORS[lane])
+            self.zones.add(rect, ("lane", i))
             pygame.draw.circle(screen, ui.LANE_COLORS[lane], (x + px(4), rect.centery), px(6))
             label = lane.replace("_", " ").title()
             text.draw(screen, label, ui.CAPTION + 2, (x + px(20), rect.centery),

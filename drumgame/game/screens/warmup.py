@@ -78,8 +78,32 @@ class WarmupScreen(Screen):
                             result = self.choice()
                             running = False
                             self.sounds.select()
+                    elif event.type == pygame.MOUSEMOTION:
+                        tag = self.hover(event)
+                        if isinstance(tag, tuple) and tag[0] == "row" and tag[1] != self.row:
+                            self.row = tag[1]
+                            self.sounds.move()
+                    elif event.type == pygame.MOUSEWHEEL and event.y:
+                        self.move(-1 if event.y > 0 else 1)
+                    elif event.type == pygame.MOUSEBUTTONDOWN and event.button in (1, 3):
+                        tag = self.hover(event)
+                        if event.button == 3 or tag == "back":
+                            running = False
+                            self.sounds.back()
+                        elif isinstance(tag, tuple):
+                            kind, i = tag
+                            if kind in ("dec", "inc"):
+                                self.row = i
+                                self.change_bpm(-1 if kind == "dec" else 1)
+                            elif i != self.row:
+                                self.row = i
+                                self.sounds.move()
+                            else:  # a click on the chosen exercise starts it
+                                result = self.choice()
+                                running = False
+                                self.sounds.select()
                 self.draw(wall)
-                pygame.display.flip()
+                self.present()
                 clock.tick(60)
                 if max_seconds is not None and wall - started >= max_seconds:
                     running = False
@@ -89,9 +113,11 @@ class WarmupScreen(Screen):
 
     def draw(self, now: float) -> None:
         screen, text, px = self.screen, self.text, self.px
+        self.zones.clear()
         self.backdrop.draw(screen, 0.0 if self.config.reduce_motion else now)
         hint = "Up Down exercise    Left Right tempo    Shift 10 BPM    Enter start    Esc back"
-        _plate, content = chrome.screen_frame(screen, text, "WARM-UPS", hint)
+        plate, content = chrome.screen_frame(screen, text, "WARM-UPS", hint)
+        self.zones.add(plate, "back")
         list_w = min(px(ROW_W), content.width)
         side = content.width - list_w - px(24)
         if side < px(300):
@@ -107,16 +133,29 @@ class WarmupScreen(Screen):
             rect = pygame.Rect(content.left + (px(SLIDE) if chosen else 0), y, list_w - px(SLIDE),
                                row_h)  # fmt: skip
             x = chrome.list_row(screen, text, rect, chosen, art.GREEN)
+            self.zones.add(rect, ("row", i))
             bpm = text.draw(
                 screen,
                 f"{self.bpm[ex.name]} BPM",
                 size,
-                (rect.right - px(22), rect.centery),
+                (rect.right - px(40), rect.centery),
                 theme.GOLD if chosen else ui.TEXT,
                 "midright",
                 display=True,
             )
-            name = text.fit(ex.name.upper(), size, bpm.left - x - px(16), True)
+            if chosen:  # arrows to change the tempo with the mouse
+                for tip, side, kind in (
+                    (bpm.right + px(10), 1, "inc"),
+                    (bpm.left - px(10), -1, "dec"),
+                ):
+                    d = px(7)
+                    pts = [(tip, rect.centery), (tip - side * d, rect.centery - d),
+                           (tip - side * d, rect.centery + d)]  # fmt: skip
+                    pygame.draw.polygon(screen, theme.CYAN, pts)
+                    hit = pygame.Rect(0, 0, px(34), rect.h)
+                    hit.center = (tip - side * px(5), rect.centery)
+                    self.zones.add(hit, (kind, i))
+            name = text.fit(ex.name.upper(), size, bpm.left - x - px(40), True)
             text.draw(
                 screen,
                 name,
