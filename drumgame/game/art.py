@@ -707,3 +707,23 @@ def clear_caches() -> None:
 def asset_surface(name: str, w: int, h: int) -> pygame.Surface:
     """An asset file drawn as it is, at `w` x `h`."""
     return svg.load(name, (w, h))
+
+
+def glow_frame_svg(w: int, h: int, color: Color, s: float, pad: int) -> str:
+    """A soft halo round a chamfered panel of `w` x `h`, inside a `pad` margin."""
+    outer = chamfer(pad, pad, pad + w, pad + h, 18 * s, 18 * s * 0.45)
+    body = ""
+    for width, op in ((pad * 1.9, 0.07), (pad * 1.3, 0.12), (pad * 0.8, 0.2), (pad * 0.35, 0.4)):
+        body += poly(outer, "none", hexc(shade(color, 0.2)), width, op, "round")
+    return doc(w + 2 * pad, h + 2 * pad, body)
+
+
+@lru_cache(maxsize=64)
+def glow_frame_surface(w: int, h: int, color: Color, s: float, pad: int) -> pygame.Surface:
+    return svg.render(glow_frame_svg(w, h, color, s, pad), (w + 2 * pad, h + 2 * pad))
+
+
+def glow_frame(target: pygame.Surface, rect: pygame.Rect, color: Color, s: float) -> None:
+    """A glow in `color` round a panel filling `rect` (draw it before the panel)."""
+    pad = max(4, round(14 * s))
+    target.blit(glow_frame_surface(rect.w, rect.h, color, _q(s), pad), (rect.x - pad, rect.y - pad))
