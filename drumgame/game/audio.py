@@ -13,6 +13,7 @@ miniaudio.
 
 from __future__ import annotations
 
+import math
 import sys
 import threading
 import time
@@ -29,6 +30,9 @@ CHANNELS = 2
 CALLBACKS_KEPT = 512
 LATE_FACTOR = 1.5  # a callback this many buffers after the last one was late
 MAX_VOICES = 24  # drum sounds playing at once; a flam of 24 is plenty
+DUCK_LEVEL = 0.3  # the music's level while a voice speaks over it
+DUCK_ATTACK_S = 0.12  # time constant of dipping the music...
+DUCK_RELEASE_S = 0.7  # ...and of letting it back up
 OBSERVATIONS_KEPT = 256  # more than a frame ever needs; old ones are stale anyway
 
 
@@ -113,7 +117,8 @@ class AudioEngine:
         # of recent callbacks, and how many arrived late.
         self._callbacks: deque[tuple[float, float, int]] = deque(maxlen=CALLBACKS_KEPT)
         self.late_callbacks = 0
-        self._voices: list[list] = []  # [samples, next frame, gain]: sounds playing now
+        self._voices: list[list] = []  # [samples, next frame, gain, ducks]: sounds playing now
+        self._duck = 1.0  # what the program is turned down to while an announcement speaks
         self._sounds = SoundBank(sample_rate)
 
     @property
@@ -189,7 +194,16 @@ class AudioEngine:
         with self._lock:
             if len(self._voices) >= MAX_VOICES:
                 del self._voices[0]  # the oldest is the quietest by now
-            self._voices.append([samples, 0, gain])
+            self._voices.append([samples, 0, gain, False])
+
+    def play_pcm(self, samples: np.ndarray, gain: float = 1.0, duck: bool = False) -> None:
+        """Play a clip of (frames, 2) int16 at the engine's rate over everything else.
+        With `duck` the program (music) is turned down while it speaks and eases
+        back afterwards, so a voice sits on top of the music instead of fighting it."""
+        if gain <= 0 or not len(samples):
+            return
+        with self._lock:
+            self._voices.append([samples, 0, gain, duck])
 
     def pause(self) -> None:
         with self._lock:
@@ -253,9 +267,12 @@ class AudioEngine:
     def _render(self, frames: int, stamp: float) -> np.ndarray:
         out = np.zeros((frames, CHANNELS), dtype=np.int16)
         with self._lock:
+            self._update_duck(frames)
             if self._playing:
                 pos = self._pos
                 chunk = self._program[pos : pos + frames]
+                if self._duck < 0.999:
+                    chunk = (chunk * self._duck).astype(np.int16)
                 out[: len(chunk)] = chunk
                 self._pos = pos + frames  # keeps counting past the end, so the clock keeps going
                 self._observations.append(
@@ -268,13 +285,21 @@ class AudioEngine:
                 out = self._mix_voices(out)
         return out
 
+    def _update_duck(self, frames: int) -> None:
+        """Ease the program level toward DUCK_LEVEL while a ducking voice plays and
+        back to 1 after it. Called with the lock held, once per buffer."""
+        speaking = any(v[3] and v[1] < len(v[0]) for v in self._voices)
+        target = DUCK_LEVEL if speaking else 1.0
+        tau = DUCK_ATTACK_S if target < self._duck else DUCK_RELEASE_S
+        self._duck += (target - self._duck) * (1.0 - math.exp(-frames / self.sample_rate / tau))
+
     def _mix_voices(self, out: np.ndarray) -> np.ndarray:
         """Add every playing sound into `out` and drop the ones that finished.
         Called with the lock held."""
         mixed = out.astype(np.int32)
         alive = []
         for voice in self._voices:
-            samples, at, gain = voice
+            samples, at, gain = voice[0], voice[1], voice[2]
             chunk = samples[at : at + len(out)]
             mixed[: len(chunk)] += (chunk * gain).astype(np.int32)
             voice[1] = at + len(out)

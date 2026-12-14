@@ -247,7 +247,7 @@ class Session:
     def __init__(self, config: Config, args, caption: str = brand.TITLE) -> None:
         import pygame
 
-        from drumgame.game import chrome, menu_music
+        from drumgame.game import chrome, menu_music, voices
         from drumgame.game.display import open_display
         from drumgame.input.keyboard_in import KeyboardInput, keymap_from_names
 
@@ -259,7 +259,9 @@ class Session:
         self.audio = open_audio(config)
         self.sounds = UiSounds(self.audio, lambda: self.config.menu_volume)
         if self.audio is not None:
-            menu_music.MUSIC.attach(self.audio, lambda: self.config.music_volume)
+            menu_music.MUSIC.attach(
+                self.audio, lambda: self.config.music_volume, voice=voices.voice_path(voices.NAME)
+            )
         self.screen = open_display(config.width, config.height, config.fullscreen)
         chrome.set_hints(config.hints)
         pygame.display.set_caption(caption)
