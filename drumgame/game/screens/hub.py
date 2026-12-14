@@ -69,6 +69,13 @@ class HubScreen(Screen):
         self.selected = (self.selected + delta) % n
         self.sounds.move()
 
+    def _hover(self, event: pygame.event.Event) -> None:
+        """Moving the mouse over a button chooses it."""
+        tag = self.hover(event)
+        if isinstance(tag, tuple) and tag[0] == "item" and tag[1] != self.selected:
+            self.selected = tag[1]
+            self.sounds.move()
+
     def show_message(self, message: str, seconds: float = MESSAGE_S) -> None:
         self._message = message
         self._message_until = time.perf_counter() + seconds
@@ -112,9 +119,22 @@ class HubScreen(Screen):
                         self.move(-1)
                     elif key == pygame.K_DOWN:
                         self.move(1)
+                elif event.type == pygame.MOUSEMOTION:
+                    self._hover(event)
+                elif event.type == pygame.MOUSEWHEEL and event.y:
+                    self.move(-1 if event.y > 0 else 1)
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button in (1, 3):
+                    tag = self.hover(event)
+                    if event.button == 3 or tag == "back":
+                        running = False
+                        self.sounds.back()
+                    elif isinstance(tag, tuple) and tag[0] == "item":
+                        self.selected = tag[1]
+                        result = self.choose()
+                        running = result is None
             now = time.perf_counter()
             self.draw(now)
-            pygame.display.flip()
+            self.present()
             frame_clock.tick(60)
             if max_seconds is not None and now - started >= max_seconds:
                 running = False
@@ -138,10 +158,18 @@ class HubScreen(Screen):
                     if event.key in (pygame.K_ESCAPE, pygame.K_n, pygame.K_BACKSPACE):
                         self.sounds.back()
                         return False
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button in (1, 3):
+                    tag = self.hover(event)
+                    if event.button == 1 and tag == "yes":
+                        self.sounds.select()
+                        return True
+                    if event.button == 3 or tag == "no":
+                        self.sounds.back()
+                        return False
             now = time.perf_counter()
             self.draw(now)
             self._draw_dialog(question, detail)
-            pygame.display.flip()
+            self.present()
             frame_clock.tick(60)
             if max_seconds is not None and now - started >= max_seconds:
                 return False
@@ -150,6 +178,7 @@ class HubScreen(Screen):
 
     def draw(self, now: float) -> None:
         still = self.config.reduce_motion
+        self.zones.clear()
         self.backdrop.draw(self.screen, 0.0 if still else now)
         if self._born is None:
             self._born = now
@@ -176,10 +205,20 @@ class HubScreen(Screen):
         logo_bottom = self._draw_logo(px(MARGIN), px(44))
         # the mascot, between the logo and the status bar, left of the buttons
         mh = h - px(STATUS_H) - logo_bottom - px(10)
-        mw = min(mh * 5 // 4, w // 2 - px(MARGIN))
+        mw = w // 2 - px(MARGIN) - px(10)
         if mh > px(120):
-            mascot = art.asset_surface("drummer", mw, mw * 4 // 5)
-            screen.blit(mascot, mascot.get_rect(midbottom=(px(MARGIN) + px(250), h - px(STATUS_H))))
+            mascot = art.mascot_surface(mw, mh)
+            if mascot is not None:
+                screen.blit(
+                    mascot, mascot.get_rect(bottomleft=(px(MARGIN) - px(10), h - px(STATUS_H)))
+                )
+            else:  # no picture available: the silhouette
+                fallback = art.asset_surface(
+                    "drummer", min(mh * 5 // 4, mw), min(mh * 5 // 4, mw) * 4 // 5
+                )
+                screen.blit(
+                    fallback, fallback.get_rect(midbottom=(px(MARGIN) + px(250), h - px(STATUS_H)))
+                )
         bw = min(px(MAIN_W), w // 2 - px(20))
         n = len(self.page.items)
         room = h - px(STATUS_H) - px(40) - px(36)
@@ -196,6 +235,7 @@ class HubScreen(Screen):
             )
             rect = pygame.Rect(x, top + i * (bh + px(MAIN_GAP)), bw, bh)
             self._draw_big_button(item, rect, i == self.selected)
+            self.zones.add(rect, ("item", i))
 
     def _draw_logo(self, x: int, y: int) -> int:
         """The game's name in chrome over its emblem. Returns the bottom edge."""
@@ -216,9 +256,6 @@ class HubScreen(Screen):
         )
         line_y = r.bottom + px(14)
         lx = r.left + px(10)
-        if text.has_cjk():
-            k = text.draw(screen, "ドラムゲーム", ui.BODY, (lx, line_y), (255, 214, 90))
-            lx = k.right + px(16)
         tag = pygame.Rect(lx, line_y - px(2), px(300), px(34))
         art.plate(screen, tag, text.scale, cut=8)
         text.draw(
@@ -250,8 +287,6 @@ class HubScreen(Screen):
             outline=art.shade(color, -0.75),
         )
         sub = item.tagline.upper() if item.tagline else ""
-        if item.kana and text.has_cjk():
-            sub = f"{item.kana}  {sub}"
         if not item.enabled:
             sub = "COMING SOON"
         if sub:
@@ -277,6 +312,7 @@ class HubScreen(Screen):
         screen, px = self.screen, self.px
         w, h = screen.get_size()
         plate = chrome.title_plate(screen, self.text, self.page.title.upper())
+        self.zones.add(plate, "back")
         top = plate.bottom + px(34)
         n = len(self.page.items)
         room = h - px(STATUS_H) - px(30) - top
@@ -286,9 +322,9 @@ class HubScreen(Screen):
         for i, item in enumerate(self.page.items):
             slide = self._slide(now, i, still)
             x = px(MARGIN) + round(px(SLIDE) * self._pull[i]) - round(px(90) * (1 - slide))
-            self._draw_card(
-                item, i == self.selected, pygame.Rect(x, top + i * pitch, card_w, card_h)
-            )
+            card = pygame.Rect(x, top + i * pitch, card_w, card_h)
+            self._draw_card(item, i == self.selected, card)
+            self.zones.add(card, ("item", i))
         left = px(MARGIN) + card_w + px(SLIDE) + px(50)
         panel = pygame.Rect(left, top - px(8), w - left - px(MARGIN), max(n, 3) * pitch)
         self._draw_detail(panel)
@@ -401,4 +437,5 @@ class HubScreen(Screen):
             text.draw(screen, msg, ui.BODY, (box.left + px(24), box.centery), ui.WARN, "midleft")
 
     def _draw_dialog(self, question: str, detail: str) -> None:
-        chrome.dialog(self.screen, self.text, question, detail)
+        self.zones.clear()
+        chrome.dialog(self.screen, self.text, question, detail, self.zones)

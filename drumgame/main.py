@@ -63,6 +63,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--songs", default="songs", metavar="DIR",
         help="the folder the menu looks for songs in (default: songs)",
     )  # fmt: skip
+    p.add_argument(
+        "--import", dest="import_zips", action="append", default=[], metavar="ZIP",
+        help="unpack a zip of songs into the songs folder before starting (repeatable)",
+    )  # fmt: skip
     p.add_argument("--no-click", action="store_true", help="turn the metronome off")
     p.add_argument(
         "--speed", type=float, default=1.0, metavar="N",
@@ -231,6 +235,7 @@ class Session:
     def __init__(self, config: Config, args, caption: str = "drumgame") -> None:
         import pygame
 
+        from drumgame.game import chrome
         from drumgame.game.display import open_display
         from drumgame.input.keyboard_in import KeyboardInput, keymap_from_names
 
@@ -242,6 +247,7 @@ class Session:
         self.audio = open_audio(config)
         self.sounds = UiSounds(self.audio, lambda: self.config.menu_volume)
         self.screen = open_display(config.width, config.height, config.fullscreen)
+        chrome.set_hints(config.hints)
         pygame.display.set_caption(caption)
         self.status = ""
         self.quit_requested = False  # a screen saw the window being closed
@@ -521,6 +527,32 @@ def run_settings(session: Session) -> str:
     return "Settings saved."
 
 
+def import_report(zip_path: str, songs_dir: Path) -> str:
+    """Unpack a zip from the command line and say how it went."""
+    from drumgame.importer import ImportFailed, import_zip
+
+    try:
+        return import_zip(zip_path, songs_dir).summary()
+    except ImportFailed as exc:
+        return f"could not import: {exc}"
+
+
+def run_import(session, root: Path) -> str:
+    """The import screen. Returns a line for the menu to show."""
+    from drumgame.game.screens.importer import ImportScreen
+
+    screen = ImportScreen(session.surface, session.config, root)
+    screen.sounds = session.sounds
+    added = screen.run()
+    if screen.quit_requested:
+        session.quit_requested = True
+    return (
+        f"Added {added} song{'' if added == 1 else 's'}. They are in the song list now."
+        if added
+        else ""
+    )
+
+
 def menu(config: Config, args) -> int:
     """The main menu: pages of choices, songs to play, setup and training."""
     from drumgame import saved
@@ -532,6 +564,8 @@ def menu(config: Config, args) -> int:
 
     root = Path(args.songs)
     scores = Scores()
+    for zip_path in getattr(args, "import_zips", []):
+        print(import_report(zip_path, root))
     session = Session(config, args)
     state: dict = {"status": status_of(session), "songs": None}
     hubs: dict[str, HubScreen] = {}
@@ -614,6 +648,12 @@ def menu(config: Config, args) -> int:
                 session.caption("drumgame")
             elif item.action == "warmups":
                 message = run_warmups(session, state)
+                if session.quit_requested:
+                    break
+            elif item.action == "import":
+                message = run_import(session, root)
+                if state["songs"] is not None:
+                    state["songs"] = None  # rescan: there may be new songs
                 if session.quit_requested:
                     break
             elif item.action == "calibrate":

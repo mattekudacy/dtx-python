@@ -18,11 +18,9 @@ class Item:
     page: str | None = None  # or a page to open
     enabled: bool = True
     # How the button looks: a colour name from art.BUTTON_COLORS, a short
-    # tagline, a decorative Japanese word (left out without a CJK font) and an
-    # icon from drumgame/assets/svg. All optional.
+    # tagline and an icon from drumgame/assets/svg. All optional.
     color: str = "steel"
     tagline: str = ""
-    kana: str = ""
     icon: str = ""
 
 
@@ -47,7 +45,6 @@ PAGES: dict[str, Page] = {
                 action="play",
                 color="gold",
                 tagline="Select a song and play",
-                kana="演奏",
                 icon="drum",
             ),
             Item(
@@ -56,7 +53,6 @@ PAGES: dict[str, Page] = {
                 page="training",
                 color="blue",
                 tagline="Speed, loops and timing drills",
-                kana="練習",
                 icon="pads",
             ),
             Item(
@@ -65,7 +61,6 @@ PAGES: dict[str, Page] = {
                 page="setup",
                 color="orange",
                 tagline="Calibrate, pads and options",
-                kana="設定",
                 icon="gear",
             ),
             Item(
@@ -74,7 +69,6 @@ PAGES: dict[str, Page] = {
                 action="quit",
                 color="red",
                 tagline="Return to the desktop",
-                kana="終了",
                 icon="power",
             ),
         ),
@@ -125,6 +119,13 @@ PAGES: dict[str, Page] = {
         "setup",
         "Setup",
         (
+            Item(
+                "Import songs",
+                "Add songs from a zip file. Zips in your Downloads folder are listed; "
+                "you can also drag one onto the window. Charts go in your songs folder.",
+                action="import",
+                color="green",
+            ),
             Item(
                 "Calibrate latency",
                 "Hit along to a click for about 25 seconds. The game measures how far your hits "

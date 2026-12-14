@@ -133,11 +133,32 @@ python tools/send_test_notes.py --port drumgame
 `drumgame` with no chart opens the main menu, on a concert stage. Up and
 Down choose, Enter opens, Esc goes back (and quits from the main menu).
 
+**The mouse works everywhere.** The cursor is a pair of drumsticks that sheds
+fairy dust as it moves (the dust is off with `reduce_motion`). Hover chooses,
+click opens, the wheel scrolls, right-click goes back, and every key hint along
+the bottom is a button: click "Esc back" and it presses Esc. In a song, right-click
+pauses. Press **F1** to hide the key hints once you know them (only an "F1 keys"
+reminder stays); the choice is remembered.
+
+The picture on the main menu is `drumgame/assets/mascot.webp`. To use your own,
+save a picture with a transparent background as `mascot.png` in your config folder
+(`~/.config/drumgame/`) and it replaces the bundled one.
+
 | Page | Holds |
 |---|---|
 | Play | the song list, below |
 | Training | **Practise a song** (the song list, but each song opens paused on the screen that lists the practice keys); speed trainer and warm-ups are listed as coming soon |
-| Setup | **Calibrate latency**, **Learn my pads**, **Reset saved settings** (asks first); Settings is coming soon |
+| Setup | **Import songs**, **Calibrate latency**, **Learn my pads**, **Settings**, **Reset saved settings** (asks first) |
+
+### Importing songs from a zip
+
+Setup > **Import songs** lists the zip files in your Downloads folder that hold
+DTX charts (newest first); choose one with Enter or a click. You can also drag a
+zip onto the window. It is unpacked into your songs folder (a zip with one folder
+keeps that folder's name; loose files go in a folder named after the zip) and
+shows up in the song list straight away. Nothing already there is overwritten,
+and a zip that tries to write outside the songs folder is refused. From a
+terminal: `drumgame --import ~/Downloads/pack.zip` (repeat it for more zips).
 
 A strip along the bottom shows whether a MIDI device is connected and your timing
 offset, or tells you to calibrate if you never have. Calibrating or learning pads

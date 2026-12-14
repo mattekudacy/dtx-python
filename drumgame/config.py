@@ -60,6 +60,7 @@ class Config:
     hit_volume: int = 80
     hit_sounds: str = "keyboard"
     menu_volume: int = 50
+    hints: bool = True  # show the key hints along the bottom (F1 toggles)
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Config:
@@ -120,6 +121,7 @@ class Config:
             hit_volume=volumes["hit_volume"],
             hit_sounds=hit_sounds,
             menu_volume=volumes["menu_volume"],
+            hints=bool(video.get("hints", True)),
         )
 
 
@@ -166,7 +168,7 @@ def _apply_saved_settings(data: dict[str, Any], saved: dict[str, Any]) -> None:
         scroll = video.get("scroll_seconds")
         if isinstance(scroll, (int, float)) and not isinstance(scroll, bool) and scroll > 0:
             data["video"]["scroll_seconds"] = scroll
-        for key in ("reduce_motion", "diagnostics"):
+        for key in ("reduce_motion", "diagnostics", "hints"):
             if isinstance(video.get(key), bool):
                 data["video"][key] = video[key]
         layout = video.get("layout")

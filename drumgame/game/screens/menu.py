@@ -205,9 +205,22 @@ class MenuScreen(Screen):
                             self.backspace()
                         else:
                             self.type_char(event.unicode or "")
+                    elif event.type == pygame.MOUSEMOTION:
+                        self._hover(event)
+                    elif event.type == pygame.MOUSEWHEEL and event.y:
+                        self.move(-3 * event.y)
+                    elif event.type == pygame.MOUSEBUTTONDOWN and event.button in (1, 3):
+                        picked = self._click(event)
+                        if picked == "back":
+                            running = self.clear_query()
+                            self.sounds.back()
+                        elif picked is not None:
+                            result = picked
+                            running = False
+                            self.sounds.select()
                 self._update_preview(wall)
                 self.draw(wall)
-                pygame.display.flip()
+                self.present()
                 frame_clock.tick(60)
                 if max_seconds is not None and wall - started >= max_seconds:
                     running = False
@@ -215,6 +228,38 @@ class MenuScreen(Screen):
             pygame.key.set_repeat()  # off again: the game wants one hit per press
             self._stop_preview()
         return result
+
+    # -- the mouse ----------------------------------------------------------
+
+    def _hover(self, event: pygame.event.Event) -> None:
+        """Moving over a song card chooses it, as the Up and Down keys would."""
+        tag = self.hover(event)
+        if isinstance(tag, tuple) and tag[0] == "song" and tag[1] != self.selected:
+            self.selected = tag[1]
+            self.sounds.move()
+
+    def _click(self, event: pygame.event.Event):
+        """Act on a click. Returns "back", a (song, chart) to play, or None."""
+        tag = self.hover(event)
+        if event.button == 3:
+            return "back"
+        if tag == "back":
+            return "back"
+        if tag == "start":
+            return self.choice()
+        if tag == "sort":
+            self.cycle_sort()
+        elif isinstance(tag, tuple) and tag[0] == "chart":
+            song = self.song
+            if song is not None and self.chart_index.get(song, 0) != tag[1]:
+                self.chart_index[song] = tag[1]
+                self.sounds.move()
+        elif isinstance(tag, tuple) and tag[0] == "song":
+            if tag[1] == self.selected:
+                return self.choice()  # a click on the chosen song plays it
+            self.selected = tag[1]
+            self.sounds.move()
+        return None
 
     # -- the preview clip ----------------------------------------------------
 
@@ -320,6 +365,7 @@ class MenuScreen(Screen):
         screen, text, px = self.screen, self.text, self.px
         w, h = screen.get_size()
         still = self.config.reduce_motion
+        self.zones.clear()
         self.backdrop.draw(screen, 0.0 if still else now)
         if self._born is None:
             self._born = now
@@ -347,6 +393,7 @@ class MenuScreen(Screen):
             start = pygame.Rect(0, 0, px(300), px(80))
             start.bottomright = (right - px(10), bar.top - px(14))
             song_view.draw_start(screen, text, start, now)
+            self.zones.add(start, "start")
         if self._message and time.perf_counter() < self._message_until:
             msg = text.fit(self._message, ui.BODY, w - px(2 * MARGIN) - px(400))
             box = pygame.Rect(
@@ -360,8 +407,14 @@ class MenuScreen(Screen):
         w, _h = screen.get_size()
         bar = pygame.Rect(-px(4), -px(4), w + px(8), px(HEADER_H) - px(6))
         inner = art.panel(screen, bar, text.scale, cut=14, frame=9)
-        ui.fancy(text, screen, "DRUMGAME", ui.TITLE, (px(MARGIN), inner.centery), ui.CHROME_FILL,
-                 "midleft", outline=(10, 16, 40))  # fmt: skip
+        cy = inner.centery
+        arrow = [(px(MARGIN), cy), (px(MARGIN) + px(20), cy - px(14)),
+                 (px(MARGIN) + px(20), cy + px(14))]  # fmt: skip
+        pygame.draw.polygon(screen, (255, 206, 80), arrow)
+        pygame.draw.polygon(screen, (60, 30, 0), arrow, max(1, px(2)))
+        title = ui.fancy(text, screen, "DRUMGAME", ui.TITLE, (px(MARGIN) + px(36), cy),
+                         ui.CHROME_FILL, "midleft", outline=(10, 16, 40))  # fmt: skip
+        self.zones.add(pygame.Rect(0, 0, title.right + px(20), inner.bottom), "back")
         plaque = pygame.Rect(0, 0, min(px(460), w // 2), px(HEADER_H) + px(6))
         plaque.midtop = (w // 2, -px(4))
         pin = art.panel(screen, plaque, text.scale, accent=art.GOLD, cut=20)
@@ -444,9 +497,9 @@ class MenuScreen(Screen):
         song_view.draw_search(
             screen, text, search, self.query, "Type to search title or artist", count, now
         )
-        song_view.draw_sort(
-            screen, text, pygame.Rect(search.right + px(20), top, sort_w, px(50)), self.sort_mode
-        )
+        sort = pygame.Rect(search.right + px(20), top, sort_w, px(50))
+        song_view.draw_sort(screen, text, sort, self.sort_mode)
+        self.zones.add(sort, "sort")
         song = self.song
         if song is None:
             return
@@ -470,6 +523,7 @@ class MenuScreen(Screen):
                 i == self.chart,
                 chart.level,
             )
+            self.zones.add(rect, ("chart", i))
 
     def _draw_cards(self, left: int, right: int, now: float) -> None:
         screen, text, px = self.screen, self.text, self.px
@@ -523,6 +577,7 @@ class MenuScreen(Screen):
                 cleared=cleared, lit=1.0 if i == self.selected else max(0.0, 1 - d / 3), now=now,
                 level=chart.level,
             )  # fmt: skip
+            self.zones.add(rect, ("song", i))
         if len(self.songs) > rows:  # a scroll bar in a steel track
             track = pygame.Rect(right + px(14), top, px(8), bottom - top)
             pygame.draw.rect(screen, (20, 24, 40), track, border_radius=px(4))

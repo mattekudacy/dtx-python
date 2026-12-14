@@ -59,7 +59,13 @@ class LearnScreen(Screen):
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     return None
-                if self.system_event(event) or event.type != pygame.KEYDOWN:
+                if self.system_event(event):
+                    continue
+                if event.type == pygame.MOUSEBUTTONDOWN and (
+                    event.button == 3 or (event.button == 1 and self.hover(event) == "back")
+                ):
+                    return None
+                if event.type != pygame.KEYDOWN:
                     continue
                 if event.key == pygame.K_ESCAPE:
                     return None
@@ -81,7 +87,7 @@ class LearnScreen(Screen):
                     break
                 self.feed(note, velocity)
             self.draw()
-            pygame.display.flip()
+            self.present()
             elapsed += frame_clock.tick(60) / 1000
             if max_seconds is not None and elapsed >= max_seconds:
                 return None
@@ -93,6 +99,7 @@ class LearnScreen(Screen):
 
     def draw(self) -> None:
         screen, text, px = self.screen, self.text, self.px
+        self.zones.clear()
         self.backdrop.draw(screen, 0.0)
         step = self.session.current
         if step is None:
@@ -101,8 +108,9 @@ class LearnScreen(Screen):
             hints = (
                 "Enter next pad    Backspace previous pad    Delete clear this pad    Esc cancel"
             )
-        _plate, content = chrome.screen_frame(screen, text, "LEARN MY PADS", hints,
-                                              (self.device, True))  # fmt: skip
+        plate, content = chrome.screen_frame(screen, text, "LEARN MY PADS", hints,
+                                             (self.device, True))  # fmt: skip
+        self.zones.add(plate, "back")
         list_w = min(px(LIST_W), content.width * 2 // 5)
         main = pygame.Rect(
             content.left, content.top, content.width - list_w - px(20), content.height

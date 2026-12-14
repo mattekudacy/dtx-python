@@ -27,7 +27,7 @@ drumgame = "drumgame.main:main"
 include = ["drumgame*"]
 
 [tool.setuptools.package-data]
-drumgame = ["data/*.toml", "data/fonts/*", "assets/svg/*.svg"]
+drumgame = ["data/*.toml", "data/fonts/*", "assets/svg/*.svg", "assets/mascot.*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

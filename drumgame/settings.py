@@ -15,7 +15,7 @@ SCROLL_RANGE = (0.5, 4.0)
 # Keys the game itself uses: pause and quit, restart, fullscreen, the overlay,
 # and the practice keys. Drum keys cannot take these.
 RESERVED_KEYS = frozenset(
-    ("escape", "return", "enter", "backspace", "f11", "f3", "[", "]", "1", "2", "3", "w")
+    ("escape", "return", "enter", "backspace", "f11", "f1", "f3", "[", "]", "1", "2", "3", "w")
 )
 
 

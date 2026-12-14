@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import pygame
 
-from drumgame.game import art, ui
+from drumgame.game import art, pointer, ui
+from drumgame.game.pointer import Zones
 
 HINT_GAP = 22  # between one key hint and the next
 # Keys as the hint strings spell them, longest first so "Up Down" wins over "Up".
@@ -23,10 +24,12 @@ KEY_NAMES = (
     "Esc",
     "Tab",
     "F11",
+    "F1",
     "F3",
     "Del",
 )
 SINGLE_KEYS = frozenset("RWT3")
+REMINDER = "F1 keys"  # what stays on screen when the hints are hidden
 
 
 def split_hint(segment: str) -> tuple[str, str]:
@@ -38,6 +41,19 @@ def split_hint(segment: str) -> tuple[str, str]:
     if head in SINGLE_KEYS:
         return head, rest
     return "", segment
+
+
+_hints = {"visible": True}
+
+
+def hints_visible() -> bool:
+    return _hints["visible"]
+
+
+def set_hints(visible: bool) -> None:
+    """Show or hide every key-hint line (F1). Hidden, only a small "F1 keys"
+    reminder stays so the way back is never lost."""
+    _hints["visible"] = bool(visible)
 
 
 def hint_segments(hints: str) -> list[tuple[str, str]]:
@@ -82,6 +98,8 @@ def key_hints(
     fit in `width` are dropped from the end; if even the first does not fit,
     the line is drawn as plain text, shortened."""
     px = text.px
+    if not _hints["visible"]:
+        hints = REMINDER
     segments = hint_segments(hints)
     while segments and hints_width(text, "    ".join(_join(s) for s in segments)) > width:
         segments.pop()
@@ -92,10 +110,23 @@ def key_hints(
     x = pos[0] - (hints_width(text, shown) if align == "right" else 0)
     y = pos[1]
     for key, label in segments:
+        start = x
         if key:
             x = keycap(screen, text, key, (x, y)).right + px(6)
         r = text.draw(screen, label, ui.CAPTION, (x, y), color, "midleft")
         x = r.right + px(HINT_GAP)
+        if key:
+            _hint_zones(key, pygame.Rect(start, y - px(16), r.right - start, px(32)))
+
+
+def _hint_zones(key: str, area: pygame.Rect) -> None:
+    """Make a drawn hint clickable: one target per key it names."""
+    names = pointer.KEY_PARTS.get(key, (key,))
+    part = max(1, area.width // len(names))
+    for i, name in enumerate(names):
+        pointer.HINTS.add(
+            pygame.Rect(area.left + i * part, area.top, part, area.height), ("key", name)
+        )
 
 
 def _join(segment: tuple[str, str]) -> str:
@@ -200,7 +231,13 @@ def shade_screen(screen: pygame.Surface, alpha: int = 170) -> None:
     screen.blit(veil, (0, 0))
 
 
-def dialog(screen: pygame.Surface, text: ui.Text, question: str, detail: str) -> pygame.Rect:
+def dialog(
+    screen: pygame.Surface,
+    text: ui.Text,
+    question: str,
+    detail: str,
+    zones: Zones | None = None,
+) -> pygame.Rect:
     """A question on a steel panel over the dimmed screen, with YES (Enter)
     and NO (Esc) buttons."""
     px = text.px
@@ -222,6 +259,8 @@ def dialog(screen: pygame.Surface, text: ui.Text, question: str, detail: str) ->
     for i, (key, word, color) in enumerate((("Enter", "YES", art.GREEN), ("Esc", "NO", art.RED))):
         b = pygame.Rect(x + i * (bw + px(30)), inner.bottom - bh - px(20), bw, bh)
         button(screen, text, b, color, key, word, lit=i == 0)
+        if zones is not None:
+            zones.add(b, word.lower())
     return card
 
 
@@ -268,6 +307,8 @@ def key_hints_block(screen: pygame.Surface, text: ui.Text, hints: str, pos: tupl
                     color: ui.Color = ui.TEXT_DIM) -> int:  # fmt: skip
     """Key hints over as many lines as they need, the first centred on pos[1].
     Returns how many lines were drawn."""
+    if not _hints["visible"]:
+        hints = REMINDER
     lines = hint_lines(text, hints, width)
     for i, line in enumerate(lines):
         if align == "center":

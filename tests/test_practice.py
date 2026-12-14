@@ -530,3 +530,15 @@ def test_the_volume_settings_reach_the_program_the_screen_builds(make_screen):
     screen._load_audio()
     program = screen.audio._program
     assert tuple(program[len(program) // 2]) == (0, 0)  # the song is muted
+
+
+def test_right_click_pauses_and_a_second_one_resumes(make_screen):
+    screen, pg = make_screen()
+    pg.event.post(pg.event.Event(pg.MOUSEBUTTONDOWN, pos=(5, 5), button=3))
+    screen.run(max_seconds=0.4)
+    assert screen.clock.paused  # one right click pauses
+    screen2, pg = make_screen()
+    for _ in range(2):
+        pg.event.post(pg.event.Event(pg.MOUSEBUTTONDOWN, pos=(5, 5), button=3))
+    screen2.run(max_seconds=0.4)
+    assert not screen2.clock.paused  # a second one resumes

@@ -4,6 +4,7 @@ import pytest
 
 from drumgame import saved
 from drumgame.config import load_config
+from drumgame.game.screens.settings import ROWS
 from drumgame.settings import Settings
 
 
@@ -261,3 +262,57 @@ def test_the_play_screen_opens_with_the_overlay_when_asked(cfg_home):
             assert screen.diagnostics.visible is flag
     finally:
         pygame.quit()
+
+
+def _zone_click(pg, screen, tag, button=1):
+    rect = screen.zones.find(tag)
+    assert rect is not None, tag
+    pg.event.post(pg.event.Event(pg.MOUSEBUTTONDOWN, pos=rect.center, button=button))
+
+
+def test_mouse_selects_rows_and_the_arrows_change_values(screen_env):
+    build, _press, pg = screen_env
+    s = build()
+    s.draw(3.0)
+    _zone_click(pg, s, ("row", 5))  # music volume
+    s.run(max_seconds=0.3)
+    assert s.row == 5
+    s.draw(3.0)
+    before = s.values.music_volume
+    _zone_click(pg, s, ("dec", 5))
+    s.run(max_seconds=0.3)
+    assert s.values.music_volume < before
+    s.draw(3.0)
+    _zone_click(pg, s, ("inc", 5))
+    s.run(max_seconds=0.3)
+    assert s.values.music_volume == before
+
+
+def test_clicking_the_chosen_toggle_flips_it_and_leaving_saves(screen_env):
+    build, _press, pg = screen_env
+    s = build()
+    motion = ROWS.index("motion")
+    s.row = motion
+    s.draw(3.0)
+    _zone_click(pg, s, ("row", motion))
+    _zone_click(pg, s, "back")
+    changes = s.run(max_seconds=5)
+    assert changes["video"]["reduce_motion"] is True
+
+
+def test_the_keys_row_opens_by_click_and_right_click_steps_back_out(screen_env):
+    build, _press, pg = screen_env
+    s = build()
+    keys = ROWS.index("keys")
+    s.row = keys
+    s.draw(3.0)
+    _zone_click(pg, s, ("row", keys))
+    s.run(max_seconds=0.3)
+    assert s.keys_open
+    s.draw(3.0)
+    _zone_click(pg, s, ("lane", 1))
+    s.run(max_seconds=0.3)
+    assert s.lane == 1
+    pg.event.post(pg.event.Event(pg.MOUSEBUTTONDOWN, pos=(2, 2), button=3))
+    s.run(max_seconds=0.3)
+    assert not s.keys_open  # the first right click leaves the keys page, not the screen

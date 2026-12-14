@@ -13,6 +13,7 @@ so it comes out the same every run. Pillow is only needed for the GIF.
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import queue
 import random
@@ -151,7 +152,20 @@ def main() -> int:
     config.metronome = False  # no "no audio device" warning in the pictures
     surface = open_display(*SIZE, False)
 
-    def save(name: str) -> None:
+    def sprinkle(at: tuple[int, int]) -> None:
+        """Draw the drumstick cursor over the picture, with a trail of dust behind it."""
+        from drumgame.game import pointer
+
+        cursor = pointer.Pointer()
+        cursor.dust = pointer.Dust(seed=3)
+        for i in range(46):
+            x, y = at[0] - 200 + 200 * math.sin(i / 14), at[1] + 70 - 70 * math.cos(i / 9)
+            cursor.update((int(x), int(y)), False, i / 60, False)
+        cursor.draw(surface, (int(x), int(y)), 1.0, 46 / 60, False)
+
+    def save(name: str, cursor: tuple[int, int] | None = None) -> None:
+        if cursor is not None:
+            sprinkle(cursor)
         pygame.image.save(surface, str(args.out / name))
         print("wrote", args.out / name)
 
@@ -162,7 +176,7 @@ def main() -> int:
         hub.selected = 1 if page == "main" else 0
         hub._born = -10.0  # long open: the buttons have finished sliding in
         hub.draw(2.0)
-        save(name)
+        save(name, (760, 330) if page == "main" else None)
 
     # song list
     folder = home / "songs"
@@ -177,7 +191,7 @@ def main() -> int:
     menu.chart_index[library[1]] = 2
     menu._born = -10.0
     menu.draw(2.0)
-    save("songs.png")
+    save("songs.png", (900, 380))
 
     # play, paused, results
     hits: queue.Queue = queue.Queue()
