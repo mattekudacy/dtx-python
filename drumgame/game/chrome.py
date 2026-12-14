@@ -276,3 +276,120 @@ def key_hints_block(screen: pygame.Surface, text: ui.Text, hints: str, pos: tupl
         else:
             key_hints(screen, text, line, (pos[0], pos[1] + i * line_h), width, align, color)
     return len(lines)
+
+
+def list_row(
+    screen: pygame.Surface,
+    text: ui.Text,
+    rect: pygame.Rect,
+    chosen: bool,
+    color: art.Color = art.BLUE,
+) -> int:
+    """One row of a list (a setting, a warm-up, a pad): dark glass with a steel
+    edge, lit with a glow and a gold marker when chosen. Returns the x where
+    the row's text starts."""
+    px = text.px
+    if chosen:
+        art.glow_frame(screen, rect, color, text.scale)
+    edge = art.mix(color, art.WHITE, 0.25) if chosen else art.INSET_EDGE
+    art.plate(screen, rect, text.scale, edge=edge, alpha=0.92, cut=12, lit=1.0 if chosen else 0.0)
+    x = rect.left + px(18)
+    if chosen:
+        cy, size = rect.centery, max(px(8), min(px(12), rect.height // 4))
+        pts = [(x, cy - size), (x + size, cy), (x, cy + size)]
+        pygame.draw.polygon(screen, (255, 200, 60), pts)
+        pygame.draw.polygon(screen, (90, 50, 0), pts, max(1, px(1)))
+    return x + px(22)
+
+
+def screen_frame(
+    screen: pygame.Surface,
+    text: ui.Text,
+    title: str,
+    hints: str,
+    status: tuple[str, bool] | None = None,
+    back: bool = True,
+    status_h: int = 56,
+    notice: tuple[str, ui.Color] | None = None,
+) -> tuple[pygame.Rect, pygame.Rect]:
+    """The title plate top left and the status bar along the bottom, with the
+    key hints on the right and, given (words, ok), a status light on the left.
+    Returns the plate and the room left between them for the screen's content.
+    Pass `notice` (words, colour) to show a short message on the bar's left."""
+    px = text.px
+    w, h = screen.get_size()
+    plate = title_plate(screen, text, title, back)
+    bar = status_bar(screen, text, status_h)
+    hint_room = bar.width - px(48)
+    if status is not None:
+        words, ok = status
+        led(screen, text, (bar.left + px(24), bar.centery), ok)
+        room = min(bar.width // 3, bar.width - hints_width(text, hints) - px(80))
+        shown = text.draw(
+            screen,
+            text.fit(words, ui.CAPTION + 2, max(px(80), room)),
+            ui.CAPTION + 2,
+            (bar.left + px(42), bar.centery),
+            ui.TEXT,
+            "midleft",
+        )
+        hint_room = bar.right - shown.right - px(48)
+    elif notice is not None:
+        room = bar.width - hints_width(text, hints) - px(60)
+        if room > px(160):
+            box = message(screen, text, notice[0], (bar.left + px(8), bar.centery), room, notice[1])
+            hint_room = bar.right - box.right - px(40)
+    key_hints(screen, text, hints, (bar.right - px(16), bar.centery), hint_room, "right", ui.TEXT)
+    top = plate.bottom + px(20)
+    content = pygame.Rect(px(36), top, w - 2 * px(36), h - px(status_h) - px(16) - top)
+    return plate, content
+
+
+def message(
+    screen: pygame.Surface,
+    text: ui.Text,
+    words: str,
+    pos: tuple[int, int],
+    width: int,
+    color: ui.Color = ui.WARN,
+    anchor: str = "midleft",
+) -> pygame.Rect:
+    """A short notice on a glowing plate, placed by its `anchor` at `pos`."""
+    px = text.px
+    shown = text.fit(words, ui.BODY, width - px(48))
+    box = pygame.Rect(0, 0, text.width(shown, ui.BODY) + px(48), px(42))
+    setattr(box, anchor, pos)
+    art.plate(screen, box, text.scale, edge=color, lit=0.6)
+    text.draw(screen, shown, ui.BODY, box.center, color, "center")
+    return box
+
+
+def help_panel(
+    screen: pygame.Surface,
+    text: ui.Text,
+    rect: pygame.Rect,
+    title: str,
+    words: str,
+    accent: art.Color = art.BLUE,
+) -> pygame.Rect:
+    """A steel panel with a title and some wrapped words, only as tall as it
+    needs to be (up to `rect`'s height). Returns the panel's rect."""
+    px = text.px
+    frame = px(art.FRAME) + px(20)
+    room = rect.width - 2 * frame - px(8)
+    font = text.font(ui.BODY)
+    line_h = font.get_linesize() + px(4)
+    lines = wrap(words, font, room)
+    height = min(rect.height, 2 * frame + px(54) + line_h * len(lines) + px(6))
+    panel = pygame.Rect(rect.left, rect.top, rect.width, height)
+    inner = art.panel(screen, panel, text.scale, accent=accent)
+    x, y = inner.left + px(22), inner.top + px(18)
+    ui.fancy(text, screen, text.fit(title, ui.TITLE, room, True), ui.TITLE, (x, y),
+             ui.CHROME_FILL, outline=(8, 12, 30))  # fmt: skip
+    y += px(54)
+    for line in lines:
+        if y + font.get_linesize() > inner.bottom - px(4):
+            break
+        text.draw(screen, line, ui.BODY, (x, y), ui.TEXT)
+        y += line_h
+    return panel
