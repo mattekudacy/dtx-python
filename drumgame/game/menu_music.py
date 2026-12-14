@@ -17,9 +17,13 @@ from typing import Any
 import numpy as np
 
 from drumgame.game.audio import build_program, load_music
+from drumgame.game.voices import Voice
 
 DELAY_S = 0.5  # quiet this long before the music comes in
 FADE_IN_S = 0.8
+VOICE_AFTER_S = (
+    1.4  # the name is spoken this long after the menus first open: the music is in by then
+)
 LEVEL = 0.6  # of the music volume setting: menu sounds should stand out
 TRACK = "beyond_the_high_score.mp3"
 
@@ -48,13 +52,25 @@ class MenuMusic:
         self._pcm: np.ndarray | None = None
         self._decoding = False
         self._quiet_since: float | None = None
+        self.voice: Voice | None = None  # the name, spoken once per run
+        self._voice_at: float | None = None
+        self._announced = False
 
-    def attach(self, audio: Any, volume: Callable[[], int], path: str | None = None) -> None:
+    def attach(
+        self,
+        audio: Any,
+        volume: Callable[[], int],
+        path: str | None = None,
+        voice: str | None = None,
+    ) -> None:
         self.audio = audio
         self.volume = volume
         self.path = path or track_path()
         self._program = None
         self._built_for = None
+        self.voice = Voice(voice) if voice else None
+        self._voice_at = None
+        self._announced = False
 
     def detach(self) -> None:
         self.audio = None
@@ -73,6 +89,7 @@ class MenuMusic:
         audio = self.audio
         if audio is None or not audio.is_open or self.volume() <= 0:
             return
+        self._announce(now)
         if self.owns_audio() and audio.playing:
             self._quiet_since = None
             if audio.at_end:
@@ -86,6 +103,19 @@ class MenuMusic:
             return
         if now - self._quiet_since >= DELAY_S:
             self._start()
+
+    def _announce(self, now: float) -> None:
+        """Say the game's name once, over the music, which dips while it speaks."""
+        voice = self.voice
+        if voice is None or self._announced:
+            return
+        voice.start_loading(self.audio.sample_rate)
+        if self._voice_at is None:
+            self._voice_at = now + VOICE_AFTER_S
+        if now >= self._voice_at and voice.ready:
+            self._announced = True
+            if voice.pcm is not None and len(voice.pcm):
+                self.audio.play_pcm(voice.pcm, self.volume() / 100, duck=True)
 
     # -- starting ------------------------------------------------------------
 

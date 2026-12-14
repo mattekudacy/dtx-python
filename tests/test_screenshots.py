@@ -14,7 +14,7 @@ def test_the_screenshot_script_renders_every_screen_headless(tmp_path):
     assert run.returncode == 0, run.stderr[-2000:]
     names = {p.name for p in out.iterdir()}
     assert names == {
-        "menu.png", "training.png", "songs.png", "intro.png", "play.png", "pause.png", "results.png",
+        "menu.png", "training.png", "songs.png", "intro.png", "play.png", "pause.png", "results.png", "stageclear.png",
         "settings.png", "warmups.png",
     }  # fmt: skip
     assert all(p.stat().st_size > 10_000 for p in out.iterdir())  # not blank

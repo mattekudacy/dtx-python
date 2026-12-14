@@ -8,6 +8,8 @@ went on the right; where the misses were along the bottom, above the keys.
 
 from __future__ import annotations
 
+import math
+
 import pygame
 
 from drumgame.game import art, chrome, theme, ui
@@ -315,3 +317,40 @@ def _draw_miss_map(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, report
         cell = pygame.Rect(round(track.left + c * cell_w) + 1, track.top + 2,
                            max(2, round(cell_w) - 2), track.height - 4)  # fmt: skip
         pygame.draw.rect(screen, color, cell, border_radius=px(2))
+
+
+BANNER_IN_S = 0.4  # how long the window takes to settle
+
+
+def draw_stage_clear(
+    screen: pygame.Surface, text: ui.Text, title: str, t: float, still: bool = False
+) -> None:
+    """The STAGE CLEAR window over the dimmed highway. `t` is seconds since it
+    appeared; with `still` it is simply there, with no motion."""
+    px = text.px
+    w, h = screen.get_size()
+    veil = pygame.Surface((w, h))
+    veil.set_alpha(150)
+    screen.blit(veil, (0, 0))
+    k = 1.0 if still else ui.ease_out(t / BANNER_IN_S)
+    card = pygame.Rect(0, 0, min(px(940), w - px(60)), min(px(270), h - px(60)))
+    card.center = (w // 2, h // 2 + round(px(70) * (1 - k)))
+    art.glow_frame(screen, card, art.GOLD, text.scale)
+    inner = art.panel(screen, card, text.scale, accent=art.GOLD)
+    cy = inner.centery - px(26)
+    size = ui.GRADE + 10
+    while size > ui.VALUE and text.width("STAGE CLEAR", size, True) > inner.w - px(60):
+        size -= 6
+    ui.fancy(text, screen, "STAGE CLEAR", size, (inner.centerx, cy), anchor="center",
+             glow=(255, 150, 40))  # fmt: skip
+    if title:
+        shown = text.fit(title, ui.BODY, inner.w - px(80))
+        text.draw(screen, shown, ui.BODY, (inner.centerx, inner.bottom - px(34)), ui.TEXT,
+                  "center", display=True)  # fmt: skip
+    for i, (dx, dy, d) in enumerate(((-0.42, -0.30, 46), (0.40, -0.34, 38), (0.30, 0.22, 30),
+                                     (-0.36, 0.20, 34))):  # fmt: skip
+        pulse = 1.0 if still else 0.75 + 0.25 * math.sin(t * 5 + i * 1.7)
+        side = max(8, round(px(d) * pulse))
+        spark = art.icon_surface("sparkle", side, side, art.GOLD)
+        screen.blit(spark, spark.get_rect(center=(inner.centerx + round(dx * inner.w),
+                                                  cy + round(dy * inner.h))))  # fmt: skip

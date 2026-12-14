@@ -223,6 +223,11 @@ def main() -> int:
     play.toggle_pause()
     while now < play.end_time + 0.1:
         now = step(1 / 30)
+    play.finished = True
+    play._finish_wall = clock["t"] - 0.8  # the STAGE CLEAR window, 0.8 s after the song ended
+    play.draw(now, clock["t"])
+    save("stageclear.png")
+    play._finish_wall = None  # then the score
     play.draw(now, clock["t"])
     save("results.png")
 

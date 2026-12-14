@@ -20,7 +20,7 @@ from drumgame.chart.model import Chart
 from drumgame.chart.simplify import collapse_lanes
 from drumgame.chart.timing import beat_grid, chart_tempo_map, resolve_notes
 from drumgame.config import Config
-from drumgame.game import art, chrome, theme, ui
+from drumgame.game import art, chrome, theme, ui, voices
 from drumgame.game.audio import AudioEngine, build_program
 from drumgame.game.clock import SongClock
 from drumgame.game.diagnostics import Diagnostics
@@ -29,13 +29,14 @@ from drumgame.game.judge import Judge, Judgement, Stats, grade
 from drumgame.game.metronome import click_schedule
 from drumgame.game.practice import Practice, SpeedTrainer
 from drumgame.game.report import Report, build_report
-from drumgame.game.results_view import draw_results
+from drumgame.game.results_view import draw_results, draw_stage_clear
 from drumgame.game.screens.base import Screen
 from drumgame.game.stretch import stretch
 from drumgame.input.events import HitEvent
 from drumgame.input.keyboard_in import KeyboardInput
 
-END_PAD_S = 2.0
+END_PAD_S = 1.5  # after the last note: the stage clear window opens then
+CLEAR_S = 3.0  # how long the STAGE CLEAR window stays before the score
 MARGIN = 16
 GAP = 12  # between the gauge, the highway and the panels
 GAUGE_PANEL_W = 74
@@ -142,6 +143,9 @@ class PlayScreen(Screen):
         self._weak: list[tuple[int, int]] = []  # bars to practise, from the last report
         self._weak_i = 0
         self.finished = False
+        self._finish_wall: float | None = (
+            None  # when the song ended: the clear window runs from here
+        )
         super().__init__(screen, config)
 
     # -- layout --------------------------------------------------------------
@@ -301,7 +305,10 @@ class PlayScreen(Screen):
         self.deltas.clear()
         self.highway.hits.clear()
         self.finished = False
+        self._finish_wall = None
         self._report = None
+        if self.audio is not None:
+            voices.shared(voices.STAGE_CLEAR).start_loading(self.audio.sample_rate)
         # Anchor immediately after starting audio; the first audio callback
         # then pins the clock exactly (see _sync_audio).
         if self.audio is not None:
@@ -435,6 +442,25 @@ class PlayScreen(Screen):
             self.notice = "Full speed reached. Nice."
         return faster
 
+    def _say_stage_clear(self) -> None:
+        """The "stage clear" voice, at the volume of the music."""
+        voice = voices.shared(voices.STAGE_CLEAR)
+        if self.audio is not None and voice.pcm is not None and len(voice.pcm):
+            self.audio.play_pcm(voice.pcm, self.config.music_volume / 100)
+
+    def _clearing(self, wall: float) -> bool:
+        """True while the STAGE CLEAR window is up (the score comes after it)."""
+        return (
+            self.finished and self._finish_wall is not None and wall - self._finish_wall < CLEAR_S
+        )
+
+    def skip_clear(self, wall: float) -> bool:
+        """Go straight from the window to the score. False if it was not up."""
+        if not self._clearing(wall):
+            return False
+        self._finish_wall = wall - CLEAR_S
+        return True
+
     def toggle_pause(self) -> None:
         if self.finished:
             return
@@ -461,6 +487,14 @@ class PlayScreen(Screen):
                     running = False
                 elif self.system_event(event):
                     pass
+                elif (
+                    (
+                        event.type == pygame.KEYDOWN
+                        and event.key in (pygame.K_ESCAPE, pygame.K_RETURN, pygame.K_SPACE)
+                    )
+                    or (event.type == pygame.MOUSEBUTTONDOWN and event.button in (1, 3))
+                ) and self.skip_clear(time.perf_counter()):
+                    pass  # the window gave way to the score; nothing else happens
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                     # Esc never throws a run away in one press: it pauses first.
                     if self.finished or self.clock.paused:
@@ -499,6 +533,8 @@ class PlayScreen(Screen):
                     self.highway.register(res.lane, res.judgement, wall)
                 if now >= self.end_time:
                     self.finished = True
+                    self._finish_wall = wall
+                    self._say_stage_clear()
 
             self.draw(now, wall)
             self.present(idle_hide=True)
@@ -547,6 +583,11 @@ class PlayScreen(Screen):
         self._draw_panel(now)
         if self._prep is not None:
             self._draw_preparing()
+        elif self.finished and self._clearing(wall):
+            draw_stage_clear(
+                screen, self.text, self.chart.title, wall - (self._finish_wall or wall),
+                self.config.reduce_motion,
+            )  # fmt: skip
         elif self.finished:
             self._draw_results(now)
         elif self.clock.paused:

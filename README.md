@@ -164,6 +164,15 @@ the bottom is a button: click "Esc back" and it presses Esc. In a song, right-cl
 pauses. Press **F1** to hide the key hints once you know them (only an "F1 keys"
 reminder stays); the choice is remembered.
 
+**Voices.** The first time the menus open each run, a voice says the game's name
+over the music, which dips while it speaks and eases back. When a song ends, a
+second and a half after the last note, a STAGE CLEAR window opens with its own
+voice (about three seconds; Enter, Space, Esc or a click skips it) and then the
+results screen shows the score. The clips are in `drumgame/assets/voice/`; the
+volume follows the music volume.
+
+![Stage clear](docs/img/stageclear.png)
+
 **Menu music.** A track (`drumgame/assets/music/beyond_the_high_score.mp3`) loops
 behind the menus at 60% of the music volume. It comes in half a second after the
 menus go quiet, for example when you come back from a song. When you rest on a
