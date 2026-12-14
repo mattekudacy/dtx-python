@@ -33,6 +33,16 @@ def config_overrides(args) -> dict:
     return overrides
 
 
+def version() -> str:
+    """The installed version, or "dev" when run from a source tree that is not installed."""
+    from importlib import metadata
+
+    try:
+        return metadata.version("drumgame")
+    except metadata.PackageNotFoundError:
+        return "dev"
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="drumgame", description="A rhythm game for electronic drums over MIDI."
@@ -43,6 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="chart .json, .dtx, .gp3/.gp4/.gp5 or MIDI file (.mid); "
         "without one, the song menu opens",
     )
+    p.add_argument("--version", action="version", version=f"{brand.TITLE} {version()}")
     p.add_argument("--config", help="config TOML file (default: ~/.config/drumgame/config.toml)")
     p.add_argument("--port", help="substring of the MIDI input port name to open")
     p.add_argument(
