@@ -120,6 +120,13 @@ PAGES: dict[str, Page] = {
         "Setup",
         (
             Item(
+                "Import songs",
+                "Add songs from a zip file. Zips in your Downloads folder are listed; "
+                "you can also drag one onto the window. Charts go in your songs folder.",
+                action="import",
+                color="green",
+            ),
+            Item(
                 "Calibrate latency",
                 "Hit along to a click for about 25 seconds. The game measures how far your hits "
                 "land from the sound and corrects for it. Do it with the kit.",
