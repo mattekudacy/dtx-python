@@ -20,7 +20,7 @@ tests, tick it off here. IDs are stable, so "do B2" always means the same thing.
 - [x] **A1** CI: tests on Linux, macOS and Windows for every push and pull request
 - [x] **A2** Lint and format with ruff, a type check, both in CI
 - [x] **A3** Diagnostics overlay (F3): frame time, audio callback jitter, clock error, input delay
-- [ ] **A4** README with screenshots and a short GIF of play; an architecture diagram
+- [x] **A4** README with screenshots and a short GIF of play (made by `tools/make_screenshots.py`); an architecture diagram
 - [ ] **A5** Installable with one command (`uv tool install`), then PyPI
 - [ ] **A6** Test coverage report in CI, and a floor so it cannot quietly fall
 - [ ] **A7** Replay-based timing regression test from a recorded MIDI session (**kit** to record)

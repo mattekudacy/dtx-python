@@ -1,0 +1,258 @@
+#!/usr/bin/env python3
+"""Render the README's pictures: screenshots of each screen and a short GIF of play.
+
+    uv run --with pillow python tools/make_screenshots.py          # writes docs/img/
+
+Everything is drawn headless (SDL's dummy video driver) with invented songs and
+generated cover art, so no copyrighted charts or pictures end up in the repo,
+and the game's own config and saved settings are never read. The GIF drives
+the real play screen with a fake clock and scripted hits, one frame at a time,
+so it comes out the same every run. Pillow is only needed for the GIF.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import queue
+import random
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SIZE = (1280, 720)
+
+
+def isolate() -> Path:
+    """Point every config and data location at an empty temp folder, and use SDL's dummy driver."""
+    home = Path(tempfile.mkdtemp(prefix="drumgame-shots-"))
+    os.environ["SDL_VIDEODRIVER"] = "dummy"
+    os.environ["SDL_AUDIODRIVER"] = "dummy"
+    for var in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):
+        os.environ[var] = str(home)
+    return home
+
+
+def make_cover(path: Path, hue: int, letter: str) -> None:
+    """A neon-gradient cover with a big letter, so the song list has something to show."""
+    import pygame
+
+    side = 400
+    surf = pygame.Surface((side, side))
+    for y in range(side):
+        k = y / side
+        surf.fill(
+            (int(30 + 190 * k * hue / 255), int(10 + 60 * (1 - k)), int(80 + 150 * (1 - k))),
+            (0, y, side, 1),
+        )
+    rng = random.Random(hue)
+    for _ in range(7):
+        c = (rng.randint(150, 255), rng.randint(40, 255), rng.randint(150, 255))
+        glow = pygame.Surface((side, side), pygame.SRCALPHA)
+        pygame.draw.circle(
+            glow, (*c, 70), (rng.randint(0, side), rng.randint(0, side)), rng.randint(40, 150)
+        )
+        surf.blit(glow, (0, 0))
+    font = pygame.font.Font(None, 340)
+    img = font.render(letter, True, (255, 240, 255))
+    surf.blit(img, img.get_rect(center=(side // 2, side // 2)))
+    pygame.image.save(surf, str(path))
+
+
+def songs(folder: Path):
+    from drumgame.chart.demo import rock_beat  # noqa: F401  (keeps the import path honest)
+    from drumgame.library import ChartEntry, SongEntry, demo_song
+
+    rows = [
+        ("Neon Skyline", "Violet Circuit", 142, 30, [("Easy", 22), ("Normal", 48), ("Hard", 71)]),
+        ("Afterglow Drive", "Mira Okada", 128, 140, [("Easy", 25), ("Hard", 66)]),
+        (
+            "Static Hearts",
+            "The Low Fidelity",
+            160,
+            210,
+            [("Normal", 55), ("Hard", 82), ("Master", 94)],
+        ),
+        ("Chrome Lullaby", "Kestrel", 96, 90, [("Easy", 15), ("Normal", 38)]),
+        ("Midnight Relay", "Violet Circuit", 174, 270, [("Hard", 78)]),
+        ("Paper Moon", "Sora & the Wires", 110, 180, [("Easy", 28), ("Normal", 52), ("Hard", 69)]),
+    ]
+    out = [demo_song()]
+    for i, (title, artist, bpm, hue, charts) in enumerate(rows):
+        cover = folder / f"cover{i}.png"
+        make_cover(cover, hue, title[0])
+        entries = tuple(
+            ChartEntry(label, folder / f"{i}-{label}.dtx", level) for label, level in charts
+        )
+        out.append(SongEntry(title, artist, entries, folder, cover, None, float(bpm)))
+    return out
+
+
+def scripted_run(screen, until: float, seed: int = 4):
+    """Play `screen` up to song time `until` with scripted hits. Returns a function
+    that advances one frame; the clock and wall time are fake and advance together."""
+    from drumgame.input.events import HitEvent
+
+    rng = random.Random(seed)
+    clock = {"t": 1000.0}
+    screen.clock._time_fn = lambda: clock["t"]
+    screen.clock.start(0.0)
+    plan = []
+    for n in screen.judge.notes:
+        if rng.random() < 0.94:
+            plan.append((n.time + rng.gauss(0.006, 0.02), n.lane))
+    plan.sort()
+    state = {"i": 0}
+
+    def step(dt: float) -> float:
+        clock["t"] += dt
+        now = screen.clock.now()
+        while state["i"] < len(plan) and plan[state["i"]][0] <= now:
+            t, lane = plan[state["i"]]
+            screen.hits.put(HitEvent(clock["t"] - (now - t), lane, 100, "midi"))
+            state["i"] += 1
+        screen._drain_hits(clock["t"])
+        for res in screen.judge.update(now):
+            screen.highway.register(res.lane, res.judgement, clock["t"])
+        if now >= screen.end_time:
+            screen.finished = True
+        return now
+
+    return step, clock
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--out", type=Path, default=ROOT / "docs" / "img")
+    ap.add_argument("--no-gif", action="store_true", help="screenshots only (no Pillow needed)")
+    args = ap.parse_args()
+    home = isolate()
+    args.out.mkdir(parents=True, exist_ok=True)
+
+    import pygame
+
+    pygame.display.init()
+    pygame.font.init()
+
+    from drumgame.chart.demo import rock_beat
+    from drumgame.config import load_config
+    from drumgame.game.display import open_display
+    from drumgame.game.judge import Judgement
+    from drumgame.game.pages import PAGES
+    from drumgame.game.screens.hub import HubScreen, Status
+    from drumgame.game.screens.menu import MenuScreen
+    from drumgame.game.screens.play import PlayScreen
+    from drumgame.game.screens.settings import SettingsScreen
+    from drumgame.game.screens.warmup import WarmupScreen
+    from drumgame.input.keyboard_in import KeyboardInput
+    from drumgame.scores import Best, Scores
+
+    config = load_config()
+    config.metronome = False  # no "no audio device" warning in the pictures
+    surface = open_display(*SIZE, False)
+
+    def save(name: str) -> None:
+        pygame.image.save(surface, str(args.out / name))
+        print("wrote", args.out / name)
+
+    # main menu and training page
+    status = Status("MIDI: TD-17", True, -12.0, True)
+    for page, name in (("main", "menu.png"), ("training", "training.png")):
+        hub = HubScreen(surface, config, PAGES[page], lambda: status)
+        hub.selected = 1 if page == "main" else 0
+        hub.draw(2.0)
+        save(name)
+
+    # song list
+    folder = home / "songs"
+    folder.mkdir()
+    library = songs(folder)
+    scores = Scores(home / "scores.json")
+    scores.record(library[1].charts[2].path, Best(48210, 0.947, "A", 312))
+    scores.record(library[1].charts[0].path, Best(30100, 0.88, "B", 180))
+    scores.record(library[3].charts[1].path, Best(52000, 0.97, "S", 400))
+    menu = MenuScreen(surface, config, library, scores, None, str(folder))
+    menu.selected = menu.songs.index(library[1])
+    menu.chart_index[library[1]] = 2
+    menu.draw(2.0)
+    save("songs.png")
+
+    # play, paused, results
+    hits: queue.Queue = queue.Queue()
+    chart = rock_beat(bars=8, bpm=120)
+    play = PlayScreen(surface, chart, config, hits, KeyboardInput(hits, {}), "MIDI: TD-17", True)
+    play.start()
+    step, clock = scripted_run(play, 99)
+    now = 0.0
+    while now < 6.4:
+        now = step(1 / 60)
+    play.highway.register("snare", Judgement.PERFECT, clock["t"], 0.0)
+    play.draw(now, clock["t"])
+    save("play.png")
+    play.toggle_pause()
+    play.draw(now, clock["t"])
+    save("pause.png")
+    play.toggle_pause()
+    while now < play.end_time + 0.1:
+        now = step(1 / 30)
+    play.draw(now, clock["t"])
+    save("results.png")
+
+    # settings and warm-ups
+    settings = SettingsScreen(surface, config)
+    settings.row = 5
+    settings.draw(2.0)
+    save("settings.png")
+    warm = WarmupScreen(surface, config)
+    warm.row = 4
+    warm.draw(2.0)
+    save("warmups.png")
+
+    if not args.no_gif:
+        make_gif(args.out / "play.gif", config, hits)
+    return 0
+
+
+def make_gif(path: Path, config, hits) -> None:
+    """A few seconds of the play screen, from scripted hits, as an animated GIF."""
+    import pygame
+    from PIL import Image
+
+    from drumgame.chart.demo import rock_beat
+    from drumgame.game.display import open_display
+    from drumgame.game.screens.play import PlayScreen
+    from drumgame.input.keyboard_in import KeyboardInput
+
+    surface = open_display(800, 450, False)
+    play = PlayScreen(
+        surface,
+        rock_beat(bars=8, bpm=120),
+        config,
+        hits,
+        KeyboardInput(hits, {}),
+        "MIDI: TD-17",
+        True,
+    )
+    play.start()
+    step, clock = scripted_run(play, 99, seed=9)
+    fps, seconds, warmup = 16, 7, 3.0
+    now = 0.0
+    while now < warmup:  # let the combo and score build before the first frame
+        now = step(1 / 60)
+    frames = []
+    for _ in range(fps * seconds):
+        for _ in range(4):  # judge in small steps, draw once
+            now = step(1 / fps / 4)
+        play.draw(now, clock["t"])
+        raw = pygame.image.tobytes(surface, "RGB")
+        frames.append(
+            Image.frombytes("RGB", surface.get_size(), raw).quantize(128, dither=Image.Dither.NONE)
+        )
+    frames[0].save(
+        path, save_all=True, append_images=frames[1:], duration=1000 // fps, loop=0, optimize=True
+    )
+    print("wrote", path, f"{path.stat().st_size / 1e6:.1f} MB")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -3,13 +3,37 @@
 A DTXMania-style rhythm game for electronic drums, in Python. Notes fall down
 one lane per pad; you hit the pads in time. Input is MIDI (built around a
 Roland TD-17), with the computer keyboard as a full fallback so it is playable
-with no kit.
+with no kit. Pure Python: pygame for the screen, miniaudio for sound, numpy for
+the maths.
 
-Status: early. There is one play screen, a built-in rock beat, a metronome,
-judging and scoring, learn mode (map your pads), latency calibration, backing
-audio, importers for MIDI files, Guitar Pro files and DTXMania `.dtx` charts, a
-practice mode (slow down, loop a section), a song menu and a diagnostics
-overlay. Not built yet: much beyond that.
+![Playing the built-in rock beat](docs/img/play.gif)
+
+| | |
+|---|---|
+| ![Song selection](docs/img/songs.png) | ![Results](docs/img/results.png) |
+| Song selection: art, search, sort, stars, best scores | Results: timing histogram, each drum, where you missed |
+| ![Main menu](docs/img/menu.png) | ![Training](docs/img/training.png) |
+| The main menu | Training: practise, speed trainer, weak spots, warm-ups |
+
+(The pictures are made by `tools/make_screenshots.py` from invented songs, so no
+copyrighted charts are in the repository.)
+
+**What it does**
+
+- Plays DTXMania `.dtx` charts (with `set.def` packs and backing tracks), MIDI
+  files, Guitar Pro 3-5 files, and its own JSON charts.
+- Judges your hits against a song clock locked to the sound card's sample
+  counter, so the music and the judging cannot drift apart over a long song.
+- Calibrates latency from your own hits, and learns which MIDI note each pad sends.
+- Practice tools: slow a song down (time-stretched, not just slowed), loop bars,
+  a speed trainer that climbs as you play cleanly, weak-spot practice from your
+  last run, and chart-free warm-ups (rolls, paradiddles, a pad check).
+- A results screen that shows how early or late you play, per drum and per bar.
+- Hit sounds for keyboard players, volumes, a settings screen, and a diagnostics
+  overlay (`F3`) that shows frame times, input delay and clock error.
+- A synthwave-styled menu, song list and play screen, all drawn in pygame.
+
+Not built yet: see [ROADMAP.md](ROADMAP.md).
 
 ## Setup (Arch Linux)
 
@@ -383,6 +407,44 @@ chips are ignored.
 The MIDI importer reads channel 10 using the General MIDI drum map, keeps the
 file's own tick resolution, and prints a warning for notes it cannot map or
 for files with nothing on channel 10.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    subgraph input
+        MIDI[MIDI pads<br/>midi_in] --> Q[(hit queue)]
+        KEY[keyboard<br/>keyboard_in] --> Q
+    end
+    subgraph charts
+        IMP[importers<br/>dtx, midi, guitarpro] --> CH[Chart<br/>ticks + tempo map]
+        WARM[warm-ups<br/>built in code] --> CH
+    end
+    CH --> NOTES[timed notes]
+    subgraph play ["play screen"]
+        Q --> J[Judge]
+        NOTES --> J
+        CLK[song clock] --> J
+        J --> HW[highway + panel]
+        J --> REP[report -> results]
+    end
+    AUD[audio engine<br/>miniaudio callback] -- "sample counter" --> CLK
+    PROG[program: click + music<br/>mixed up front] --> AUD
+    SND[hit sounds] --> AUD
+    MENU[hubs, song list, settings<br/>on a Session] --> J
+```
+
+The one idea worth knowing: the click and the backing song are mixed into a
+single buffer before the song starts, and the sound card's callback reports
+which sample it is playing. The song clock follows that, so a long song cannot
+drift. Hits are stamped when they arrive (in the MIDI callback thread, or once
+per frame for the keyboard) and converted to song time, so the frame rate does
+not matter. The rest is screens drawn on top of that.
+
+Folders: `drumgame/chart` (model, importers, timing, warm-ups), `drumgame/input`,
+`drumgame/game` (clock, audio, judge, highway, practice, report, theme) with
+`game/screens` (one class per screen), and `main.py`, which owns the window,
+MIDI and audio for the whole session.
 
 ## Credits
 
