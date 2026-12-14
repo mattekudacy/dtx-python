@@ -6,10 +6,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from drumgame.config import Config
+from drumgame.config import HIT_SOUND_MODES, Config
 from drumgame.lanes import LANES, LAYOUTS
 
 OFFSET_RANGE = (-500, 500)
+VOLUMES = ("music_volume", "click_volume", "hit_volume")
 SCROLL_RANGE = (0.5, 4.0)
 # Keys the game itself uses: pause and quit, restart, fullscreen, the overlay,
 # and the practice keys. Drum keys cannot take these.
@@ -26,6 +27,10 @@ class Settings:
     reduce_motion: bool
     keyboard: dict[str, str] = field(default_factory=dict)  # key name -> lane
     diagnostics: bool = False
+    music_volume: int = 100
+    click_volume: int = 100
+    hit_volume: int = 80
+    hit_sounds: str = "keyboard"
 
     @classmethod
     def from_config(cls, config: Config) -> Settings:
@@ -36,6 +41,10 @@ class Settings:
             config.reduce_motion,
             dict(config.keyboard),
             config.diagnostics,
+            config.music_volume,
+            config.click_volume,
+            config.hit_volume,
+            config.hit_sounds,
         )
 
     def copy(self) -> Settings:
@@ -46,6 +55,10 @@ class Settings:
             self.reduce_motion,
             dict(self.keyboard),
             self.diagnostics,
+            self.music_volume,
+            self.click_volume,
+            self.hit_volume,
+            self.hit_sounds,
         )
 
     def step_offset(self, direction: int, big: bool = False) -> None:
@@ -60,6 +73,18 @@ class Settings:
     def step_layout(self, direction: int) -> None:
         names = sorted(LAYOUTS)
         self.layout = names[(names.index(self.layout) + direction) % len(names)]
+
+    def step_volume(self, which: str, direction: int, big: bool = False) -> None:
+        """Change `music_volume`, `click_volume` or `hit_volume` by 5 (20 when big)."""
+        if which not in VOLUMES:
+            raise KeyError(which)
+        value = getattr(self, which) + direction * (20 if big else 5)
+        setattr(self, which, max(0, min(100, value)))
+
+    def step_hit_sounds(self, direction: int) -> None:
+        self.hit_sounds = HIT_SOUND_MODES[
+            (HIT_SOUND_MODES.index(self.hit_sounds) + direction) % len(HIT_SOUND_MODES)
+        ]
 
     def toggle_diagnostics(self) -> None:
         self.diagnostics = not self.diagnostics
@@ -96,8 +121,14 @@ class Settings:
         """The saved.json sections that differ from `original`, each holding only
         what changed (the keyboard as a whole map)."""
         out: dict[str, dict[str, Any]] = {}
+        audio: dict[str, Any] = {}
         if self.offset_ms != original.offset_ms:
-            out["audio"] = {"offset_ms": self.offset_ms}
+            audio["offset_ms"] = self.offset_ms
+        for key in (*VOLUMES, "hit_sounds"):
+            if getattr(self, key) != getattr(original, key):
+                audio[key] = getattr(self, key)
+        if audio:
+            out["audio"] = audio
         video: dict[str, Any] = {}
         if self.scroll_seconds != original.scroll_seconds:
             video["scroll_seconds"] = self.scroll_seconds

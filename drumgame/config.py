@@ -16,6 +16,7 @@ from drumgame.saved import load_saved
 
 # The UI scales to the window, but below this the text is too small to read.
 MIN_WIDTH, MIN_HEIGHT = 640, 360
+HIT_SOUND_MODES = ("keyboard", "always", "off")
 
 
 def user_config_path() -> Path:
@@ -54,6 +55,10 @@ class Config:
     reduce_motion: bool
     layout: Layout
     diagnostics: bool = False
+    music_volume: int = 100
+    click_volume: int = 100
+    hit_volume: int = 80
+    hit_sounds: str = "keyboard"
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Config:
@@ -73,6 +78,14 @@ class Config:
             raise ValueError("video.ui_scale must be between 0.5 and 2.0")
         if float(video["scroll_seconds"]) <= 0:
             raise ValueError("video.scroll_seconds must be positive")
+        volumes = {}
+        for key, default in (("music_volume", 100), ("click_volume", 100), ("hit_volume", 80)):
+            volumes[key] = int(audio.get(key, default))
+            if not 0 <= volumes[key] <= 100:
+                raise ValueError(f"audio.{key} must be between 0 and 100")
+        hit_sounds = str(audio.get("hit_sounds", "keyboard"))
+        if hit_sounds not in HIT_SOUND_MODES:
+            raise ValueError(f"audio.hit_sounds must be one of {list(HIT_SOUND_MODES)}")
         layout = LAYOUTS[video["layout"]]
         if video.get("lane_order"):
             layout = layout.with_order(tuple(video["lane_order"]))
@@ -96,6 +109,10 @@ class Config:
             reduce_motion=bool(video["reduce_motion"]),
             layout=layout,
             diagnostics=bool(video.get("diagnostics", False)),
+            music_volume=volumes["music_volume"],
+            click_volume=volumes["click_volume"],
+            hit_volume=volumes["hit_volume"],
+            hit_sounds=hit_sounds,
         )
 
 
@@ -129,6 +146,14 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
 def _apply_saved_settings(data: dict[str, Any], saved: dict[str, Any]) -> None:
     """What the settings screen saves. Values that do not make sense are ignored,
     so a hand-edited saved.json cannot stop the game from starting."""
+    audio = saved.get("audio")
+    if isinstance(audio, dict):
+        for key in ("music_volume", "click_volume", "hit_volume"):
+            value = audio.get(key)
+            if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 100:
+                data["audio"][key] = value
+        if audio.get("hit_sounds") in HIT_SOUND_MODES:
+            data["audio"]["hit_sounds"] = audio["hit_sounds"]
     video = saved.get("video")
     if isinstance(video, dict):
         scroll = video.get("scroll_seconds")

@@ -257,6 +257,8 @@ class PlayScreen(Screen):
             [(t / speed, accent) for t, accent in clicks],
             self._music_at(speed),
             offset_s / speed,
+            self.config.music_volume / 100,
+            self.config.click_volume / 100,
         )
         audio.load(program, self.lead_in / speed, speed)
 
@@ -499,6 +501,7 @@ class PlayScreen(Screen):
             except queue.Empty:
                 return
             self.diagnostics.input_delay(wall - hit.time)
+            self._hit_sound(hit)
             lane = self.layout.resolve(hit.lane)
             if lane is None:
                 continue
@@ -509,6 +512,13 @@ class PlayScreen(Screen):
             self.highway.register(lane, res.judgement, wall, res.delta_s)
             if res.delta_s is not None:
                 self.deltas.append(res.delta_s)
+
+    def _hit_sound(self, hit: HitEvent) -> None:
+        """The drum sound for a hit, if the settings ask for one for this source."""
+        mode = self.config.hit_sounds
+        if self.audio is None or mode == "off" or (mode == "keyboard" and hit.source != "keyboard"):
+            return
+        self.audio.play_sound(hit.lane, self.config.hit_volume / 100)
 
     # -- drawing -------------------------------------------------------------
 

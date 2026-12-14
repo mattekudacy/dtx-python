@@ -191,7 +191,7 @@ def test_window_close_is_reported(screen_env):
 def test_screen_rebinds_a_key_and_refuses_reserved_ones(screen_env):
     build, press, pg = screen_env
     s = build()
-    press(*([pg.K_DOWN] * 5), pg.K_RETURN)  # open the key map
+    press(*([pg.K_DOWN] * 9), pg.K_RETURN)  # open the key map (the last row)
     press(*([pg.K_DOWN] * 3), pg.K_RETURN)  # lane 3 is the snare; wait for its key
     press(pg.K_ESCAPE)  # cancels the capture, not the page
     press(pg.K_RETURN)  # wait again
@@ -211,7 +211,7 @@ def test_screen_rebinds_a_key_and_refuses_reserved_ones(screen_env):
 def test_screen_unbinds_with_backspace_and_draws_every_state(screen_env):
     build, press, pg = screen_env
     s = build()
-    for row in range(6):
+    for row in range(10):
         s.row = row
         s.draw(1.0)
     s.keys_open = True
