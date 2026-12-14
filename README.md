@@ -325,6 +325,12 @@ make it `Always` (pads too) or `Off`. The same screen sets the volume of the mus
 click and the hit sounds, 0 to 100 (Shift steps by 20). In `config.toml` they are
 `audio.music_volume`, `audio.click_volume`, `audio.hit_volume` and `audio.hit_sounds`.
 
+The menus make small sounds too (a tick when you move, a chime when you choose,
+a falling blip for back, a low buzz for something that is not available), at
+**Menu sound volume** in Settings (`audio.menu_volume`, 0 is silent). The cards slide in
+when a page opens and the chosen card glides out; **Reduce motion** turns that
+and the moving grid off.
+
 A hit sound starts on the next audio buffer after the game sees the key, so it can
 trail the key by a frame and a buffer. That does not affect scoring, only how it feels.
 

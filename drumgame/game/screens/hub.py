@@ -57,6 +57,9 @@ class HubScreen(Screen):
         self.quit_requested = False  # the window was closed
         self._message = ""
         self._message_until = 0.0
+        self._born: float | None = None  # when the page opened, for the slide-in
+        self._last: float | None = None
+        self._pull: dict[int, float] = {}  # how far out each card is slid, 0 to 1
         super().__init__(screen, config)
 
     def arrange(self) -> None:
@@ -71,6 +74,7 @@ class HubScreen(Screen):
     def move(self, delta: int) -> None:
         n = len(self.page.items)
         self.selected = (self.selected + delta) % n
+        self.sounds.move()
 
     def show_message(self, message: str, seconds: float = MESSAGE_S) -> None:
         self._message = message
@@ -81,7 +85,9 @@ class HubScreen(Screen):
         item = self.item
         if not item.enabled:
             self.show_message(f"{item.label} is not built yet.")
+            self.sounds.deny()
             return None
+        self.sounds.select()
         return item
 
     # -- running -------------------------------------------------------------
@@ -91,6 +97,7 @@ class HubScreen(Screen):
         back (None). Closing the window also returns None, with quit_requested set."""
         frame_clock = pygame.time.Clock()
         started = time.perf_counter()
+        self._born = None  # the cards slide in again each time the page is shown
         result: Item | None = None
         running = True
         while running:
@@ -104,6 +111,7 @@ class HubScreen(Screen):
                     key = event.key
                     if key in (pygame.K_ESCAPE, pygame.K_BACKSPACE):
                         running = False
+                        self.sounds.back()
                     elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
                         result = self.choose()
                         running = result is None
@@ -132,8 +140,10 @@ class HubScreen(Screen):
                     continue
                 if event.type == pygame.KEYDOWN:
                     if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_y):
+                        self.sounds.select()
                         return True
                     if event.key in (pygame.K_ESCAPE, pygame.K_n, pygame.K_BACKSPACE):
+                        self.sounds.back()
                         return False
             now = time.perf_counter()
             self.draw(now)
@@ -148,16 +158,23 @@ class HubScreen(Screen):
     def draw(self, now: float) -> None:
         screen, px = self.screen, self.px
         w, _h = screen.get_size()
-        self.backdrop.draw(screen, now)
+        still = self.config.reduce_motion
+        self.backdrop.draw(screen, 0.0 if still else now)
         self._draw_header(now)
         top = px(170)
         pitch = px(CARD_H + CARD_GAP)
+        if self._born is None:
+            self._born = now
+        dt = 0.0 if self._last is None else now - self._last
+        self._last = now
         for i, item in enumerate(self.page.items):
+            target = 1.0 if i == self.selected else 0.0
+            pull = target if still else theme.approach(self._pull.get(i, 0.0), target, dt)
+            self._pull[i] = pull
+            slide = 1.0 if still else theme.entrance(now, self._born, i)
+            rect = pygame.Rect(px(MARGIN + 20), top + i * pitch, px(CARD_W), px(CARD_H))
             self._draw_card(
-                item,
-                i == self.selected,
-                pygame.Rect(px(MARGIN + 20), top + i * pitch, px(CARD_W), px(CARD_H)),
-                now,
+                item, i == self.selected, rect.move(-round(px(90) * (1 - slide)), 0), now, pull
             )
         panel = pygame.Rect(
             px(MARGIN + CARD_W + 110),
@@ -197,10 +214,12 @@ class HubScreen(Screen):
             max(2, px(3)),
         )
 
-    def _draw_card(self, item: Item, chosen: bool, rect: pygame.Rect, now: float) -> None:
+    def _draw_card(
+        self, item: Item, chosen: bool, rect: pygame.Rect, now: float, pull: float | None = None
+    ) -> None:
         screen, text, px = self.screen, self.text, self.px
+        rect = rect.move(round(px(SLIDE) * (float(chosen) if pull is None else pull)), 0)
         if chosen:
-            rect = rect.move(px(SLIDE), 0)
             theme.neon_card(
                 screen, rect, theme.CYAN, px(SKEW), 0.7 + 0.3 * theme.pulse(now), max(2, px(3))
             )

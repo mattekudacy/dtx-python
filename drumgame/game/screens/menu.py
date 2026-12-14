@@ -68,6 +68,9 @@ class MenuScreen(Screen):
         self._preview_started = False
         self._decoded: tuple[int, Any] | None = None
         self.refresh()
+        self._focus = float(self.selected)  # eases toward `selected`, so the fan glides
+        self._born: float | None = None  # when the list opened, for the slide-in
+        self._last: float | None = None
         super().__init__(screen, config)
 
     def arrange(self) -> None:
@@ -100,12 +103,17 @@ class MenuScreen(Screen):
 
     def move(self, delta: int) -> None:
         if self.songs:
+            before = self.selected
             self.selected = max(0, min(len(self.songs) - 1, self.selected + delta))
+            if self.selected != before:
+                self.sounds.move()
 
     def choose_chart(self, delta: int) -> None:
         song = self.song
         if song is not None:
             self.chart_index[song] = (self.chart + delta) % len(song.charts)
+            if len(song.charts) > 1:
+                self.sounds.move()
 
     def type_char(self, ch: str) -> None:
         """Add a typed character to the search."""
@@ -134,6 +142,7 @@ class MenuScreen(Screen):
     def cycle_sort(self) -> None:
         self.sort_mode = next_sort(self.sort_mode)
         self.refresh()
+        self.sounds.move()
 
     def show_message(self, message: str, seconds: float = 6.0) -> None:
         """A line of warning text along the bottom, for a few seconds."""
@@ -150,6 +159,7 @@ class MenuScreen(Screen):
         """Show the list until a chart is chosen (returned) or the player leaves (None)."""
         frame_clock = pygame.time.Clock()
         started = time.perf_counter()
+        self._born = None  # the cards slide in again each time the list is shown
         pygame.key.set_repeat(350, 45)  # holding up or down scrolls
         result = None
         try:
@@ -166,9 +176,12 @@ class MenuScreen(Screen):
                         key = event.key
                         if key == pygame.K_ESCAPE:
                             running = self.clear_query()  # Esc clears a search first
+                            self.sounds.back()
                         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                             result = self.choice()
                             running = result is None
+                            if result is not None:
+                                self.sounds.select()
                         elif key == pygame.K_UP:
                             self.move(-1)
                         elif key == pygame.K_DOWN:
@@ -294,7 +307,15 @@ class MenuScreen(Screen):
     def draw(self, now: float) -> None:
         screen, text, px = self.screen, self.text, self.px
         w, h = screen.get_size()
-        self.backdrop.draw(screen, now)
+        still = self.config.reduce_motion
+        self.backdrop.draw(screen, 0.0 if still else now)
+        if self._born is None:
+            self._born = now
+        dt = 0.0 if self._last is None else now - self._last
+        self._last = now
+        self._focus = (
+            float(self.selected) if still else theme.approach(self._focus, self.selected, dt)
+        )
         self._draw_header()
         self._draw_art(now)
         self._draw_best()
@@ -498,8 +519,16 @@ class MenuScreen(Screen):
         for i in order:
             song = self.songs[i]
             d = abs(i - self.selected)
-            shift = round(px(SLIDE) * max(0.0, 1 - d / 4.5))
-            rect = pygame.Rect(right - width - shift, top + (i - first) * pitch, width, px(CARD_H))
+            shift = round(px(SLIDE) * max(0.0, 1 - abs(i - self._focus) / 4.5))
+            slide = (
+                1.0
+                if self.config.reduce_motion
+                else theme.entrance(now, self._born or now, i - first, 0.04)
+            )
+            away = round(px(160) * (1 - slide))  # cards arrive from the right
+            rect = pygame.Rect(
+                right - width - shift + away, top + (i - first) * pitch, width, px(CARD_H)
+            )
             chart_i = min(self.chart_index.get(song, 0), len(song.charts) - 1)
             chart = song.charts[chart_i]
             cleared = any(self.scores.best(c.path) is not None for c in song.charts)

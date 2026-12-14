@@ -57,7 +57,7 @@ Build in this order:
 - [x] **M5** Setup page: calibrate, learn pads, reset saved settings (with a confirm), diagnostics toggle, and the settings screen (B5)
 - [x] **M6** Restyle the play, pause and results screens to match, so the game does not change look when a song starts
 - [x] **M7** Warm-ups: built-in exercises that need no chart (metronome with pad-by-pad check, single-stroke rolls, paradiddles at a chosen BPM)
-- [ ] **M8** Menu sounds and motion: move and select sounds (needs the mixer from B4), slide and glow transitions
+- [x] **M8** Menu sounds and motion: move and select sounds (needs the mixer from B4), slide and glow transitions
 
 Order of work: M1, M2, M3, then B5 (settings), then B3 and M7 (speed trainer and
 warm-ups into Training), M4 and M5 filled in as their parts exist, M6, M8.

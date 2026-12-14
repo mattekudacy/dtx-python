@@ -7,6 +7,7 @@ import pygame
 from drumgame.config import Config
 from drumgame.game import ui
 from drumgame.game.display import current_surface, open_display
+from drumgame.game.ui_sounds import SILENT, UiSounds
 
 
 class Screen:
@@ -15,6 +16,7 @@ class Screen:
 
     def __init__(self, screen: pygame.Surface, config: Config) -> None:
         self.config = config
+        self.sounds: UiSounds = SILENT  # menu sounds; the session swaps in the real ones
         self.fullscreen = bool(screen.get_flags() & pygame.FULLSCREEN)
         self.set_screen(screen)
 

@@ -35,10 +35,12 @@ class WarmupScreen(Screen):
 
     def move(self, delta: int) -> None:
         self.row = (self.row + delta) % len(EXERCISES)
+        self.sounds.move()
 
     def change_bpm(self, delta: int) -> None:
         name = self.exercise.name
         self.bpm[name] = clamp_bpm(self.bpm[name] + delta)
+        self.sounds.move()
 
     def choice(self) -> tuple[str, int]:
         return self.exercise.name, self.bpm[self.exercise.name]
@@ -64,6 +66,7 @@ class WarmupScreen(Screen):
                         step = 10 if event.mod & pygame.KMOD_SHIFT else 1
                         if key == pygame.K_ESCAPE:
                             running = False
+                            self.sounds.back()
                         elif key == pygame.K_UP:
                             self.move(-1)
                         elif key == pygame.K_DOWN:
@@ -75,6 +78,7 @@ class WarmupScreen(Screen):
                         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
                             result = self.choice()
                             running = False
+                            self.sounds.select()
                 self.draw(wall)
                 pygame.display.flip()
                 clock.tick(60)
@@ -87,7 +91,7 @@ class WarmupScreen(Screen):
     def draw(self, now: float) -> None:
         screen, text, px = self.screen, self.text, self.px
         w, h = screen.get_size()
-        self.backdrop.draw(screen, now)
+        self.backdrop.draw(screen, 0.0 if self.config.reduce_motion else now)
         x = px(MARGIN)
         r = text.draw(screen, "WARM-UPS", ui.VALUE, (x, px(44)), theme.TEXT_GLOW, display=True)
         line_y = r.bottom + px(6)

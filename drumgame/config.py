@@ -59,6 +59,7 @@ class Config:
     click_volume: int = 100
     hit_volume: int = 80
     hit_sounds: str = "keyboard"
+    menu_volume: int = 50
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Config:
@@ -79,7 +80,12 @@ class Config:
         if float(video["scroll_seconds"]) <= 0:
             raise ValueError("video.scroll_seconds must be positive")
         volumes = {}
-        for key, default in (("music_volume", 100), ("click_volume", 100), ("hit_volume", 80)):
+        for key, default in (
+            ("music_volume", 100),
+            ("click_volume", 100),
+            ("hit_volume", 80),
+            ("menu_volume", 50),
+        ):
             volumes[key] = int(audio.get(key, default))
             if not 0 <= volumes[key] <= 100:
                 raise ValueError(f"audio.{key} must be between 0 and 100")
@@ -113,6 +119,7 @@ class Config:
             click_volume=volumes["click_volume"],
             hit_volume=volumes["hit_volume"],
             hit_sounds=hit_sounds,
+            menu_volume=volumes["menu_volume"],
         )
 
 
@@ -148,7 +155,7 @@ def _apply_saved_settings(data: dict[str, Any], saved: dict[str, Any]) -> None:
     so a hand-edited saved.json cannot stop the game from starting."""
     audio = saved.get("audio")
     if isinstance(audio, dict):
-        for key in ("music_volume", "click_volume", "hit_volume"):
+        for key in ("music_volume", "click_volume", "hit_volume", "menu_volume"):
             value = audio.get(key)
             if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 100:
                 data["audio"][key] = value

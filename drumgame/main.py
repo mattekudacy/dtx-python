@@ -11,6 +11,7 @@ from pathlib import Path
 
 from drumgame.chart.model import Chart
 from drumgame.config import Config, load_config
+from drumgame.game.ui_sounds import UiSounds
 from drumgame.input.mapping import Debouncer
 from drumgame.input.midi_in import MidiInput, list_input_ports
 
@@ -239,6 +240,7 @@ class Session:
         self.hits: queue.Queue = queue.Queue()
         self.midi: MidiInput | None = None
         self.audio = open_audio(config)
+        self.sounds = UiSounds(self.audio, lambda: self.config.menu_volume)
         self.screen = open_display(config.width, config.height, config.fullscreen)
         pygame.display.set_caption(caption)
         self.status = ""
@@ -484,6 +486,7 @@ def run_warmups(session: Session, state: dict) -> str:
     picker = state.get("warmups")
     if picker is None:
         picker = state["warmups"] = WarmupScreen(session.surface, session.config)
+        picker.sounds = session.sounds
     elif picker.screen is not session.surface:
         picker.set_screen(session.surface)
     while (choice := picker.run()) is not None:
@@ -503,6 +506,7 @@ def run_settings(session: Session) -> str:
     from drumgame.game.screens.settings import SettingsScreen
 
     screen = SettingsScreen(session.surface, session.config)
+    screen.sounds = session.sounds
     changes = screen.run()
     if screen.quit_requested:
         session.quit_requested = True
@@ -545,6 +549,7 @@ def menu(config: Config, args) -> int:
                 session.audio, str(root),
             )  # fmt: skip
         screen = state["songs"]
+        screen.sounds = session.sounds
         if screen.screen is not session.surface:  # the window changed while away
             screen.set_screen(session.surface)
         return screen
@@ -578,6 +583,7 @@ def menu(config: Config, args) -> int:
                 hub = hubs[page.id] = HubScreen(
                     session.surface, session.config, page, lambda: state["status"]
                 )
+                hub.sounds = session.sounds
             elif hub.screen is not session.surface:
                 hub.set_screen(session.surface)
             item = hub.run()

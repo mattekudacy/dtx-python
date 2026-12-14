@@ -71,7 +71,48 @@ def _tone(lane: str, rate: int, seed: int) -> np.ndarray:
     raise KeyError(lane)
 
 
+UI_SOUNDS = ("move", "select", "back", "deny")
+UI_PEAK = 0.5
+
+
+def _blip(rate: int, seconds: float, f_start: float, f_end: float, decay: float) -> np.ndarray:
+    """A short sine glide with a 3 ms attack, so it starts without a click."""
+    n = int(rate * seconds)
+    t = np.arange(n) / rate
+    freq = np.linspace(f_start, f_end, n)
+    wave = np.sin(2 * np.pi * np.cumsum(freq) / rate) * np.exp(-t * decay)
+    attack = min(n, max(1, int(rate * 0.003)))
+    wave[:attack] *= np.linspace(0.0, 1.0, attack)
+    release = min(n, max(1, int(rate * 0.004)))  # and a short fade out, so it ends without a click
+    wave[-release:] *= np.linspace(1.0, 0.0, release)
+    return wave
+
+
+def _ui_tone(name: str, rate: int) -> np.ndarray:
+    if name == "move":
+        return _blip(rate, 0.035, 1500, 1300, 90)
+    if name == "select":
+        first = _blip(rate, 0.07, 880, 880, 30)
+        second = _blip(rate, 0.12, 1320, 1320, 26)
+        out = np.zeros(len(first) + len(second) - int(rate * 0.02))
+        out[: len(first)] += first
+        out[len(first) - int(rate * 0.02) :] += second
+        return out
+    if name == "back":
+        return _blip(rate, 0.09, 900, 520, 35)
+    if name == "deny":
+        low = _blip(rate, 0.11, 150, 130, 25)
+        return low + _blip(rate, 0.11, 450, 390, 25) / 3  # a third harmonic: buzzier
+    raise KeyError(name)
+
+
 def synth(lane: str, rate: int) -> np.ndarray:
+    """The sound for `lane` (or a menu sound name) as (frames, 2) int16 at `rate`."""
+    if lane in UI_SOUNDS:
+        mono = _ui_tone(lane, rate)
+        mono = mono * (UI_PEAK / max(1e-9, float(np.abs(mono).max())))
+        pcm = np.round(mono * 32767).astype(np.int16)
+        return np.repeat(pcm[:, None], 2, axis=1)
     """The sound for `lane` as (frames, 2) int16 at `rate`."""
     if lane not in LANES:
         raise KeyError(lane)

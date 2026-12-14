@@ -20,9 +20,15 @@ ROW_GAP = 12
 ROW_W = 760
 SKEW = 20
 ROWS = (
-    "offset", "scroll", "layout", "motion", "diag", "music", "click", "hits", "hitmode", "keys",
+    "offset", "scroll", "layout", "motion", "diag",
+    "music", "click", "hits", "hitmode", "menu", "keys",
 )  # fmt: skip
-VOLUME_ROWS = {"music": "music_volume", "click": "click_volume", "hits": "hit_volume"}
+VOLUME_ROWS = {
+    "music": "music_volume",
+    "click": "click_volume",
+    "hits": "hit_volume",
+    "menu": "menu_volume",
+}
 LABELS = {
     "offset": "Audio offset",
     "scroll": "Scroll speed",
@@ -33,6 +39,7 @@ LABELS = {
     "click": "Click volume",
     "hits": "Hit sound volume",
     "hitmode": "Hit sounds",
+    "menu": "Menu sound volume",
     "keys": "Keyboard keys",
 }
 HELP = {
@@ -49,6 +56,7 @@ HELP = {
     "hits": "How loud the drum sounds are when you hit a key, 0 to 100.",
     "hitmode": "Keyboard: only keys make a sound, since an e-kit already makes its own. "
     "Always: pads too. Off: silence.",
+    "menu": "How loud the small sounds are when you move around the menus. 0 is silent.",
     "keys": "Which keyboard key plays which lane, for playing without a kit. Enter to change.",
 }
 
@@ -81,6 +89,7 @@ class SettingsScreen(Screen):
 
     def adjust(self, direction: int, big: bool = False) -> None:
         name = ROWS[self.row]
+        self.sounds.move()
         if name == "offset":
             self.values.step_offset(direction, big)
         elif name == "scroll":
@@ -103,8 +112,10 @@ class SettingsScreen(Screen):
             note = self.values.assign(LANES[self.lane], name)
         except ValueError as exc:
             self.show_message(f"Not that one: {exc}.")
+            self.sounds.deny()
             return
         self.capturing = False
+        self.sounds.select()
         self.show_message(f"{LANES[self.lane].replace('_', ' ')} is now {name}"
                           + (f" ({note}, now unbound)" if note else ""))  # fmt: skip
 
@@ -112,18 +123,24 @@ class SettingsScreen(Screen):
         if self.capturing:
             if key == pygame.K_ESCAPE:
                 self.capturing = False
+                self.sounds.back()
             else:
                 self.bind(key)
         elif key == pygame.K_ESCAPE:
             self.keys_open = False
+            self.sounds.back()
         elif key == pygame.K_UP:
             self.lane = (self.lane - 1) % len(LANES)
+            self.sounds.move()
         elif key == pygame.K_DOWN:
             self.lane = (self.lane + 1) % len(LANES)
+            self.sounds.move()
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             self.capturing = True
+            self.sounds.select()
         elif key in (pygame.K_BACKSPACE, pygame.K_DELETE):
             self.values.clear(LANES[self.lane])
+            self.sounds.back()
 
     def run(self, max_seconds: float | None = None) -> dict:
         """Show the screen until the player leaves. Returns the sections to save
@@ -147,10 +164,13 @@ class SettingsScreen(Screen):
                             self._keys_event(key)
                         elif key == pygame.K_ESCAPE:
                             running = False
+                            self.sounds.back()
                         elif key == pygame.K_UP:
                             self.row = (self.row - 1) % len(ROWS)
+                            self.sounds.move()
                         elif key == pygame.K_DOWN:
                             self.row = (self.row + 1) % len(ROWS)
+                            self.sounds.move()
                         elif key in (pygame.K_LEFT, pygame.K_RIGHT):
                             self.adjust(
                                 -1 if key == pygame.K_LEFT else 1,
@@ -159,6 +179,7 @@ class SettingsScreen(Screen):
                         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
                             if ROWS[self.row] == "keys":
                                 self.keys_open = True
+                                self.sounds.select()
                             else:
                                 self.adjust(1)
                 self.draw(wall)
@@ -184,13 +205,14 @@ class SettingsScreen(Screen):
             "click": f"{v.click_volume}%",
             "hits": f"{v.hit_volume}%",
             "hitmode": v.hit_sounds.title(),
+            "menu": f"{v.menu_volume}%",
             "keys": f"{len(v.keyboard)} keys",
         }[name]
 
     def draw(self, now: float) -> None:
         screen, text, px = self.screen, self.text, self.px
         w, h = screen.get_size()
-        self.backdrop.draw(screen, now)
+        self.backdrop.draw(screen, 0.0 if self.config.reduce_motion else now)
         x = px(MARGIN)
         title = "KEYBOARD KEYS" if self.keys_open else "SETTINGS"
         r = text.draw(screen, title, ui.VALUE, (x, px(44)), theme.TEXT_GLOW, display=True)
