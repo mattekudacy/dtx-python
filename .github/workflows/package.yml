@@ -1,0 +1,46 @@
+name: Package
+
+# Build the wheel and install it into a clean environment, the way a player
+# would, to catch files missing from the package (fonts, art, the menu track).
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  install:
+    name: Install the built wheel (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    env:
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+    steps:
+      - uses: actions/checkout@v4
+      - name: ALSA headers (python-rtmidi builds from source where it has no wheel)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - uses: astral-sh/setup-uv@v5
+      - run: uv build
+      - name: Install the wheel as a tool, away from the source tree
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          uv tool install --python 3.12 "$GITHUB_WORKSPACE"/dist/*.whl
+          drumgame --version
+          drumgame --help > /dev/null
+      - name: The package carries its fonts, art and music
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          python_dir="$(uv tool dir)/drumgame"
+          py="$python_dir/bin/python"
+          [ -x "$py" ] || py="$python_dir/Scripts/python.exe"
+          "$py" "$GITHUB_WORKSPACE/tools/check_package.py"

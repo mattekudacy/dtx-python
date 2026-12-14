@@ -42,7 +42,29 @@ copyrighted charts are in the repository.)
 
 Not built yet: see [ROADMAP.md](ROADMAP.md).
 
-## Setup (Arch Linux)
+## Install
+
+You need [uv](https://docs.astral.sh/uv/) (one line to install it, see their site).
+Then one command installs the game and puts `drumgame` on your path:
+
+```bash
+uv tool install git+https://github.com/mattekudacy/dtx-python
+drumgame
+```
+
+Update later with `uv tool upgrade drumgame`; remove it with `uv tool uninstall drumgame`.
+To try it without installing: `uvx --from git+https://github.com/mattekudacy/dtx-python drumgame`.
+It needs Python 3.11 or newer (uv fetches one if you have none). On Linux you also
+need the ALSA runtime (`alsa-lib` on Arch, `libasound2` on Debian and Ubuntu); the
+MIDI library is built from source if there is no ready-made wheel, which also needs
+the headers (`libasound2-dev`) and a compiler. Songs go in a `songs/` folder next to
+where you run it, or anywhere with `--songs DIR` (or import a zip from the menu).
+`drumgame --version` shows what is installed.
+
+CI builds the package and installs it into a clean environment on Linux, macOS and
+Windows on every change, so the installed game has its fonts, art and music.
+
+## Setup from source (Arch Linux)
 
 ```bash
 sudo pacman -S base-devel pkgconf alsa-lib alsa-utils python
