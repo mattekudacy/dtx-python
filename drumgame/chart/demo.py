@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from drumgame import brand
 from drumgame.chart.model import Chart, Note, Section, TempoEvent, TimeSigEvent
 
 
@@ -28,7 +29,7 @@ def rock_beat(bars: int = 8, bpm: float = 100.0) -> Chart:
     notes += [Note(bars * bar_len, "crash_r"), Note(bars * bar_len, "kick")]
     return Chart(
         title="Rock Beat (built-in)",
-        artist="drumgame",
+        artist=brand.TITLE,
         resolution=res,
         tempos=[TempoEvent(0, bpm)],
         time_signatures=[TimeSigEvent(0, 4, 4)],

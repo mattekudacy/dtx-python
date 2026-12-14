@@ -9,7 +9,7 @@ import pygame
 
 from drumgame import saved
 from drumgame.config import Config
-from drumgame.game import chrome, pointer, ui
+from drumgame.game import chrome, menu_music, pointer, ui
 from drumgame.game.display import current_surface, open_display
 from drumgame.game.ui_sounds import SILENT, UiSounds
 
@@ -17,6 +17,8 @@ from drumgame.game.ui_sounds import SILENT, UiSounds
 class Screen:
     """Subclasses put everything size-dependent in `arrange`, which runs at
     construction and again whenever the window changes size."""
+
+    background_music = False  # menus set this: the menu track plays behind them
 
     def __init__(self, screen: pygame.Surface, config: Config) -> None:
         self.config = config
@@ -80,6 +82,8 @@ class Screen:
         if over:
             pointer.POINTER.draw(self.screen, here, self.text.scale, now, down, idle_hide)
         pointer.HINTS.swap()
+        if self.background_music:
+            menu_music.MUSIC.tick(now)
         pygame.display.flip()
 
     def hover(self, event: pygame.event.Event) -> object | None:

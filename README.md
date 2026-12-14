@@ -1,4 +1,6 @@
-# drumgame
+# DrumFreaks
+
+(The command, the Python package and the config folders are still called `drumgame`.)
 
 A DTXMania-style rhythm game for electronic drums, in Python. Notes fall down
 one lane per pad; you hit the pads in time. Input is MIDI (built around a
@@ -139,6 +141,13 @@ click opens, the wheel scrolls, right-click goes back, and every key hint along
 the bottom is a button: click "Esc back" and it presses Esc. In a song, right-click
 pauses. Press **F1** to hide the key hints once you know them (only an "F1 keys"
 reminder stays); the choice is remembered.
+
+**Menu music.** A track (`drumgame/assets/music/beyond_the_high_score.mp3`) loops
+behind the menus at 60% of the music volume. It comes in half a second after the
+menus go quiet, for example when you come back from a song. When you rest on a
+song with a preview clip, the clip replaces it after half a second and plays
+instead; songs without a preview leave the track playing. Choosing something
+makes a short latch-click, thump and bright ring, so a choice feels locked in.
 
 The picture on the main menu is `drumgame/assets/mascot.webp`. To use your own,
 save a picture with a transparent background as `mascot.png` in your config folder

@@ -19,6 +19,8 @@ SLIDE = 18  # how far the chosen row moves in
 
 
 class WarmupScreen(Screen):
+    background_music = True
+
     def __init__(self, screen: pygame.Surface, config: Config) -> None:
         self.row = 0
         self.bpm = {e.name: e.bpm for e in EXERCISES}  # each remembers its tempo

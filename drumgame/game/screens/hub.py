@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 import pygame
 
+from drumgame import brand
 from drumgame.config import Config
 from drumgame.game import art, chrome, theme, ui
 from drumgame.game.chrome import wrap
@@ -43,6 +44,8 @@ class Status:
 
 
 class HubScreen(Screen):
+    background_music = True
+
     def __init__(self, screen: pygame.Surface, config: Config, page: Page, status_fn) -> None:
         self.page = page
         self.status_fn = status_fn
@@ -247,7 +250,7 @@ class HubScreen(Screen):
         r = ui.fancy(
             text,
             screen,
-            "drumgame",
+            brand.TITLE,
             size,
             (x, y + px(40)),
             ui.CHROME_FILL,
@@ -260,7 +263,7 @@ class HubScreen(Screen):
         art.plate(screen, tag, text.scale, cut=8)
         text.draw(
             screen,
-            "LIVE ROCK RHYTHM ACTION",
+            brand.TAGLINE.upper(),
             ui.CAPTION,
             tag.center,
             ui.TEXT,

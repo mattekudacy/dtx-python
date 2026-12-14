@@ -61,6 +61,8 @@ HELP = {
 
 
 class SettingsScreen(Screen):
+    background_music = True
+
     def __init__(self, screen: pygame.Surface, config: Config) -> None:
         self.original = Settings.from_config(config)
         self.values = self.original.copy()
