@@ -88,16 +88,40 @@ def _blip(rate: int, seconds: float, f_start: float, f_end: float, decay: float)
     return wave
 
 
+def _latch(rate: int, seconds: float, seed: int, decay: float) -> np.ndarray:
+    """A short mechanical click: a burst of high-passed noise that dies at once."""
+    n = int(rate * seconds)
+    t = np.arange(n) / rate
+    burst = _bright(_noise(n, seed), 2) * np.exp(-t * decay)
+    attack = max(1, int(rate * 0.0008))
+    burst[:attack] *= np.linspace(0.0, 1.0, attack)  # no pop at the very start
+    burst[-max(1, int(rate * 0.002)) :] *= 0.0
+    return burst / max(1e-9, float(np.abs(burst).max()))
+
+
+def _lock_in(rate: int) -> np.ndarray:
+    """The select sound: a latch clicking shut ("ka-chk"), a low thump for weight,
+    then a bright fifth ringing on top, so a choice feels locked in."""
+    out = np.zeros(int(rate * 0.28))
+
+    def put(wave: np.ndarray, at_s: float, gain: float) -> None:
+        i = int(rate * at_s)
+        out[i : i + len(wave)] += wave[: len(out) - i] * gain
+
+    put(_latch(rate, 0.012, 7, 500), 0.0, 0.9)  # the latch closes...
+    put(_latch(rate, 0.010, 11, 700), 0.045, 0.7)  # ...and catches
+    put(_blip(rate, 0.11, 190, 70, 38), 0.0, 1.0)  # thump
+    put(_blip(rate, 0.22, 1319, 1319, 17), 0.05, 0.42)  # E6
+    put(_blip(rate, 0.22, 1976, 1976, 19), 0.055, 0.34)  # B6, a fifth above
+    put(_blip(rate, 0.10, 2637, 2637, 40), 0.05, 0.16)  # sparkle on top
+    return out
+
+
 def _ui_tone(name: str, rate: int) -> np.ndarray:
     if name == "move":
         return _blip(rate, 0.035, 1500, 1300, 90)
     if name == "select":
-        first = _blip(rate, 0.07, 880, 880, 30)
-        second = _blip(rate, 0.12, 1320, 1320, 26)
-        out = np.zeros(len(first) + len(second) - int(rate * 0.02))
-        out[: len(first)] += first
-        out[len(first) - int(rate * 0.02) :] += second
-        return out
+        return _lock_in(rate)
     if name == "back":
         return _blip(rate, 0.09, 900, 520, 35)
     if name == "deny":

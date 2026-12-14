@@ -18,6 +18,8 @@ SLIDE = 18
 
 
 class ImportScreen(Screen):
+    background_music = True
+
     def __init__(
         self,
         screen: pygame.Surface,

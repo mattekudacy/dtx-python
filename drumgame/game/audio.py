@@ -205,6 +205,11 @@ class AudioEngine:
         self.pause()
 
     @property
+    def program(self) -> np.ndarray | None:
+        """The program loaded last, so a caller can tell whether it is still the one playing."""
+        return self._program
+
+    @property
     def playing(self) -> bool:
         return self._playing
 

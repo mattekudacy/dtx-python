@@ -9,6 +9,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from drumgame import brand
 from drumgame.chart.model import Chart
 from drumgame.config import Config, load_config
 from drumgame.game.ui_sounds import UiSounds
@@ -232,10 +233,10 @@ class Session:
     """The window, MIDI, audio and keyboard: opened once and shared by every
     screen, so going from the menu to a song and back does not reopen anything."""
 
-    def __init__(self, config: Config, args, caption: str = "drumgame") -> None:
+    def __init__(self, config: Config, args, caption: str = brand.TITLE) -> None:
         import pygame
 
-        from drumgame.game import chrome
+        from drumgame.game import chrome, menu_music
         from drumgame.game.display import open_display
         from drumgame.input.keyboard_in import KeyboardInput, keymap_from_names
 
@@ -246,6 +247,8 @@ class Session:
         self.midi: MidiInput | None = None
         self.audio = open_audio(config)
         self.sounds = UiSounds(self.audio, lambda: self.config.menu_volume)
+        if self.audio is not None:
+            menu_music.MUSIC.attach(self.audio, lambda: self.config.music_volume)
         self.screen = open_display(config.width, config.height, config.fullscreen)
         chrome.set_hints(config.hints)
         pygame.display.set_caption(caption)
@@ -325,7 +328,7 @@ class Session:
             load_backing_track(chart, chart_path, self.config.sample_rate) if self.audio else None
         )
         banner = find_chart_image(chart, chart_path)
-        self.caption(f"drumgame - {chart.title}")
+        self.caption(f"{brand.TITLE} - {chart.title}")
         speed = self.args.speed
         if trainer and speed >= 1.0:
             speed = TRAINER_START_SPEED  # the trainer starts slow and climbs
@@ -363,7 +366,7 @@ def calibrate(config: Config, args) -> int:
     from drumgame import saved
     from drumgame.game.screens.calibrate import CalibrateScreen
 
-    session = Session(config, args, "drumgame - calibration")
+    session = Session(config, args, f"{brand.TITLE} - calibration")
     try:
         result, accepted = CalibrateScreen(
             session.surface, config, session.hits, session.keyboard, session.status,
@@ -419,7 +422,7 @@ def run_calibration(session: Session) -> str:
     from drumgame import saved
     from drumgame.game.screens.calibrate import CalibrateScreen
 
-    session.caption("drumgame - calibration")
+    session.caption(f"{brand.TITLE} - calibration")
     result, accepted = CalibrateScreen(
         session.surface, session.config, session.hits, session.keyboard, session.status,
         session.connected, session.audio,
@@ -455,7 +458,7 @@ def run_learn(session: Session) -> str:
         try:
             if midi.port_name is None:
                 return f"Learning needs the kit: could not open a MIDI input ({midi.error})."
-            session.caption("drumgame - learn my pads")
+            session.caption(f"{brand.TITLE} - learn my pads")
             result = LearnScreen(
                 session.surface, session.config, notes, f"MIDI: {midi.port_name}"
             ).run()
@@ -479,7 +482,7 @@ def run_weak_spots(session: Session, scores) -> str:
     if last is None:
         return "No weak spots yet: play a song all the way through, then come back."
     session.play_chart(last.chart, last.path, scores, practice=True, weak=last.weak)
-    session.caption("drumgame")
+    session.caption(brand.TITLE)
     return ""
 
 
@@ -500,7 +503,7 @@ def run_warmups(session: Session, state: dict) -> str:
         session.play_chart(build(name, bpm), None)
         if picker.screen is not session.surface:
             picker.set_screen(session.surface)
-        session.caption("drumgame")
+        session.caption(brand.TITLE)
     if picker.quit_requested:
         session.quit_requested = True
     return ""
@@ -604,7 +607,7 @@ def menu(config: Config, args) -> int:
             session.play_chart(chart, path, scores, practice, trainer)
             if songs.screen is not session.surface:
                 songs.set_screen(session.surface)
-            session.caption("drumgame")
+            session.caption(brand.TITLE)
         if songs.quit_requested:
             state["quit"] = True
 
@@ -645,7 +648,7 @@ def menu(config: Config, args) -> int:
                 from drumgame.chart.warmups import build
 
                 session.play_chart(build("Timing test"), None)
-                session.caption("drumgame")
+                session.caption(brand.TITLE)
             elif item.action == "warmups":
                 message = run_warmups(session, state)
                 if session.quit_requested:
@@ -674,7 +677,7 @@ def menu(config: Config, args) -> int:
                 session.reopen_midi()
                 message = "Saved settings removed." if removed else "Nothing was saved."
             state["status"] = status_of(session)
-            session.caption("drumgame")
+            session.caption(brand.TITLE)
             if message:
                 hub.show_message(message)
     finally:
@@ -704,7 +707,7 @@ def learn(config: Config, args) -> int:
     init_pygame()
     screen = open_display(config.width, config.height, config.fullscreen)
     try:
-        pygame.display.set_caption("drumgame - learn mode")
+        pygame.display.set_caption(f"{brand.TITLE} - learn mode")
         result = LearnScreen(screen, config, notes, f"MIDI: {midi.port_name}").run()
     finally:
         midi.close()

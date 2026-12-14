@@ -14,8 +14,9 @@ from typing import Any
 
 import pygame
 
+from drumgame import brand
 from drumgame.config import Config
-from drumgame.game import art, chrome, song_view, theme, ui
+from drumgame.game import art, chrome, menu_music, song_view, theme, ui
 from drumgame.game.audio import AudioEngine, build_program, load_music
 from drumgame.game.screens.base import Screen
 from drumgame.library import ChartEntry, SongEntry
@@ -30,13 +31,15 @@ CARD_PITCH = 72  # cards overlap a little, like a fanned stack
 CARD_W = 700
 SLIDE = 56  # how far the chosen card is pulled out of the stack
 JACKET_W = 440
-PREVIEW_DELAY_S = 0.4  # rest on a song this long before its preview starts
+PREVIEW_DELAY_S = 0.5  # rest on a song this long before its preview starts
 PREVIEW_MAX_S = 45.0
 PAGE = 6
 MAX_QUERY = 40
 
 
 class MenuScreen(Screen):
+    background_music = True
+
     def __init__(
         self,
         screen: pygame.Surface,
@@ -64,6 +67,7 @@ class MenuScreen(Screen):
         self.quit_requested = False  # the window was closed, not just Esc
         # preview: what is wanted, what has been started, what has been decoded
         self._preview_want: object = None
+        self._preview_failed: object = None
         self._preview_since = 0.0
         self._preview_gen = 0
         self._preview_started = False
@@ -227,6 +231,7 @@ class MenuScreen(Screen):
         finally:
             pygame.key.set_repeat()  # off again: the game wants one hit per press
             self._stop_preview()
+            menu_music.MUSIC.hold = False
         return result
 
     # -- the mouse ----------------------------------------------------------
@@ -264,10 +269,11 @@ class MenuScreen(Screen):
     # -- the preview clip ----------------------------------------------------
 
     def _stop_preview(self) -> None:
+        """Drop the preview. The menu music, if it is what is playing, carries on."""
         self._preview_gen += 1  # anything still decoding is now stale
         self._preview_started = False
         self._decoded = None
-        if self.audio is not None:
+        if self.audio is not None and not menu_music.MUSIC.owns_audio():
             self.audio.stop()
 
     def _update_preview(self, wall: float) -> None:
@@ -275,6 +281,8 @@ class MenuScreen(Screen):
             return
         song = self.song
         want = song.preview if song else None
+        # While a song with a preview is highlighted the menu music stays out of the way.
+        menu_music.MUSIC.hold = want is not None and want != self._preview_failed
         if want != self._preview_want:  # the selection moved: silence, and start waiting
             self._preview_want = want
             self._preview_since = wall
@@ -285,7 +293,9 @@ class MenuScreen(Screen):
         if self._decoded is not None and self._decoded[0] == self._preview_gen:
             pcm = self._decoded[1]
             self._decoded = None
-            if pcm is not None and len(pcm):
+            if pcm is None or not len(pcm):
+                self._preview_failed = want  # nothing to play: the menu music may come back
+            else:
                 limit = int(PREVIEW_MAX_S * self.audio.sample_rate)
                 self.audio.load(build_program(self.audio.sample_rate, 0.0, music=pcm[:limit]), 0.0)
                 self.audio.play()
@@ -412,7 +422,7 @@ class MenuScreen(Screen):
                  (px(MARGIN) + px(20), cy + px(14))]  # fmt: skip
         pygame.draw.polygon(screen, (255, 206, 80), arrow)
         pygame.draw.polygon(screen, (60, 30, 0), arrow, max(1, px(2)))
-        title = ui.fancy(text, screen, "DRUMGAME", ui.TITLE, (px(MARGIN) + px(36), cy),
+        title = ui.fancy(text, screen, brand.TITLE.upper(), ui.TITLE, (px(MARGIN) + px(36), cy),
                          ui.CHROME_FILL, "midleft", outline=(10, 16, 40))  # fmt: skip
         self.zones.add(pygame.Rect(0, 0, title.right + px(20), inner.bottom), "back")
         plaque = pygame.Rect(0, 0, min(px(460), w // 2), px(HEADER_H) + px(6))
