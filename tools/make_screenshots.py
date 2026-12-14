@@ -193,6 +193,17 @@ def main() -> int:
     menu.draw(2.0)
     save("songs.png", (900, 380))
 
+    # the details screen between the list and the game
+    from drumgame.game.screens.intro import SongIntroScreen
+
+    chosen = library[1]
+    details = SongIntroScreen(surface, config, chosen, chosen.charts[2], 2,
+                              scores.best(chosen.charts[2].path),
+                              lambda size: menu.cover(chosen, size))  # fmt: skip
+    details._started = 100.0
+    details.draw(101.4, 1.4)
+    save("intro.png")
+
     # play, paused, results
     hits: queue.Queue = queue.Queue()
     chart = rock_beat(bars=8, bpm=120)

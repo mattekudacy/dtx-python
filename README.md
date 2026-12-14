@@ -196,6 +196,15 @@ offset, or tells you to calibrate if you never have. Calibrating or learning pad
 inside the menu takes effect straight away; the command-line flags
 (`--calibrate`, `--learn`) still work as before.
 
+### Before a song starts
+
+Choosing a song opens a details screen: the jacket, the title, artist and BPM, the
+difficulty with its level and stars, and your best score (medal, score, accuracy,
+max combo), with a GET READY bar. After three seconds it fades into the game; Enter
+or a click starts at once, Esc or right-click goes back to the list.
+
+![Song details](docs/img/intro.png)
+
 ### The song list
 
 `drumgame` with no chart opens a menu of everything under `songs/` (or the folder

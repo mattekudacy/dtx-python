@@ -541,6 +541,24 @@ def run_settings(session: Session) -> str:
     return "Settings saved."
 
 
+def show_intro(session, songs, scores, choice, mode: str = "") -> bool:
+    """The song's details screen between the list and the game. True to play."""
+    from drumgame.game.screens.intro import SongIntroScreen
+
+    song, entry = choice
+    index = min(songs.chart_index.get(song, 0), len(song.charts) - 1)
+    best = scores.best(entry.path) if entry.path else None
+    intro = SongIntroScreen(
+        session.surface, session.config, song, entry, index, best,
+        lambda size: songs.cover(song, size), mode,
+    )  # fmt: skip
+    intro.sounds = session.sounds
+    go = intro.run()
+    if intro.quit_requested:
+        session.quit_requested = True
+    return go
+
+
 def import_report(zip_path: str, songs_dir: Path) -> str:
     """Unpack a zip from the command line and say how it went."""
     from drumgame.importer import ImportFailed, import_zip
@@ -615,6 +633,13 @@ def menu(config: Config, args) -> int:
                     f"Could not load {entry.path.name if entry.path else 'chart'}: {exc}"
                 )
                 continue
+            mode = "SPEED TRAINER" if trainer else "PRACTICE" if practice else ""
+            go = show_intro(session, songs, scores, choice, mode)
+            if session.quit_requested:
+                state["quit"] = True
+                break
+            if not go:
+                continue  # back to the song list
             session.play_chart(chart, path, scores, practice, trainer)
             if songs.screen is not session.surface:
                 songs.set_screen(session.surface)
