@@ -248,3 +248,31 @@ def button(
         "midleft",
         outline=art.shade(color, -0.75),
     )
+
+
+def hint_lines(text: ui.Text, hints: str, width: int) -> list[str]:
+    """`hints` packed onto as few lines as fit in `width`, none dropped."""
+    lines: list[str] = []
+    for key, what in hint_segments(hints):
+        segment = _join((key, what))
+        trial = f"{lines[-1]}    {segment}" if lines else segment
+        if lines and hints_width(text, trial) <= width:
+            lines[-1] = trial
+        else:
+            lines.append(segment)
+    return lines
+
+
+def key_hints_block(screen: pygame.Surface, text: ui.Text, hints: str, pos: tuple[int, int],
+                    width: int, line_h: int, align: str = "left",
+                    color: ui.Color = ui.TEXT_DIM) -> int:  # fmt: skip
+    """Key hints over as many lines as they need, the first centred on pos[1].
+    Returns how many lines were drawn."""
+    lines = hint_lines(text, hints, width)
+    for i, line in enumerate(lines):
+        if align == "center":
+            x = pos[0] - hints_width(text, line) // 2
+            key_hints(screen, text, line, (x, pos[1] + i * line_h), width, "left", color)
+        else:
+            key_hints(screen, text, line, (pos[0], pos[1] + i * line_h), width, align, color)
+    return len(lines)
