@@ -340,7 +340,7 @@ class MenuScreen(Screen):
             )
         return self._cache[key]
 
-    def _cover(self, song: SongEntry, size: tuple[int, int]) -> pygame.Surface:
+    def cover(self, song: SongEntry, size: tuple[int, int]) -> pygame.Surface:
         """The jacket picture cropped to fill `size`; a lettered tile if there is none."""
         key = ("cover", song.banner, song.title if song.banner is None else "", size)
         if key not in self._cache:
@@ -450,7 +450,7 @@ class MenuScreen(Screen):
         pic = pygame.Rect(inner.left + px(10), inner.top + px(12), inner.w - px(20),
                           inner.h - best_h - px(22))  # fmt: skip
         if pic.h > px(60):
-            screen.blit(self._cover(song, pic.size), pic)
+            screen.blit(self.cover(song, pic.size), pic)
             pygame.draw.rect(screen, (200, 206, 220), pic, max(1, px(2)))
             room = pic.w - px(28)
             x = pic.left + px(14)
