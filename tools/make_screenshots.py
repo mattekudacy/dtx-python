@@ -160,6 +160,7 @@ def main() -> int:
     for page, name in (("main", "menu.png"), ("training", "training.png")):
         hub = HubScreen(surface, config, PAGES[page], lambda: status)
         hub.selected = 1 if page == "main" else 0
+        hub._born = -10.0  # long open: the buttons have finished sliding in
         hub.draw(2.0)
         save(name)
 
@@ -174,6 +175,7 @@ def main() -> int:
     menu = MenuScreen(surface, config, library, scores, None, str(folder))
     menu.selected = menu.songs.index(library[1])
     menu.chart_index[library[1]] = 2
+    menu._born = -10.0
     menu.draw(2.0)
     save("songs.png")
 
@@ -187,6 +189,7 @@ def main() -> int:
     while now < 6.4:
         now = step(1 / 60)
     play.highway.register("snare", Judgement.PERFECT, clock["t"], 0.0)
+    play.highway.register("hihat", Judgement.GOOD, clock["t"] - 0.06, -0.03)
     play.draw(now, clock["t"])
     save("play.png")
     play.toggle_pause()
@@ -235,19 +238,26 @@ def make_gif(path: Path, config, hits) -> None:
     )
     play.start()
     step, clock = scripted_run(play, 99, seed=9)
-    fps, seconds, warmup = 16, 7, 3.0
+    fps, seconds, warmup = 15, 6, 3.0
     now = 0.0
     while now < warmup:  # let the combo and score build before the first frame
         now = step(1 / 60)
-    frames = []
+    shots = []
     for _ in range(fps * seconds):
         for _ in range(4):  # judge in small steps, draw once
             now = step(1 / fps / 4)
         play.draw(now, clock["t"])
         raw = pygame.image.tobytes(surface, "RGB")
-        frames.append(
-            Image.frombytes("RGB", surface.get_size(), raw).quantize(128, dither=Image.Dither.NONE)
-        )
+        shots.append(Image.frombytes("RGB", surface.get_size(), raw))
+    # One palette for every frame, so the still stage compresses to almost nothing,
+    # taken from frames across the whole clip so it has every lane's colours.
+    w, h = surface.get_size()
+    picks = shots[:: max(1, len(shots) // 8)]
+    montage = Image.new("RGB", (w, h * len(picks)))
+    for i, shot in enumerate(picks):
+        montage.paste(shot, (0, h * i))
+    palette = montage.quantize(255, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+    frames = [shot.quantize(palette=palette, dither=Image.Dither.NONE) for shot in shots]
     frames[0].save(
         path, save_all=True, append_images=frames[1:], duration=1000 // fps, loop=0, optimize=True
     )

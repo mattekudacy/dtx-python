@@ -17,6 +17,13 @@ class Item:
     action: str | None = None  # what the caller should do
     page: str | None = None  # or a page to open
     enabled: bool = True
+    # How the button looks: a colour name from art.BUTTON_COLORS, a short
+    # tagline, a decorative Japanese word (left out without a CJK font) and an
+    # icon from drumgame/assets/svg. All optional.
+    color: str = "steel"
+    tagline: str = ""
+    kana: str = ""
+    icon: str = ""
 
 
 @dataclass(frozen=True)
@@ -34,18 +41,42 @@ PAGES: dict[str, Page] = {
         "main",
         "Main menu",
         (
-            Item("Play", "Pick a song and drum along.", action="play"),
+            Item(
+                "Play",
+                "Pick a song and drum along.",
+                action="play",
+                color="gold",
+                tagline="Select a song and play",
+                kana="演奏",
+                icon="drum",
+            ),
             Item(
                 "Training",
                 "Practice tools: slow a song down, loop the hard bars, work on your weak spots.",
                 page="training",
+                color="blue",
+                tagline="Speed, loops and timing drills",
+                kana="練習",
+                icon="pads",
             ),
             Item(
                 "Setup",
                 "Calibrate your timing and teach the game which pad is which.",
                 page="setup",
+                color="orange",
+                tagline="Calibrate, pads and options",
+                kana="設定",
+                icon="gear",
             ),
-            Item("Quit", "Close the game.", action="quit"),
+            Item(
+                "Quit",
+                "Close the game.",
+                action="quit",
+                color="red",
+                tagline="Return to the desktop",
+                kana="終了",
+                icon="power",
+            ),
         ),
     ),
     "training": Page(
@@ -58,30 +89,35 @@ PAGES: dict[str, Page] = {
                 "[ and ] set the speed, 1 and 2 mark a loop, 3 clears it, "
                 "and W loops your weakest bars after a full run.",
                 action="practise",
+                color="green",
             ),
             Item(
                 "Speed trainer",
                 "Pick a song, mark a loop with 1 and 2, and play it slow. After two clean passes "
                 "in a row the tempo climbs a step, until you reach full speed.",
                 action="trainer",
+                color="blue",
             ),
             Item(
                 "Weak spots",
                 "Loop the bars you missed most in your last full run, slowed down if you like. "
                 "Play a song through first so there is a run to look at.",
                 action="weakspots",
+                color="purple",
             ),
             Item(
                 "Timing test",
                 "Steady quarter notes on the snare for 16 bars. The results screen shows how "
                 "early or late you land on average and how even you are.",
                 action="timingtest",
+                color="orange",
             ),
             Item(
                 "Warm-ups",
                 "Rolls, paradiddles, triplets and a pad-by-pad check at a tempo you choose. "
                 "No chart needed.",
                 action="warmups",
+                color="gold",
             ),
         ),
     ),
@@ -94,23 +130,27 @@ PAGES: dict[str, Page] = {
                 "Hit along to a click for about 25 seconds. The game measures how far your hits "
                 "land from the sound and corrects for it. Do it with the kit.",
                 action="calibrate",
+                color="blue",
             ),
             Item(
                 "Learn my pads",
                 "Hit each pad when asked and the game records which MIDI note it sends. "
                 "Use it if a pad plays the wrong lane.",
                 action="learn",
+                color="purple",
             ),
             Item(
                 "Settings",
                 "Audio offset, scroll speed, lane layout, reduced motion and the keyboard keys, "
                 "without editing a file.",
                 action="settings",
+                color="orange",
             ),
             Item(
                 "Reset saved settings",
                 "Forget the learned pad map and the calibration. Your config file is not touched.",
                 action="reset",
+                color="red",
             ),
         ),
     ),

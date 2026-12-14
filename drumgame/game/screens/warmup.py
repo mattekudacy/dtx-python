@@ -8,15 +8,14 @@ import pygame
 
 from drumgame.chart.warmups import EXERCISES, clamp_bpm
 from drumgame.config import Config
-from drumgame.game import theme, ui
+from drumgame.game import art, chrome, theme, ui
 from drumgame.game.screens.base import Screen
 from drumgame.game.screens.hub import wrap
 
-MARGIN = 70
-ROW_H = 58
-ROW_GAP = 10
+ROW_H = 56
+ROW_GAP = 8
 ROW_W = 640
-SKEW = 20
+SLIDE = 18  # how far the chosen row moves in
 
 
 class WarmupScreen(Screen):
@@ -90,40 +89,50 @@ class WarmupScreen(Screen):
 
     def draw(self, now: float) -> None:
         screen, text, px = self.screen, self.text, self.px
-        w, h = screen.get_size()
         self.backdrop.draw(screen, 0.0 if self.config.reduce_motion else now)
-        x = px(MARGIN)
-        r = text.draw(screen, "WARM-UPS", ui.VALUE, (x, px(44)), theme.TEXT_GLOW, display=True)
-        line_y = r.bottom + px(6)
-        pygame.draw.line(
-            screen, theme.PINK, (r.left, line_y), (r.left + px(240), line_y), max(2, px(3))
-        )
-        width = min(px(ROW_W), w - 2 * x)
-        y = px(130)
+        hint = "Up Down exercise    Left Right tempo    Shift 10 BPM    Enter start    Esc back"
+        _plate, content = chrome.screen_frame(screen, text, "WARM-UPS", hint)
+        list_w = min(px(ROW_W), content.width)
+        side = content.width - list_w - px(24)
+        if side < px(300):
+            list_w, side = content.width, 0
+        rows = len(EXERCISES)
+        help_h = 0 if side else px(84)
+        step = min(px(ROW_H + ROW_GAP), (content.height - help_h) // rows)
+        row_h = max(px(28), step - px(8))
+        size = ui.BODY if row_h >= px(40) else ui.CAPTION + 2
+        y = content.top
         for i, ex in enumerate(EXERCISES):
             chosen = i == self.row
-            rect = pygame.Rect(x + (px(30) if chosen else 0), y, width - px(30), px(ROW_H))
-            theme.neon_card(screen, rect, theme.CYAN if chosen else theme.PINK, px(SKEW),
-                            0.7 + 0.3 * theme.pulse(now) if chosen else 0.25)  # fmt: skip
-            color = theme.TEXT_GLOW if chosen else ui.TEXT_DIM
-            room = rect.width - px(2 * SKEW + 190)
-            name = text.fit(ex.name.upper(), ui.BODY, room, True)
-            text.draw(screen, name, ui.BODY, (rect.left + px(SKEW + 22), rect.centery),
-                      color, "midleft", display=True)  # fmt: skip
-            text.draw(screen, f"{self.bpm[ex.name]} BPM", ui.BODY,
-                      (rect.right - px(SKEW + 24), rect.centery),
-                      theme.YELLOW if chosen else ui.TEXT, "midright", display=True)  # fmt: skip
-            y += px(ROW_H + ROW_GAP)
-        y += px(8)
-        for line in wrap(self.exercise.blurb, text.font(ui.CAPTION + 2), width):
-            text.draw(screen, line, ui.CAPTION + 2, (x, y), ui.TEXT_DIM)
-            y += px(26)
-        hint = "Up Down exercise    Left Right tempo (Shift: 10)    Enter start    Esc back"
-        text.draw(
-            screen,
-            text.fit(hint, ui.CAPTION, w - 2 * x),
-            ui.CAPTION,
-            (x, h - px(30)),
-            ui.TEXT_DIM,
-            "midleft",
-        )
+            rect = pygame.Rect(content.left + (px(SLIDE) if chosen else 0), y, list_w - px(SLIDE),
+                               row_h)  # fmt: skip
+            x = chrome.list_row(screen, text, rect, chosen, art.GREEN)
+            bpm = text.draw(
+                screen,
+                f"{self.bpm[ex.name]} BPM",
+                size,
+                (rect.right - px(22), rect.centery),
+                theme.GOLD if chosen else ui.TEXT,
+                "midright",
+                display=True,
+            )
+            name = text.fit(ex.name.upper(), size, bpm.left - x - px(16), True)
+            text.draw(
+                screen,
+                name,
+                size,
+                (x, rect.centery),
+                ui.TEXT if chosen else ui.TEXT_DIM,
+                "midleft",
+                display=True,
+            )
+            y += step
+        if side:
+            room = pygame.Rect(content.right - side, content.top, side, content.height)
+            chrome.help_panel(screen, text, room, self.exercise.name.upper(), self.exercise.blurb,
+                              art.GREEN)  # fmt: skip
+        else:
+            y += px(8)
+            for line in wrap(self.exercise.blurb, text.font(ui.CAPTION + 2), list_w)[:3]:
+                text.draw(screen, line, ui.CAPTION + 2, (content.left, y), ui.TEXT)
+                y += px(26)

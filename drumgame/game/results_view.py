@@ -1,16 +1,29 @@
 """Draws the end-of-song results from a Report. Layout only: the numbers are
-worked out in report.py."""
+worked out in report.py.
+
+Arcade style: a medal with the grade, the score in big gold digits, accuracy
+and the tally on the left; how early or late the hits were and how each drum
+went on the right; where the misses were along the bottom, above the keys.
+"""
 
 from __future__ import annotations
 
 import pygame
 
-from drumgame.game import theme, ui
+from drumgame.game import art, chrome, theme, ui
+from drumgame.game.highway import ICONS
 from drumgame.game.judge import HitWindows, Judgement, Stats
 from drumgame.game.report import Report
+from drumgame.game.song_view import draw_medal
 
-MARGIN = 44
-GAP = 64
+MARGIN = 20
+GAP = 12
+HEADER_H = 84
+STATUS_H = 56
+MAP_H = 104
+LEFT_W = 452
+MEDAL_D = 150
+SCORE_DIGITS = 7
 LANE_NAMES = {
     "crash_l": "Left crash", "hihat": "Hi-hat", "hh_pedal": "Hi-hat pedal", "snare": "Snare",
     "tom_hi": "High tom", "kick": "Kick", "tom_mid": "Mid tom", "tom_floor": "Floor tom",
@@ -20,6 +33,7 @@ MAP_CELLS_MAX = 160
 PERFECT = ui.JUDGE_COLORS[Judgement.PERFECT]
 GOOD = ui.JUDGE_COLORS[Judgement.GOOD]
 MISS = ui.JUDGE_COLORS[Judgement.MISS]
+HUD_FRAME = 8
 
 
 def timing_words(mean_ms: float | None, spread_ms: float | None) -> str:
@@ -28,6 +42,20 @@ def timing_words(mean_ms: float | None, spread_ms: float | None) -> str:
     side = "late" if mean_ms > 0 else "early"
     head = "On the beat" if abs(mean_ms) < 5 else f"{abs(mean_ms):.0f} ms {side} on average"
     return head if spread_ms is None else f"{head}, spread {spread_ms:.0f} ms"
+
+
+def _box(screen: pygame.Surface, text: ui.Text, rect: pygame.Rect, title: str = "",
+         accent: art.Color | None = None) -> pygame.Rect:  # fmt: skip
+    """A steel panel with an optional heading. Returns the room left inside it."""
+    px = text.px
+    inner = art.panel(
+        screen, rect, text.scale, frame=HUD_FRAME, cut=14, accent=accent, rivets=False
+    )
+    inner = inner.inflate(-px(12), -px(10))
+    if title:
+        chrome.label(screen, text, title, inner.topleft)
+        inner = pygame.Rect(inner.left, inner.top + px(30), inner.width, inner.height - px(30))
+    return inner
 
 
 def draw_results(
@@ -48,72 +76,137 @@ def draw_results(
         backdrop.draw(screen, 0.0)
     else:
         screen.fill(ui.BG)
-    left = pygame.Rect(px(MARGIN), px(MARGIN), min(px(340), w // 3), h - px(2 * MARGIN + 190))
-    right = pygame.Rect(
-        left.right + px(GAP), px(MARGIN), w - left.right - px(GAP + MARGIN), left.height
-    )
-    hist_h = px(190)
-    lanes = pygame.Rect(right.left, right.top + hist_h + px(24), right.width,
-                        right.height - hist_h - px(24))  # fmt: skip
-    strip = pygame.Rect(px(MARGIN), left.bottom + px(28), w - px(2 * MARGIN), px(150))
-    pad = (px(40), px(16))
+    m, gap = px(MARGIN), px(GAP)
+    _draw_header(screen, text, pygame.Rect(m, m, w - 2 * m, px(HEADER_H)), stats, title)
+
+    status = chrome.status_bar(screen, text, STATUS_H)
+    chrome.key_hints(screen, text, hints, (status.right - px(16), status.centery),
+                     status.width - px(32), "right", ui.TEXT)  # fmt: skip
+
+    bottom = h - px(STATUS_H) - gap
+    strip = pygame.Rect(m, bottom - px(MAP_H), w - 2 * m, px(MAP_H))
+    top = m + px(HEADER_H) + gap
+    body_h = strip.top - gap - top
+    left = pygame.Rect(m, top, min(px(LEFT_W), (w - 2 * m) * 2 // 5), body_h)
+    right = pygame.Rect(left.right + gap, top, w - m - left.right - gap, body_h)
+    _draw_summary(screen, text, left, stats, letter, letter_color)
+    hist_h = max(px(150), min(px(200), right.height * 2 // 5))
     hist = pygame.Rect(right.left, right.top, right.width, hist_h)
-    for rect, color in (
-        (left, theme.PINK), (hist, theme.CYAN), (lanes, theme.CYAN), (strip, theme.PINK),
-    ):  # fmt: skip
-        theme.neon_card(screen, rect.inflate(*pad), color, px(8), 0.3)
-    _draw_summary(screen, text, left, stats, letter, letter_color, report, title)
-    _draw_histogram(screen, text, pygame.Rect(right.left, right.top, right.width, hist_h),
-                    report, windows)  # fmt: skip
+    _draw_histogram(screen, text, hist, report, windows)
+    lanes = pygame.Rect(
+        right.left, hist.bottom + gap, right.width, right.bottom - hist.bottom - gap
+    )
     _draw_lanes(screen, text, lanes, report)
     _draw_miss_map(screen, text, strip, report)
-    text.draw(screen, text.fit(hints, ui.CAPTION, w - px(2 * MARGIN)), ui.CAPTION,
-              (px(MARGIN), h - px(MARGIN) // 2), ui.TEXT_DIM, "midleft")  # fmt: skip
 
 
-def _draw_summary(screen, text, r, stats, letter, color, report, title) -> None:
+def _draw_header(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, stats: Stats,
+                 title: str) -> None:  # fmt: skip
+    """The song's title on a plate in the middle, STAGE CLEAR in gold on the right."""
     px = text.px
-    y = r.top
-    if title:
-        text.draw(screen, text.fit(title, ui.BODY, r.width, True), ui.BODY, (r.left, y),
-                  theme.TEXT_GLOW, display=True)  # fmt: skip
-        y += px(36)
-    if stats.total == 0:
-        text.draw(screen, "No notes to play", ui.VALUE, (r.left, y))
-        note = text.fit("This chart has no notes in the lanes shown.", ui.CAPTION, r.width)
-        text.draw(screen, note, ui.CAPTION, (r.left, y + px(60)), ui.TEXT_DIM)
+    words = "STAGE CLEAR" if stats.total else "NO NOTES"
+    word_w = text.width(words, ui.VALUE, True) + px(24)
+    ui.fancy(text, screen, words, ui.VALUE, (r.right, r.centery), anchor="midright",
+             glow=(255, 120, 30))  # fmt: skip
+    ui.fancy(text, screen, "RESULTS", ui.TITLE, (r.left, r.centery), ui.CHROME_FILL, "midleft",
+             outline=(8, 12, 30))  # fmt: skip
+    results_w = text.width("RESULTS", ui.TITLE, True) + px(24)
+    if not title:
         return
-    text.draw(screen, letter, ui.GRADE, (r.left - px(4), y - px(20)), color, display=True)
-    y += px(150)
-    text.draw(screen, f"{stats.accuracy * 100:.1f}%", ui.VALUE, (r.left, y))
-    text.draw(screen, f"{stats.score} points", ui.BODY, (r.left, y + px(54)), ui.TEXT_DIM)
-    y += px(104)
-    for label, count, c in (
-        ("Perfect", stats.perfect, PERFECT),
-        ("Good", stats.good, GOOD),
-        ("Missed", stats.miss, MISS),
-        ("Stray hits", stats.stray, ui.JUDGE_COLORS[Judgement.STRAY]),
-    ):
-        pygame.draw.rect(
-            screen, c, pygame.Rect(r.left, y + px(8), px(6), px(18)), border_radius=px(2)
-        )
-        text.draw(screen, label, ui.BODY, (r.left + px(18), y), ui.TEXT_DIM)
-        text.tabular(screen, str(count), ui.BODY, (r.left + px(220), y), align="right")
-        y += px(32)
-    text.draw(screen, f"Best combo  {stats.max_combo}", ui.BODY, (r.left, y + px(6)), ui.TEXT_DIM)
+    room = r.width - 2 * max(word_w, results_w)
+    plate_w = min(px(620), room)
+    if plate_w < px(160):
+        return
+    plate = pygame.Rect(0, r.top, plate_w, r.height)
+    plate.centerx = r.centerx
+    inner = art.panel(screen, plate, text.scale, cut=16, accent=art.GOLD)
+    name = text.fit(title, ui.TITLE, inner.width - px(24), True)
+    text.draw(screen, name, ui.TITLE, (inner.centerx, inner.centery + px(2)), theme.TEXT_GLOW,
+              "center", display=True)  # fmt: skip
 
 
-def _draw_histogram(screen, text, r, report, windows) -> None:
+def _draw_summary(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, stats: Stats,
+                  letter: str, color: ui.Color) -> None:  # fmt: skip
+    """Medal, score and accuracy, then the tally."""
+    px, gap = text.px, text.px(GAP)
+    if stats.total == 0:
+        inner = _box(screen, text, r)
+        text.draw(screen, "No notes to play", ui.VALUE, inner.topleft, display=True)
+        note = text.fit("This chart has no notes in the lanes shown.", ui.CAPTION, inner.width)
+        text.draw(screen, note, ui.CAPTION, (inner.left, inner.top + px(60)), ui.TEXT_DIM)
+        return
+    d = min(px(MEDAL_D), r.width * 2 // 5)
+    score_h, acc_h = px(96), px(88)
+    medal_x = r.left + d // 2
+    draw_medal(screen, text, (medal_x, r.top + d // 2 + px(4)), d, letter)
+    rank = f"{letter} RANK"
+    ui.fancy(text, screen, rank, ui.BODY, (medal_x, r.top + d + px(10)), ui.fill_from(color),
+             "midtop", outline=(10, 10, 20))  # fmt: skip
+
+    panels_x = r.left + d + gap
+    score_r = pygame.Rect(panels_x, r.top, r.right - panels_x, score_h)
+    inner = _box(screen, text, score_r)
+    chrome.label(screen, text, "TOTAL SCORE", inner.topleft)
+    score = str(stats.score).rjust(SCORE_DIGITS, "0")
+    faint = len(score) - len(str(stats.score)) if stats.score else len(score) - 1
+    size = ui.VALUE + 8
+    while size > ui.BODY and text.width(score, size, True) > inner.width:
+        size -= 4
+    ui.fancy(text, screen, score, size, (inner.right, inner.bottom + px(6)), anchor="bottomright",
+             tabular=True, faint=faint)  # fmt: skip
+
+    acc_r = pygame.Rect(panels_x, score_r.bottom + gap, score_r.width, acc_h)
+    inner = _box(screen, text, acc_r)
+    chrome.label(screen, text, "ACCURACY", inner.topleft)
+    ui.fancy(
+        text,
+        screen,
+        f"{stats.accuracy * 100:.1f}%",
+        ui.VALUE,
+        (inner.right, inner.bottom + px(6)),
+        ui.fill_from((110, 200, 255)),
+        "bottomright",
+        outline=(6, 16, 44),
+    )
+
+    tally_top = max(acc_r.bottom, r.top + d + px(44)) + gap
+    tally = pygame.Rect(r.left, tally_top, r.width, r.bottom - tally_top)
+    if tally.height < px(80):
+        return
+    inner = _box(screen, text, tally)
+    rows = (
+        ("PERFECT", stats.perfect, PERFECT),
+        ("GOOD", stats.good, GOOD),
+        ("MISSED", stats.miss, MISS),
+        ("STRAY", stats.stray, ui.JUDGE_COLORS[Judgement.STRAY]),
+        ("MAX COMBO", stats.max_combo, ui.TEXT),
+    )
+    row_h = min(px(40), inner.height // len(rows))
+    size = ui.TITLE if row_h >= px(36) else ui.BODY
+    for i, (name, count, c) in enumerate(rows):
+        cy = inner.top + row_h * i + row_h // 2
+        if cy + row_h // 2 > inner.bottom + px(4):
+            break
+        text.draw(screen, name, size, (inner.left + px(6), cy), c, "midleft", display=True)
+        number = theme.GOLD if name == "MAX COMBO" else c
+        text.draw(screen, str(count), size, (inner.right - px(6), cy), number, "midright",
+                  display=True)  # fmt: skip
+        if i < len(rows) - 1:
+            y = inner.top + row_h * (i + 1)
+            pygame.draw.line(screen, ui.TRACK, (inner.left, y), (inner.right, y), 1)
+
+
+def _draw_histogram(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, report: Report,
+                    windows: HitWindows) -> None:  # fmt: skip
     px = text.px
-    text.draw(screen, "HOW EARLY OR LATE YOU HIT", ui.BODY, r.topleft, theme.CYAN, display=True)
-    caption = timing_words(report.mean_ms, report.spread_ms)
-    text.draw(screen, text.fit(caption, ui.CAPTION, r.width), ui.CAPTION,
-              (r.left, r.top + px(32)), ui.TEXT_DIM)  # fmt: skip
-    plot = pygame.Rect(r.left, r.top + px(62), r.width, r.height - px(62) - px(26))
+    inner = _box(screen, text, r, "HOW EARLY OR LATE YOU HIT")
+    caption = text.fit(timing_words(report.mean_ms, report.spread_ms), ui.CAPTION, inner.width // 2)
+    text.draw(screen, caption, ui.CAPTION, (inner.right, inner.top - px(30)), ui.TEXT, "topright")
+    plot = pygame.Rect(inner.left, inner.top + px(8), inner.width, inner.height - px(8) - px(26))
     pygame.draw.rect(screen, ui.TRACK, plot, border_radius=px(4))
     n = len(report.histogram)
     peak = max(report.histogram, default=0)
-    slot = plot.width / n
+    slot = plot.width / max(1, n)
     good_s = report.good_s
     for i, count in enumerate(report.histogram):
         if not count:
@@ -124,49 +217,54 @@ def _draw_histogram(screen, text, r, report, windows) -> None:
         bar = pygame.Rect(round(plot.left + i * slot) + 1, plot.bottom - px(4) - height,
                           max(2, round(slot) - 2), height)  # fmt: skip
         pygame.draw.rect(screen, color, bar, border_radius=px(2))
-    pygame.draw.line(screen, ui.TEXT_DIM, (plot.centerx, plot.top), (plot.centerx, plot.bottom), 1)
+        pygame.draw.line(screen, art.shade(color, 0.6), bar.topleft, (bar.right - 1, bar.top))
+    pygame.draw.line(screen, ui.TEXT, (plot.centerx, plot.top), (plot.centerx, plot.bottom), 1)
     if report.mean_ms is not None:  # where the average sits
         k = max(-1.0, min(1.0, report.mean_ms / 1000 / good_s))
         x = round(plot.centerx + k * plot.width / 2)
-        pygame.draw.polygon(screen, ui.ACCENT, [(x, plot.top + 1), (x - px(6), plot.top - px(8)),
-                                                (x + px(6), plot.top - px(8))])  # fmt: skip
-    text.draw(screen, "early", ui.CAPTION, (plot.left, plot.bottom + px(4)), ui.TEXT_DIM)
-    text.draw(
-        screen, "late", ui.CAPTION, (plot.right, plot.bottom + px(4)), ui.TEXT_DIM, "topright"
-    )
-    text.draw(
-        screen,
-        "on the beat",
-        ui.CAPTION,
-        (plot.centerx, plot.bottom + px(4)),
-        ui.TEXT_DIM,
-        "midtop",
-    )
+        pygame.draw.polygon(screen, ui.ACCENT, [(x, plot.top + px(9)), (x - px(6), plot.top + 1),
+                                                (x + px(6), plot.top + 1)])  # fmt: skip
+    y = plot.bottom + px(2)
+    text.draw(screen, "early", ui.CAPTION, (plot.left, y), ui.TEXT_DIM)
+    text.draw(screen, "late", ui.CAPTION, (plot.right, y), ui.TEXT_DIM, "topright")
+    text.draw(screen, "on the beat", ui.CAPTION, (plot.centerx, y), ui.TEXT_DIM, "midtop")
 
 
-def _draw_lanes(screen, text, r, report) -> None:
+def _draw_lanes(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, report: Report) -> None:
+    """One row per drum: its icon, name, a bar of notes hit and what went wrong."""
     px = text.px
-    text.draw(screen, "EACH DRUM", ui.BODY, r.topleft, theme.CYAN, display=True)
-    y = r.top + px(38)
+    inner = _box(screen, text, r, "EACH DRUM")
     rows = report.lanes
     if not rows:
         return
-    row_h = min(px(34), (r.bottom - y) // len(rows))
-    name_w, bar_w = px(150), max(px(80), r.width // 3)
-    for lane in rows:
-        name = LANE_NAMES.get(lane.lane, lane.lane)
-        text.draw(screen, text.fit(name, ui.CAPTION, name_w), ui.CAPTION, (r.left, y), ui.TEXT)
-        track = pygame.Rect(r.left + name_w, y + px(4), bar_w, px(14))
-        pygame.draw.rect(screen, ui.TRACK, track, border_radius=px(3))
+    row_h = min(px(34), inner.height // len(rows))
+    icon_d = max(px(14), min(px(28), row_h - px(4)))
+    name_w = px(132)
+    note_w = min(px(260), inner.width // 3)
+    bar_x = inner.left + icon_d + px(8) + name_w
+    bar_w = max(px(60), inner.right - note_w - px(64) - bar_x)
+    for i, lane in enumerate(rows):
+        cy = inner.top + i * row_h + row_h // 2
+        if cy + px(10) > inner.bottom + px(6):
+            break  # a very short window: the rest would not be readable
+        color = ui.LANE_COLORS.get(lane.lane, ui.TEXT)
+        if lane.lane in ICONS:
+            icon = art.icon_surface(ICONS[lane.lane], icon_d, icon_d, color)
+            screen.blit(icon, icon.get_rect(center=(inner.left + icon_d // 2, cy)))
+        name = text.fit(LANE_NAMES.get(lane.lane, lane.lane), ui.CAPTION, name_w - px(6))
+        text.draw(screen, name, ui.CAPTION, (inner.left + icon_d + px(8), cy), ui.TEXT, "midleft")
+        track = pygame.Rect(bar_x, cy - px(7), bar_w, px(14))
+        pygame.draw.rect(screen, ui.TRACK, track, border_radius=px(4))
         if lane.total:
             fill = track.copy()
             fill.width = round(track.width * lane.hit / lane.total)
-            pygame.draw.rect(
-                screen, ui.OK if lane.miss == 0 else ui.WARN, fill, border_radius=px(3)
-            )
+            if fill.width:
+                pygame.draw.rect(screen, color, fill, border_radius=px(4))
+                pygame.draw.line(screen, art.shade(color, 0.6), (fill.left + px(3), fill.top + 1),
+                                 (fill.right - px(4), fill.top + 1))  # fmt: skip
         pct = f"{lane.accuracy * 100:.0f}%" if lane.total else "-"
-        text.tabular(screen, pct, ui.CAPTION, (track.right + px(52), y), align="right")
-        x = track.right + px(70)
+        text.tabular(screen, pct, ui.CAPTION, (track.right + px(56), cy - px(12)), align="right")
+        x = track.right + px(66)
         parts = []
         if lane.bias:
             parts.append(f"{abs(lane.mean_ms or 0):.0f} ms {lane.bias}")
@@ -177,18 +275,27 @@ def _draw_lanes(screen, text, r, report) -> None:
                 f"{lane.stray} stray" if lane.total else f"{lane.stray} stray, none to play"
             )
         if parts:
-            color = ui.WARN if lane.bias else ui.TEXT_DIM
-            note = ", ".join(parts)
-            text.draw(screen, text.fit(note, ui.CAPTION, r.right - x), ui.CAPTION, (x, y), color)
-        y += row_h
+            note = text.fit(", ".join(parts), ui.CAPTION, inner.right - x)
+            text.draw(screen, note, ui.CAPTION, (x, cy), ui.WARN if lane.bias else ui.TEXT_DIM,
+                      "midleft")  # fmt: skip
 
 
-def _draw_miss_map(screen, text, r, report) -> None:
+def _draw_miss_map(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, report: Report) -> None:
     px = text.px
-    text.draw(screen, "WHERE YOU MISSED", ui.BODY, r.topleft, theme.PINK, display=True)
-    bars = report.bars
-    track = pygame.Rect(r.left, r.top + px(38), r.width, px(40))
+    inner = _box(screen, text, r, "WHERE YOU MISSED")
+    worst = report.worst_bars(4)
+    if worst:
+        names = ", ".join(str(b.index + 1) for b in sorted(worst, key=lambda b: b.index))
+        line = f"Hardest bars: {names}"
+    else:
+        line = "No misses" if report.bars else "No bars to show"
+    text.draw(screen, text.fit(line, ui.CAPTION, inner.width // 2), ui.CAPTION,
+              (inner.right, inner.top - px(30)), ui.TEXT, "topright")  # fmt: skip
+    track = pygame.Rect(
+        inner.left, inner.top + px(4), inner.width, max(px(14), inner.height - px(8))
+    )
     pygame.draw.rect(screen, ui.TRACK, track, border_radius=px(4))
+    bars = report.bars
     if not bars:
         return
     last = bars[-1].index + 1
@@ -199,20 +306,12 @@ def _draw_miss_map(screen, text, r, report) -> None:
         totals[c] += b.total
         misses[c] += b.miss
     cell_w = track.width / cells
+    clean = ui.mix(ui.TRACK, GOOD, 0.55)
     for c in range(cells):
         if not totals[c]:
             continue
         ratio = misses[c] / totals[c]
-        color = ui.mix(ui.mix(ui.TRACK, GOOD, 0.35), MISS, min(1.0, ratio * 2.5)) if misses[c] \
-            else ui.mix(ui.TRACK, GOOD, 0.35)  # fmt: skip
+        color = ui.mix(clean, MISS, min(1.0, 0.35 + ratio * 2.5)) if misses[c] else clean
         cell = pygame.Rect(round(track.left + c * cell_w) + 1, track.top + 2,
                            max(2, round(cell_w) - 2), track.height - 4)  # fmt: skip
         pygame.draw.rect(screen, color, cell, border_radius=px(2))
-    worst = report.worst_bars(4)
-    if worst:
-        names = ", ".join(str(b.index + 1) for b in sorted(worst, key=lambda b: b.index))
-        line = f"Hardest bars: {names}"
-    else:
-        line = "No misses"
-    text.draw(screen, text.fit(line, ui.CAPTION, r.width), ui.CAPTION,
-              (r.left, track.bottom + px(10)), ui.TEXT_DIM)  # fmt: skip

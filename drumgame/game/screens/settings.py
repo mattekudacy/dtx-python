@@ -8,17 +8,16 @@ import time
 import pygame
 
 from drumgame.config import Config
-from drumgame.game import theme, ui
+from drumgame.game import chrome, theme, ui
 from drumgame.game.screens.base import Screen
 from drumgame.game.screens.hub import wrap
 from drumgame.lanes import LANES
 from drumgame.settings import Settings
 
-MARGIN = 70
-ROW_H = 58
-ROW_GAP = 12
-ROW_W = 760
-SKEW = 20
+ROW_H = 46
+ROW_GAP = 6
+ROW_W = 720
+SLIDE = 18  # how far the chosen row moves in
 ROWS = (
     "offset", "scroll", "layout", "motion", "diag",
     "music", "click", "hits", "hitmode", "menu", "keys",
@@ -211,132 +210,95 @@ class SettingsScreen(Screen):
 
     def draw(self, now: float) -> None:
         screen, text, px = self.screen, self.text, self.px
-        w, h = screen.get_size()
         self.backdrop.draw(screen, 0.0 if self.config.reduce_motion else now)
-        x = px(MARGIN)
-        title = "KEYBOARD KEYS" if self.keys_open else "SETTINGS"
-        r = text.draw(screen, title, ui.VALUE, (x, px(44)), theme.TEXT_GLOW, display=True)
-        pygame.draw.line(
-            screen,
-            theme.PINK,
-            (r.left, r.bottom + px(6)),
-            (r.left + px(240), r.bottom + px(6)),
-            max(2, px(3)),
-        )
         if self.keys_open:
-            self._draw_keys(x, px(130), min(px(ROW_W), w - 2 * x))
+            title = "KEYBOARD KEYS"
             hint = "Up Down lane    Enter set key    Backspace unbind    Esc back"
             if self.capturing:
                 hint = "Press the new key    Esc cancel"
         else:
-            self._draw_rows(x, px(130), min(px(ROW_W), w - 2 * x), now)
+            title = "SETTINGS"
             hint = "Up Down setting    Left Right change    Shift bigger steps    Esc save and back"
-        text.draw(
-            screen,
-            text.fit(hint, ui.CAPTION, w - 2 * x),
-            ui.CAPTION,
-            (x, h - px(30)),
-            ui.TEXT_DIM,
-            "midleft",
-        )
+        notice = None
         if self._message and time.perf_counter() < self._message_until:
-            text.draw(
-                screen,
-                text.fit(self._message, ui.BODY, w - 2 * x),
-                ui.BODY,
-                (x, h - px(62)),
-                theme.YELLOW,
-                "midleft",
-            )
+            notice = (self._message, theme.YELLOW)
+        _plate, content = chrome.screen_frame(screen, text, title, hint, notice=notice)
+        # The list on the left; what the chosen row does in a panel beside it, or below it.
+        list_w = min(px(ROW_W), content.width)
+        side = content.width - list_w - px(24)
+        if side < px(300):
+            list_w, side = content.width, 0
+        if self.keys_open:
+            self._draw_keys(pygame.Rect(content.left, content.top, list_w, content.height))
+        else:
+            help_h = 0 if side else px(84)
+            rows = pygame.Rect(content.left, content.top, list_w, content.height - help_h)
+            self._draw_rows(rows, now)
+            words = HELP[ROWS[self.row]]
+            if side:
+                room = pygame.Rect(content.right - side, content.top, side, content.height)
+                chrome.help_panel(screen, text, room, LABELS[ROWS[self.row]].upper(), words)
+            else:
+                y = rows.bottom + px(8)
+                for line in wrap(words, text.font(ui.CAPTION + 2), list_w)[:3]:
+                    text.draw(screen, line, ui.CAPTION + 2, (content.left, y), ui.TEXT)
+                    y += px(26)
 
-    def _draw_rows(self, x: int, y: int, width: int, now: float) -> None:
+    def _draw_rows(self, area: pygame.Rect, now: float) -> None:
         screen, text, px = self.screen, self.text, self.px
-        # Ten rows have to fit: shrink them (and their text) on a short window.
-        room = screen.get_height() - y - px(150)
-        step = min(px(ROW_H + ROW_GAP), room // len(ROWS))
-        row_h = max(px(30), step - px(8))
-        size = ui.BODY if row_h >= px(46) else ui.CAPTION + 2
+        # Eleven rows have to fit: shrink them (and their text) on a short window.
+        step = min(px(ROW_H + ROW_GAP), area.height // len(ROWS))
+        row_h = max(px(26), step - px(6))
+        size = ui.BODY if row_h >= px(40) else ui.CAPTION + 2
+        y = area.top
         for i, name in enumerate(ROWS):
             chosen = i == self.row
-            rect = pygame.Rect(x + (px(30) if chosen else 0), y, width - px(30), row_h)
-            theme.neon_card(screen, rect, theme.CYAN if chosen else theme.PINK,
-                            px(SKEW), 0.7 + 0.3 * theme.pulse(now) if chosen else 0.25)  # fmt: skip
-            color = theme.TEXT_GLOW if chosen else ui.TEXT_DIM
-            text.draw(
-                screen,
-                LABELS[name].upper(),
-                size,
-                (rect.left + px(SKEW + 22), rect.centery),
-                color,
-                "midleft",
-                display=True,
-            )
+            rect = pygame.Rect(area.left + (px(SLIDE) if chosen else 0), y, area.width - px(SLIDE),
+                               row_h)  # fmt: skip
+            x = chrome.list_row(screen, text, rect, chosen)
+            color = ui.TEXT if chosen else ui.TEXT_DIM
+            text.draw(screen, LABELS[name].upper(), size, (x, rect.centery), color, "midleft",
+                      display=True)  # fmt: skip
             value = self.value_text(name)
             arrows = name not in ("motion", "diag", "keys")
-            vx = rect.right - px(SKEW + 24)
+            vx = rect.right - px(22)
             shown = text.draw(
                 screen,
                 value,
                 size,
-                (vx - (px(26) if arrows else 0), rect.centery),
-                theme.YELLOW if chosen else ui.TEXT,
+                (vx - (px(24) if arrows else 0), rect.centery),
+                theme.GOLD if chosen else ui.TEXT,
                 "midright",
                 display=True,
             )
             if arrows and chosen:
-                text.draw(
-                    screen, ">", size, (vx, rect.centery), theme.CYAN, "midright", display=True
-                )
-                text.draw(
-                    screen,
-                    "<",
-                    size,
-                    (shown.left - px(14), rect.centery),
-                    theme.CYAN,
-                    "midright",
-                    display=True,
-                )
+                for tip, side in ((vx, 1), (shown.left - px(10), -1)):
+                    d = px(7)
+                    pts = [(tip, rect.centery), (tip - side * d, rect.centery - d),
+                           (tip - side * d, rect.centery + d)]  # fmt: skip
+                    pygame.draw.polygon(screen, theme.CYAN, pts)
             y += step
-        y += px(10)
-        help_lines = HELP[ROWS[self.row]]
-        for line in wrap(help_lines, text.font(ui.CAPTION + 2), width):
-            text.draw(screen, line, ui.CAPTION + 2, (x, y), ui.TEXT_DIM)
-            y += px(26)
 
-    def _draw_keys(self, x: int, y: int, width: int) -> None:
+    def _draw_keys(self, area: pygame.Rect) -> None:
         screen, text, px = self.screen, self.text, self.px
-        top = y
-        row_h = px(40)
-        avail = screen.get_height() - top - px(90)
-        step = min(row_h, avail // len(LANES))
+        step = min(px(46), area.height // len(LANES))
         for i, lane in enumerate(LANES):
             chosen = i == self.lane
-            rect = pygame.Rect(x, top + i * step, width, step - px(4))
-            theme.skewed(
-                screen, rect, px(12), theme.CARD, theme.CYAN if chosen else theme.CARD_EDGE, 225
-            )
+            rect = pygame.Rect(area.left + (px(SLIDE) if chosen else 0), area.top + i * step,
+                               area.width - px(SLIDE), step - px(6))  # fmt: skip
+            x = chrome.list_row(screen, text, rect, chosen, ui.LANE_COLORS[lane])
+            pygame.draw.circle(screen, ui.LANE_COLORS[lane], (x + px(4), rect.centery), px(6))
             label = lane.replace("_", " ").title()
-            text.draw(
-                screen,
-                label,
-                ui.CAPTION + 2,
-                (rect.left + px(30), rect.centery),
-                theme.TEXT_GLOW if chosen else ui.TEXT_DIM,
-                "midleft",
-            )
+            text.draw(screen, label, ui.CAPTION + 2, (x + px(20), rect.centery),
+                      ui.TEXT if chosen else ui.TEXT_DIM, "midleft")  # fmt: skip
             if chosen and self.capturing:
-                shown, color = "press a key...", theme.YELLOW
+                shown, color = "press a key...", theme.GOLD
             else:
                 keys = self.values.keys_for(lane)
                 shown, color = (
                     (", ".join(keys) if keys else "not bound"),
                     ui.TEXT if keys else ui.TEXT_FAINT,
                 )
-            text.draw(
-                screen,
-                shown,
-                ui.CAPTION + 2,
-                (rect.right - px(30), rect.centery),
-                color,
-                "midright",
-            )
+            room = rect.width - px(220)
+            text.draw(screen, text.fit(shown, ui.CAPTION + 2, room), ui.CAPTION + 2,
+                      (rect.right - px(22), rect.centery), color, "midright")  # fmt: skip

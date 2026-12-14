@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import math
 from importlib import resources
+from itertools import pairwise
 
 import pygame
 
@@ -10,27 +12,37 @@ from drumgame.game.judge import Judgement
 
 Color = tuple[int, int, int]
 
-BG: Color = (10, 11, 16)
-PANEL: Color = (20, 22, 31)
-PANEL_EDGE: Color = (44, 47, 64)
-TRACK: Color = (32, 22, 62)  # empty bar / gauge background
-TEXT: Color = (232, 234, 242)
-TEXT_DIM: Color = (160, 164, 184)  # secondary text; keeps about 7:1 on BG
-TEXT_FAINT: Color = (112, 116, 138)  # placeholders such as leading zeros
-ACCENT: Color = (120, 200, 255)
+BG: Color = (8, 10, 22)
+PANEL: Color = (16, 20, 36)
+PANEL_EDGE: Color = (52, 60, 84)
+TRACK: Color = (26, 32, 56)  # empty bar / gauge background
+TEXT: Color = (234, 238, 246)
+TEXT_DIM: Color = (164, 172, 196)  # secondary text; keeps about 7:1 on the dark insets
+TEXT_FAINT: Color = (110, 118, 142)  # placeholders such as leading zeros
+ACCENT: Color = (110, 200, 255)
 OK: Color = (110, 220, 140)
-WARN: Color = (240, 180, 80)
+WARN: Color = (245, 182, 70)
+LABEL: Color = (150, 196, 255)  # small caps headings on the dark insets ("SCORE")
 
 # Highway surfaces.
-LANE_BASE: Color = (13, 7, 30)
+LANE_BASE: Color = (7, 9, 22)
 LANE_TINT = 0.13  # how much of its colour each lane's background carries
-SEPARATOR: Color = (6, 3, 16)
-BEAT_LINE: Color = (62, 46, 112)
-BAR_LINE: Color = (156, 118, 228)
-HIT_LINE: Color = (240, 242, 250)
-FOOTER_BG: Color = (12, 6, 28)
-KEYCAP: Color = (30, 20, 58)
-KEYCAP_EDGE: Color = (96, 70, 170)
+SEPARATOR: Color = (4, 5, 12)
+BEAT_LINE: Color = (52, 62, 104)
+BAR_LINE: Color = (140, 160, 220)
+HIT_LINE: Color = (255, 246, 226)
+FOOTER_BG: Color = (8, 10, 22)
+KEYCAP: Color = (30, 34, 50)
+KEYCAP_EDGE: Color = (120, 132, 160)
+
+# Fills for the big display numbers and titles, top to bottom (see Text.fancy).
+Stops = tuple[tuple[float, Color], ...]
+GOLD_FILL: Stops = ((0.0, (255, 252, 226)), (0.4, (255, 216, 96)), (0.5, (238, 156, 22)),
+                    (0.8, (255, 192, 56)), (1.0, (255, 236, 160)))  # fmt: skip
+CHROME_FILL: Stops = ((0.0, (255, 255, 255)), (0.45, (214, 222, 238)), (0.52, (120, 130, 154)),
+                      (1.0, (238, 242, 250)))  # fmt: skip
+STEEL_FILL: Stops = ((0.0, (128, 136, 156)), (0.5, (78, 86, 104)), (1.0, (104, 112, 130)))
+OUTLINE: Color = (34, 16, 2)  # the dark rim round gold text
 
 # Type scale, in design pixels (see Text for how they reach the screen). The
 # player sits behind a kit, further from the screen than a desk user, so
@@ -78,6 +90,38 @@ def needs_cjk(text: str) -> bool:
         or 0xFF00 <= o <= 0xFFEF
         for o in map(ord, text)
     )
+
+
+_cjk_path: list[str | None] = []
+
+
+def cjk_font_path() -> str | None:
+    """The first installed CJK font from CJK_FONT_NAMES, looked up once."""
+    if not _cjk_path:
+        _cjk_path.append(next((p for p in map(pygame.font.match_font, CJK_FONT_NAMES) if p), None))
+    return _cjk_path[0]
+
+
+def fill_from(color: Color) -> Stops:
+    """A display-text fill built from one colour: a light top, the colour, a
+    darker band at the middle and a bright lip, like the gold."""
+    return ((0.0, mix(color, (255, 255, 255), 0.8)), (0.42, mix(color, (255, 255, 255), 0.25)),
+            (0.5, mix(color, (0, 0, 0), 0.2)), (1.0, mix(color, (255, 255, 255), 0.4)))  # fmt: skip
+
+
+def gradient_surface(size: tuple[int, int], stops: Stops) -> pygame.Surface:
+    """An opaque-alpha vertical gradient, for tinting glyphs."""
+    w, h = size
+    surf = pygame.Surface((w, h), pygame.SRCALPHA)
+    for y in range(h):
+        k = y / max(1, h - 1)
+        c = stops[-1][1]
+        for (p0, c0), (p1, c1) in pairwise(stops):
+            if k <= p1:
+                c = mix(c0, c1, max(0.0, (k - p0) / max(1e-9, p1 - p0)))
+                break
+        surf.fill((*c, 255), (0, y, w, 1))
+    return surf
 
 
 def fit_scale(width: int, height: int, ui_scale: float = 1.0) -> float:
@@ -130,6 +174,10 @@ class Text:
         self._cjk: dict[int, pygame.font.Font] = {}
         self._cache: dict[tuple, pygame.Surface] = {}
         self._cells: dict[int, int] = {}
+        self._fancy: dict[tuple, Part] = {}
+        self._widths: dict[tuple, int] = {}
+        self._fits: dict[tuple, str] = {}
+        self._fancy_cells: dict[int, int] = {}
 
     def px(self, n: float) -> int:
         """Design pixels to screen pixels; never rounds a visible size to 0."""
@@ -154,13 +202,18 @@ class Text:
         if not needs_cjk(text):
             return self.font(size, display)
         if size not in self._cjk:
-            path = next((p for p in map(pygame.font.match_font, CJK_FONT_NAMES) if p), None)
+            path = cjk_font_path()
             real = max(8, round(size * self.scale * FONT_SIZE_FACTOR * CJK_SIZE_FACTOR))
             try:
                 self._cjk[size] = pygame.font.Font(path, real) if path else self.font(size)
             except (OSError, pygame.error):
                 self._cjk[size] = self.font(size)
         return self._cjk[size]
+
+    def has_cjk(self) -> bool:
+        """Whether a system font that can draw Japanese is installed. Without
+        one, decorative Japanese is left out rather than drawn as boxes."""
+        return cjk_font_path() is not None
 
     def render(
         self,
@@ -198,14 +251,32 @@ class Text:
         target.blit(surf, rect)
         return rect
 
+    def width(self, text: str, size: int, display: bool = False) -> int:
+        """How many pixels wide `text` is drawn (remembered: menus ask every frame)."""
+        key = (text, size, display)
+        w = self._widths.get(key)
+        if w is None:
+            if len(self._widths) > 3000:
+                self._widths.clear()
+            w = self._widths[key] = self.font_for(text, size, display).size(text)[0]
+        return w
+
     def fit(self, text: str, size: int, width: int, display: bool = False) -> str:
         """Shorten with an ellipsis until the text fits in `width` pixels."""
-        font = self.font_for(text, size, display)
-        if font.size(text)[0] <= width:
-            return text
-        while len(text) > 1 and font.size(text + "...")[0] > width:
-            text = text[:-1]
-        return text.rstrip() + "..."
+        key = (text, size, width, display)
+        done = self._fits.get(key)
+        if done is not None:
+            return done
+        if len(self._fits) > 2000:
+            self._fits.clear()
+        short = text
+        if self.width(text, size, display) > width:
+            font = self.font_for(text, size, display)
+            while len(short) > 1 and font.size(short + "...")[0] > width:
+                short = short[:-1]
+            short = short.rstrip() + "..."
+        self._fits[key] = short
+        return short
 
     def _digit_cell(self, size: int) -> int:
         if size not in self._cells:
@@ -236,6 +307,98 @@ class Text:
             target.blit(surf, surf.get_rect(midtop=(x + w // 2, y)))
             x += w
         return sum(widths)
+
+
+Part = tuple[pygame.Surface, pygame.Surface, int]  # outline, fill, outline radius
+
+
+def _fancy_parts(
+    text: Text, string: str, size: int, fill: Stops, outline: Color, glow: Color | None
+) -> Part:
+    """The outline (with a little extrusion below it, and an optional soft
+    glow) and the gradient fill of `string`, the same size, so a row of them
+    can be drawn outlines first and fills on top."""
+    font = text.font_for(string, size, display=True)
+    glyph = font.render(string, True, (255, 255, 255))
+    gw, gh = glyph.get_size()
+    r = max(1, round(font.get_height() * 0.075))
+    depth = max(1, r // 2)
+    margin = 3 * r if glow else r
+    w, h = gw + 2 * margin, gh + 2 * margin + depth
+    edge = pygame.Surface((w, h), pygame.SRCALPHA)
+    dark = font.render(string, True, outline)
+    ring = [
+        (round(rr * math.cos(a)), round(rr * math.sin(a)))
+        for rr in {r, max(1, r // 2)}
+        for a in (i * math.pi / 8 for i in range(16))
+    ]
+    for dy in range(depth + 1):
+        for ox, oy in ring:
+            edge.blit(dark, (margin + ox, margin + oy + dy))
+    if glow:
+        halo = edge.copy()
+        halo.fill((*glow, 0), special_flags=pygame.BLEND_RGBA_MAX)  # colour only
+        halo.fill((255, 255, 255, 150), special_flags=pygame.BLEND_RGBA_MULT)
+        small = pygame.transform.smoothscale(halo, (max(1, w // 6), max(1, h // 6)))
+        halo = pygame.transform.smoothscale(small, (w, h))
+        halo.blit(edge, (0, 0))
+        edge = halo
+    tint = gradient_surface((gw, gh), fill)
+    tint.blit(glyph, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    face = pygame.Surface((w, h), pygame.SRCALPHA)
+    face.blit(tint, (margin, margin))
+    return edge, face, margin
+
+
+def fancy(
+    text: Text,
+    target: pygame.Surface,
+    string: str,
+    size: int,
+    pos: tuple[float, float],
+    fill: Stops = GOLD_FILL,
+    anchor: str = "topleft",
+    outline: Color = OUTLINE,
+    tabular: bool = False,
+    faint: int = 0,
+    glow: Color | None = None,
+) -> pygame.Rect:
+    """Big display text: the italic face with a gradient `fill`, a dark outline
+    and, with `glow`, a soft halo. With `tabular` every digit sits in a
+    fixed-width cell (scores and combos that change do not jiggle) and the
+    first `faint` characters are drawn in dim steel. Returns the rect of the
+    text itself (without the outline). Every piece is cached."""
+    cache = text._fancy
+    if len(cache) > 400:
+        cache.clear()
+    chars = list(string) if tabular else [string]
+    font = text.font(size, True)
+    if tabular and size not in text._fancy_cells:
+        text._fancy_cells[size] = max(font.size(d)[0] for d in "0123456789")
+    cell = text._fancy_cells.get(size, 0)
+    parts = []
+    for i, ch in enumerate(chars):
+        f = STEEL_FILL if i < faint else fill
+        key = (ch, size, f, outline, glow)
+        part = cache.get(key)
+        if part is None:
+            part = cache[key] = _fancy_parts(text, ch, size, f, outline, glow)
+        adv = cell if tabular and ch.isdigit() else text.font_for(ch, size, True).size(ch)[0]
+        parts.append((part, adv))
+    width = sum(adv for _part, adv in parts)
+    first = parts[0][0]
+    m = first[2]
+    height = first[1].get_height() - 2 * m
+    box = pygame.Rect(0, 0, width, height)
+    setattr(box, anchor, (round(pos[0]), round(pos[1])))
+    for layer in (0, 1):
+        x = box.left
+        for (edge, face, margin), adv in parts:
+            surf = edge if layer == 0 else face
+            ox = x + (adv - (surf.get_width() - 2 * margin)) // 2 - margin
+            target.blit(surf, (ox, box.top - margin))
+            x += adv
+    return box
 
 
 def ease_out(k: float) -> float:

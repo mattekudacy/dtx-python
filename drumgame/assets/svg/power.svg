@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+<!-- A power symbol: the Quit icon. Key colours: #ff00ff base, #ff80ff light, #800080 dark; the game
+     swaps them for a lane or button colour. -->
+<path d="M32,24 A34,34 0 1 0 68,24" fill="none" stroke="#800080" stroke-width="15" stroke-linecap="round"/>
+<line x1="50" y1="10" x2="50" y2="48" stroke="#800080" stroke-width="15" stroke-linecap="round"/>
+<path d="M32,24 A34,34 0 1 0 68,24" fill="none" stroke="#ff80ff" stroke-width="9" stroke-linecap="round"/>
+<line x1="50" y1="10" x2="50" y2="48" stroke="#ff80ff" stroke-width="9" stroke-linecap="round"/>
+
+</svg>

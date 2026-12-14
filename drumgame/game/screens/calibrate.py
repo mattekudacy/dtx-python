@@ -15,7 +15,7 @@ import pygame
 from drumgame.chart.model import Chart, Note, TempoEvent, TimeSigEvent
 from drumgame.chart.timing import chart_tempo_map
 from drumgame.config import Config
-from drumgame.game import ui
+from drumgame.game import art, chrome, theme, ui
 from drumgame.game.audio import AudioEngine, build_program
 from drumgame.game.calibration import Calibration, analyze, pair_hits
 from drumgame.game.clock import SongClock
@@ -151,103 +151,116 @@ class CalibrateScreen(Screen):
         median = deltas[mid] if len(deltas) % 2 else (deltas[mid - 1] + deltas[mid]) / 2
         return median * 1000, len(deltas)
 
+    def arrange(self) -> None:
+        self.backdrop = theme.Backdrop(self.screen.get_size(), dim=0.3)
+
+    def _hints(self) -> str:
+        if self.result is None:
+            return "R restart    Esc quit without saving"
+        if self.result.reliable:
+            return "Enter save    R try again    Esc quit without saving"
+        return "R try again    Esc quit"
+
     def draw(self, now: float) -> None:
         screen, text, px = self.screen, self.text, self.text.px
         w, h = screen.get_size()
-        cx = w // 2
-        screen.fill(ui.BG)
-        text.draw(screen, "Latency calibration", ui.TITLE, (cx, px(52)), anchor="midtop")
-        text.draw(
-            screen,
-            text.fit("Hit any pad on every click. Stay with the sound.", ui.BODY, w - px(64)),
-            ui.BODY, (cx, px(100)), ui.TEXT_DIM, "midtop",
-        )  # fmt: skip
+        self.backdrop.draw(screen, 0.0)  # still: the click is what to follow
+        _plate, content = chrome.screen_frame(screen, text, "CALIBRATE", self._hints(),
+                                              (self.midi_status, self.midi_connected))  # fmt: skip
+        words = text.fit("Hit any pad on every click. Stay with the sound.", ui.BODY,
+                         content.width - px(80))  # fmt: skip
+        tip = pygame.Rect(0, content.top, text.width(words, ui.BODY) + px(60), px(48))
+        tip.centerx = w // 2
+        art.plate(screen, tip, text.scale, alpha=0.9)
+        text.draw(screen, words, ui.BODY, tip.center, ui.TEXT, "center")
 
-        center = (cx, round(h * 0.44))
-        self._draw_pulse(now, center)
+        below = px(150)  # the reading under the disc
+        d = max(px(120), min(px(250), content.bottom - tip.bottom - below - px(24)))
+        center = (w // 2, tip.bottom + px(14) + d // 2)
+        self._draw_pulse(now, center, d)
+        panel = pygame.Rect(0, center[1] + d // 2 + px(12), min(px(720), content.width), px(118))
+        panel.centerx = w // 2
+        panel.bottom = min(panel.bottom, content.bottom)
+        inner = art.panel(screen, panel, text.scale, frame=9, cut=14, rivets=False)
         if self.result is None:
-            self._draw_progress(now, center)
+            self._draw_progress(now, center, inner)
         else:
-            self._draw_result(self.result, center)
-        self._draw_footer()
+            self._draw_result(self.result, center, inner)
+        warning = ""
+        if self.audio is None:
+            warning = "No audio device found: there is no click to follow"
+        elif not self.midi_connected:
+            warning = "Keyboard hits are timed once per frame: calibrate on the kit"
+        if warning:
+            chrome.message(screen, text, warning, (w // 2, h - px(64)), content.width,
+                           anchor="midbottom")  # fmt: skip
 
-    def _draw_pulse(self, now: float, center: tuple[int, int]) -> None:
-        px = self.text.px
+    def _draw_pulse(self, now: float, center: tuple[int, int], d: int) -> None:
+        """A steel drum head that flashes on every click."""
         i = bisect_right(self.click_times, now) - 1
         k = 0.0
         if i >= 0 and self.result is None:
             k = 1.0 - ui.ease_out((now - self.click_times[i]) / PULSE_S)
-        radius = px(120)
-        pygame.draw.circle(self.screen, ui.mix(ui.PANEL, ui.ACCENT, 0.85 * k), center, radius)
-        pygame.draw.circle(self.screen, ui.PANEL_EDGE, center, radius, max(1, px(2)))
+        rim = art.medal_surface(d, art.STEEL, round(self.text.scale, 3))
+        self.screen.blit(rim, rim.get_rect(center=center))
+        head = round(d * 0.4)
+        pygame.draw.circle(self.screen, ui.mix(ui.LANE_BASE, theme.CYAN, 0.85 * k), center, head)
+        if k > 0:
+            glow = art.glow_surface(d, theme.CYAN, 1.0)
+            glow.set_alpha(round(255 * k))
+            self.screen.blit(glow, glow.get_rect(center=center))
+        pygame.draw.circle(self.screen, art.shade(theme.CYAN, -0.3), center, head,
+                           max(1, self.text.px(3)))  # fmt: skip
 
-    def _draw_progress(self, now: float, center: tuple[int, int]) -> None:
+    def _big(self, words: str, center: tuple[int, int], size: int) -> None:
+        ui.fancy(self.text, self.screen, words, size, (center[0], center[1] + self.text.px(4)),
+                 anchor="center", tabular=True)  # fmt: skip
+
+    def _draw_progress(self, now: float, center: tuple[int, int], inner: pygame.Rect) -> None:
         screen, text, px = self.screen, self.text, self.text.px
         if now < 0:
             counted = sum(1 for t in self.count_in if t <= now + 0.02)
-            label = str(counted) if counted else "Get ready"
-            text.draw(screen, label, ui.DISPLAY if counted else ui.VALUE, center, anchor="center")
+            if counted:
+                self._big(str(counted), center, ui.SCORE)
+            else:
+                self._big("READY", center, ui.TITLE)
         else:
             beat = min(int(now / self.beat_s) + 1, WARMUP_BEATS + COUNTED_BEATS)
-            text.draw(screen, f"{beat} / {WARMUP_BEATS + COUNTED_BEATS}", ui.VALUE, center,
-                      anchor="center")  # fmt: skip
-        y = center[1] + px(150)
+            self._big(f"{beat}/{WARMUP_BEATS + COUNTED_BEATS}", center, ui.TITLE)
         live = self._live()
+        cx = inner.centerx
         if live is None:
             msg = "Warming up" if now < self.first_counted else "Listening..."
-            text.draw(screen, msg, ui.BODY, (center[0], y), ui.TEXT_DIM, "midtop")
+            text.draw(
+                screen, msg, ui.TITLE, (cx, inner.centery), ui.TEXT_DIM, "center", display=True
+            )
         else:
             ms, n = live
             side = "late" if ms > 0 else "early"
             label = "On the beat" if abs(ms) < 5 else f"{abs(ms):.0f} ms {side} so far"
-            text.draw(screen, label, ui.TITLE, (center[0], y), anchor="midtop")
-            text.draw(screen, f"{n} hits counted", ui.CAPTION, (center[0], y + px(44)),
+            text.draw(screen, label, ui.TITLE, (cx, inner.top + px(10)), anchor="midtop")
+            text.draw(screen, f"{n} hits counted", ui.CAPTION, (cx, inner.top + px(56)),
                       ui.TEXT_DIM, "midtop")  # fmt: skip
 
-    def _draw_result(self, r: Calibration, center: tuple[int, int]) -> None:
+    def _draw_result(self, r: Calibration, center: tuple[int, int], inner: pygame.Rect) -> None:
         screen, text, px = self.screen, self.text, self.text.px
-        w = screen.get_width()
+        cx = inner.centerx
         if r.reliable:
             sign = "+" if r.offset_ms > 0 else ""
-            text.draw(screen, f"{sign}{r.offset_ms}", ui.SCORE, center, anchor="center")
-            y = center[1] + px(150)
-            text.draw(
-                screen, "ms  suggested offset", ui.BODY, (center[0], y), ui.TEXT_DIM, "midtop"
-            )
+            self._big(f"{sign}{r.offset_ms}", center, ui.VALUE + 12)
+            text.draw(screen, "ms  suggested offset", ui.BODY, (cx, inner.top + px(8)), ui.TEXT,
+                      "midtop")  # fmt: skip
             side = "late" if r.median_ms > 0 else "early"
             if abs(r.median_ms) < 5:
                 detail = "You were on the beat already."
             else:
                 detail = f"You landed {abs(r.median_ms):.0f} ms {side} on average"
             detail += f" (spread {r.spread_ms:.0f} ms over {r.used} hits)"
-            text.draw(screen, text.fit(detail, ui.CAPTION + 2, w - px(64)), ui.CAPTION + 2,
-                      (center[0], y + px(40)), ui.TEXT, "midtop")  # fmt: skip
+            text.draw(screen, text.fit(detail, ui.CAPTION + 2, inner.width - px(24)),
+                      ui.CAPTION + 2, (cx, inner.top + px(48)), ui.TEXT_DIM, "midtop")  # fmt: skip
         else:
-            text.draw(screen, "Try again", ui.VALUE, center, anchor="center")
-            y = center[1] + px(150)
-            text.draw(screen, text.fit(r.problem or "", ui.BODY, w - px(64)), ui.BODY,
-                      (center[0], y), ui.WARN, "midtop")  # fmt: skip
-
-    def _draw_footer(self) -> None:
-        screen, text, px = self.screen, self.text, self.text.px
-        w, h = screen.get_size()
-        y = h - px(76)
-        dot = ui.OK if self.midi_connected else ui.WARN
-        status = text.fit(self.midi_status, ui.CAPTION + 2, w - px(120))
-        sw = text.font(ui.CAPTION + 2).size(status)[0]
-        left = (w - sw - px(20)) // 2
-        pygame.draw.circle(screen, dot, (left + px(6), y + px(12)), px(5))
-        text.draw(screen, status, ui.CAPTION + 2, (left + px(20), y))
-        if self.audio is None:
-            text.draw(screen, "No audio device found: there is no click to follow",
-                      ui.CAPTION, (w // 2, y - px(30)), ui.WARN, "midtop")  # fmt: skip
-        elif not self.midi_connected:
-            text.draw(screen, "Keyboard hits are timed once per frame: calibrate on the kit",
-                      ui.CAPTION, (w // 2, y - px(30)), ui.WARN, "midtop")  # fmt: skip
-        if self.result is None:
-            hints = "R restart    Esc quit without saving"
-        elif self.result.reliable:
-            hints = "Enter save    R try again    Esc quit without saving"
-        else:
-            hints = "R try again    Esc quit"
-        text.draw(screen, hints, ui.CAPTION, (w // 2, y + px(30)), ui.TEXT_DIM, "midtop")
+            self._big("RETRY", center, ui.TITLE)
+            text.draw(screen, "Try again", ui.TITLE, (cx, inner.top + px(8)), ui.WARN, "midtop",
+                      display=True)  # fmt: skip
+            text.draw(screen, text.fit(r.problem or "", ui.BODY, inner.width - px(24)), ui.BODY,
+                      (cx, inner.top + px(54)), ui.TEXT, "midtop")  # fmt: skip

@@ -338,7 +338,7 @@ def test_the_play_screen_draws_the_neon_chrome_over_the_backdrop(monkeypatch, tm
 
     from drumgame.chart.demo import rock_beat
     from drumgame.config import load_config
-    from drumgame.game import theme
+    from drumgame.game import ui
     from drumgame.game.display import open_display
     from drumgame.game.screens.play import PlayScreen
     from drumgame.input.keyboard_in import KeyboardInput
@@ -353,10 +353,18 @@ def test_the_play_screen_draws_the_neon_chrome_over_the_backdrop(monkeypatch, tm
         screen.start()
         screen.draw(screen.clock.now(), 0.0)
         hw = screen.highway
-        # the highway has a cyan edge on its left and a pink one on its right
-        assert screen.screen.get_at((hw.rect.left, 100))[:3] == theme.CYAN
-        assert screen.screen.get_at((hw.rect.right - 1, 100))[:3] == theme.PINK
-        assert screen.screen.get_at((hw.rect.centerx, hw.hit_y))[:3] == theme.TEXT_GLOW
+        # the road's rails carry a cyan neon strip on the left and a pink one on the right
+        y = (hw.proj.far_y + hw.hit_y) // 2
+        left, right = hw.edge_x(y)
+        span = hw.rail_w + 4
+        lefts = [screen.screen.get_at((round(left) - d, y))[:3] for d in range(span)]
+        rights = [screen.screen.get_at((round(right) + d, y))[:3] for d in range(span)]
+        assert any(b > r + 100 and g > r + 80 for r, g, b in lefts), lefts
+        assert any(r > g + 100 and b > g + 40 for r, g, b in rights), rights
+        # outside the rails is the stage, not the road
+        assert round(left) - span > hw.rect.left
+        # the hit line runs across the middle of the road
+        assert screen.screen.get_at((hw.rect.centerx, hw.hit_y))[:3] == ui.HIT_LINE
         # a window resize rebuilds the backdrop at the new size
         screen.set_screen(open_display(1024, 640, False))
         assert screen.backdrop.size == (1024, 640)

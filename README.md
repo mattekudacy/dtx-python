@@ -11,9 +11,11 @@ the maths.
 | | |
 |---|---|
 | ![Song selection](docs/img/songs.png) | ![Results](docs/img/results.png) |
-| Song selection: art, search, sort, stars, best scores | Results: timing histogram, each drum, where you missed |
+| Song select: jacket art, difficulty tabs with levels, stars, CLEAR badges, best scores, search and sort | Results: grade medal, score, tally, timing histogram, each drum with its icon, where you missed |
 | ![Main menu](docs/img/menu.png) | ![Training](docs/img/training.png) |
-| The main menu | Training: practise, speed trainer, weak spots, warm-ups |
+| The main menu on the concert stage | Training: practise, speed trainer, weak spots, warm-ups |
+| ![Paused](docs/img/pause.png) | ![Settings](docs/img/settings.png) |
+| Paused, with every practice key | Settings, with help for the chosen row |
 
 (The pictures are made by `tools/make_screenshots.py` from invented songs, so no
 copyrighted charts are in the repository.)
@@ -31,7 +33,10 @@ copyrighted charts are in the repository.)
 - A results screen that shows how early or late you play, per drum and per bar.
 - Hit sounds for keyboard players, volumes, a settings screen, and a diagnostics
   overlay (`F3`) that shows frame times, input delay and clock error.
-- A synthwave-styled menu, song list and play screen, all drawn in pygame.
+- An anime arcade look: a concert stage with sweeping spotlights and a crowd,
+  brushed-steel panels, glossy buttons, gold display type, and a perspective
+  highway with drum icons under the hit line. The art is hand-written SVG,
+  drawn by pygame.
 
 Not built yet: see [ROADMAP.md](ROADMAP.md).
 
@@ -125,7 +130,7 @@ python tools/send_test_notes.py --port drumgame
 
 ## The menus
 
-`drumgame` with no chart opens the main menu, in a neon synthwave style. Up and
+`drumgame` with no chart opens the main menu, on a concert stage. Up and
 Down choose, Enter opens, Esc goes back (and quits from the main menu).
 
 | Page | Holds |
@@ -448,9 +453,32 @@ per frame for the keyboard) and converted to song time, so the frame rate does
 not matter. The rest is screens drawn on top of that.
 
 Folders: `drumgame/chart` (model, importers, timing, warm-ups), `drumgame/input`,
-`drumgame/game` (clock, audio, judge, highway, practice, report, theme) with
+`drumgame/game` (clock, audio, judge, highway, practice, report, theme, art) with
 `game/screens` (one class per screen), and `main.py`, which owns the window,
 MIDI and audio for the whole session.
+
+## Art
+
+Everything you see is drawn from hand-written SVG in `drumgame/assets/svg/`
+(the stage's truss and crowd, the drum, cymbal, hi-hat and pedal icons, the
+emblem and the drummer) plus SVG built in code from templates in
+`drumgame/game/art.py` (steel panels, glossy buttons, medals, badges, stars,
+key caps) and `drumgame/game/theme.py` (the sky and the spotlight beams).
+pygame's own SVG loader (`pygame.image.load_sized_svg`) renders each at the
+exact size it is needed; `drumgame/game/svg.py` caches the results, so a frame
+is only blits.
+
+To change a picture, edit its `.svg` file in any text or vector editor and run
+the game. The renderer is small, so keep to what it supports: shapes, paths,
+solid fills and strokes, and linear or radial gradients with
+`gradientUnits="userSpaceOnUse"`; no filters, masks, clip paths, text or CSS.
+Icons are painted in key colours (`#ff00ff`, with `#ff80ff` for highlights and
+`#800080` for shadows) that the game swaps for each lane's colour. `uv run
+pytest tests/test_art.py` checks that every asset still loads.
+
+The play screen keeps its timing maths flat (`Highway.y_at`): the perspective
+is a projection on top, so a note still reaches the hit line exactly at its
+time.
 
 ## Credits
 
@@ -471,7 +499,8 @@ Linux, macOS and Windows.
 
 Game logic (`chart/`, `game/judge.py`, `game/clock.py`, `game/metronome.py`,
 `input/mapping.py`, `input/midi_in.py`) has no pygame imports and is covered by
-unit tests. Rendering lives in `game/highway.py` and `game/screens/`.
+unit tests. Rendering lives in `game/highway.py`, `game/screens/` and the art
+kit (`game/art.py`, `game/chrome.py`, `game/svg.py`, `assets/svg/`).
 
 # Download Songs:
 You can download songs through here: https://docs.google.com/spreadsheets/d/1OVqANm4Ws-tw8BQt-Oe5LZ57mXUdzMoQ6QA7LpXYxU4/edit?gid=923480281#gid=923480281

@@ -7,12 +7,11 @@ import queue
 import pygame
 
 from drumgame.config import Config
-from drumgame.game import ui
+from drumgame.game import art, chrome, theme, ui
 from drumgame.game.screens.base import Screen
 from drumgame.input.mapping import LearnSession
 
-MARGIN = 64
-LIST_W = 380
+LIST_W = 420
 
 MESSAGES = {
     "added": "Note {note} recorded.",
@@ -89,90 +88,101 @@ class LearnScreen(Screen):
 
     # -- drawing -------------------------------------------------------------
 
+    def arrange(self) -> None:
+        self.backdrop = theme.Backdrop(self.screen.get_size(), dim=0.3)
+
     def draw(self) -> None:
         screen, text, px = self.screen, self.text, self.px
-        w, h = screen.get_size()
-        screen.fill(ui.BG)
-        x = px(MARGIN)
-        list_x = w - px(MARGIN) - px(LIST_W)
-        main_w = list_x - x - px(MARGIN)
-        self._draw_list(list_x, px(MARGIN), px(LIST_W))
-
+        self.backdrop.draw(screen, 0.0)
         step = self.session.current
         if step is None:
-            self._draw_summary(x, main_w)
             hints = "Enter save    Backspace go back    Esc discard"
         else:
-            color = ui.LANE_COLORS[step.lane]
-            position = f"Pad {self.session.index + 1} of {len(self.session.steps)}"
-            text.draw(screen, position, ui.CAPTION, (x, px(MARGIN)), ui.TEXT_DIM)
-            y = px(MARGIN + 30)
-            text.draw(screen, text.fit(step.name, ui.SCORE, main_w), ui.SCORE, (x, y), color)
-            y += px(104)
-            y = self.draw_lines(
-                [(step.hint, ui.BODY, ui.TEXT),
-                 ("Hit every zone at least once, firmly.", ui.BODY, ui.TEXT_DIM)],
-                x, y, main_w,
-            )  # fmt: skip
-            y += px(36)
-            heard = self.session.notes[step.lane]
-            if heard:
-                text.draw(screen, "Notes recorded for this pad", ui.CAPTION, (x, y), ui.TEXT_DIM)
-                cx = x
-                for note in heard:
-                    cx += text.tabular(screen, str(note), ui.VALUE, (cx, y + px(26))) + px(28)
-            else:
-                text.draw(screen, "Waiting for a hit", ui.VALUE, (x, y + px(14)), ui.TEXT_FAINT)
-            if self.message:
-                text.draw(
-                    screen, text.fit(self.message, ui.CAPTION + 2, main_w), ui.CAPTION + 2,
-                    (x, y + px(104)), self.message_color,
-                )  # fmt: skip
             hints = (
                 "Enter next pad    Backspace previous pad    Delete clear this pad    Esc cancel"
             )
-
-        by = h - px(MARGIN) - px(52)
-        pygame.draw.circle(screen, ui.OK, (x + px(6), by + px(12)), px(5))
-        text.draw(
-            screen, text.fit(self.device, ui.CAPTION + 2, main_w), ui.CAPTION + 2, (x + px(20), by)
+        _plate, content = chrome.screen_frame(screen, text, "LEARN MY PADS", hints,
+                                              (self.device, True))  # fmt: skip
+        list_w = min(px(LIST_W), content.width * 2 // 5)
+        main = pygame.Rect(
+            content.left, content.top, content.width - list_w - px(20), content.height
         )
-        text.draw(
-            screen, text.fit(hints, ui.CAPTION, w - 2 * x), ui.CAPTION, (x, by + px(30)),
-            ui.TEXT_DIM,
+        self._draw_list(pygame.Rect(main.right + px(20), content.top, list_w, content.height))
+        color = ui.LANE_COLORS[step.lane] if step is not None else art.GOLD
+        inner = art.panel(screen, main, text.scale, accent=color)
+        x, width = inner.left + px(28), inner.width - px(56)
+        if step is None:
+            self._draw_summary(x, inner.top + px(20), width)
+            return
+        position = f"PAD {self.session.index + 1} OF {len(self.session.steps)}"
+        chrome.label(screen, text, position, (x, inner.top + px(18)))
+        y = inner.top + px(48)
+        name = text.fit(step.name.upper(), ui.SCORE, width, True)
+        ui.fancy(
+            text,
+            screen,
+            name,
+            ui.SCORE,
+            (x, y),
+            ui.fill_from(color),
+            outline=art.shade(color, -0.8),
+        )
+        y += px(104)
+        y = self.draw_lines(
+            [(step.hint, ui.BODY, ui.TEXT),
+             ("Hit every zone at least once, firmly.", ui.BODY, ui.TEXT_DIM)],
+            x, y, width,
         )  # fmt: skip
+        y += px(20)
+        heard = self.session.notes[step.lane]
+        if heard:
+            text.draw(screen, "Notes recorded for this pad", ui.CAPTION, (x, y), ui.TEXT_DIM)
+            cx = x
+            for note in heard:
+                tile = pygame.Rect(cx, y + px(28), text.width(str(note), ui.VALUE) + px(28), px(58))
+                if tile.right > inner.right - px(20):
+                    break
+                art.plate(screen, tile, text.scale, edge=color, lit=0.5)
+                text.draw(screen, str(note), ui.VALUE, tile.center, ui.TEXT, "center")
+                cx = tile.right + px(12)
+        else:
+            text.draw(screen, "Waiting for a hit", ui.VALUE, (x, y + px(14)), ui.TEXT_FAINT,
+                      display=True)  # fmt: skip
+        if self.message and y + px(130) < inner.bottom:
+            text.draw(screen, text.fit(self.message, ui.CAPTION + 2, width), ui.CAPTION + 2,
+                      (x, y + px(100)), self.message_color)  # fmt: skip
 
-    def _draw_list(self, x: int, y: int, width: int) -> None:
+    def _draw_list(self, area: pygame.Rect) -> None:
         """Every pad with what has been recorded for it; the current one marked."""
         screen, text, px = self.screen, self.text, self.px
-        for i, step in enumerate(self.session.steps):
+        steps = self.session.steps
+        step_h = min(px(46), area.height // max(1, len(steps)))
+        for i, step in enumerate(steps):
             current = i == self.session.index
             notes = self.session.notes[step.lane]
-            if current:
-                pygame.draw.rect(
-                    screen, ui.PANEL, pygame.Rect(x - px(14), y - px(6), width + px(28), px(40)),
-                    border_radius=px(6),
-                )  # fmt: skip
             visited = i < self.session.index
-            name_color = ui.LANE_COLORS[step.lane] if (current or visited) else ui.TEXT_FAINT
-            text.draw(screen, step.name, ui.BODY, (x, y), name_color)
+            rect = pygame.Rect(area.left, area.top + i * step_h, area.width, step_h - px(6))
+            x = chrome.list_row(screen, text, rect, current, ui.LANE_COLORS[step.lane])
+            name_color = ui.LANE_COLORS[step.lane] if (current or visited) else ui.TEXT_DIM
             if notes:
                 value, color = "  ".join(str(n) for n in notes), ui.TEXT
             elif visited:
                 value, color = "not mapped", ui.WARN
             else:
                 value, color = "", ui.TEXT_DIM
-            text.tabular(screen, value, ui.BODY, (x + width, y), color, "right")
-            y += px(46)
+            shown = text.draw(screen, value, ui.CAPTION + 2, (rect.right - px(18), rect.centery),
+                              color, "midright")  # fmt: skip
+            room = (shown.left if value else rect.right) - x - px(12)
+            text.draw(screen, text.fit(step.name, ui.CAPTION + 2, room), ui.CAPTION + 2,
+                      (x, rect.centery), name_color, "midleft")  # fmt: skip
 
-    def _draw_summary(self, x: int, width: int) -> None:
+    def _draw_summary(self, x: int, y: int, width: int) -> None:
         screen, text, px = self.screen, self.text, self.px
         result = self.session.result()
         missing = [s.name for s in self.session.steps if not self.session.notes[s.lane]]
-        y = px(MARGIN + 30)
-        heading = "All pads done" if result else "No notes recorded"
-        text.draw(screen, heading, ui.SCORE, (x, y))
-        y += px(112)
+        heading = "ALL PADS DONE" if result else "NO NOTES RECORDED"
+        ui.fancy(text, screen, text.fit(heading, ui.VALUE + 12, width, True), ui.VALUE + 12, (x, y))
+        y += px(90)
         lines: list[tuple[str, int, ui.Color]] = []
         if result:
             pads = len(self.session.steps) - len(missing)

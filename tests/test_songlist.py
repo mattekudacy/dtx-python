@@ -140,32 +140,22 @@ def pg(monkeypatch):
     pygame.quit()
 
 
-def test_shear_leans_the_top_right_and_keeps_every_pixel(pg):
-    src = pg.Surface((20, 11), pg.SRCALPHA)
-    src.fill((200, 50, 50, 255))
-    from drumgame.game.song_view import shear
-
-    out = shear(src, 10)
-    assert out.get_size() == (30, 11)
-    assert out.get_at((29, 0))[3] == 255 and out.get_at((0, 0))[3] == 0  # top is shifted right
-    assert out.get_at((0, 10))[3] == 255 and out.get_at((29, 10))[3] == 0  # bottom is not
-    assert shear(src, 0).get_size() == (20, 11)
-
-
 def test_stars_draw_the_right_number_lit(pg):
-    from drumgame.game.song_view import STAR_OFF, STAR_ON, draw_stars
+    from drumgame.game.song_view import draw_stars
 
     surf = pg.Surface((200, 30))
     left = draw_stars(surf, 190, 15, 6, 3)
     assert left < 190 - 10 * 12
     # sampled from the right: the last stars are the unlit ones, the first three are lit
-    colours = [surf.get_at((190 - 6 - i * 15, 15))[:3] for i in range(10)]
-    assert colours == [STAR_OFF] * 7 + [STAR_ON] * 3
+    centres = [surf.get_at((190 - 6 - i * 15, 15))[:3] for i in range(10)]
+    lit = [c[0] > 180 and c[1] > 120 and c[2] < 120 for c in centres]  # gold
+    assert lit == [False] * 7 + [True] * 3
+    assert all(sum(c) < 250 for c in centres[:7])  # unlit stars are dark
     assert draw_stars(surf, 190, 15, 6, 0) == left  # same width however many are lit
 
 
 def test_cards_tabs_and_buttons_draw_in_every_state(pg):
-    from drumgame.game import song_view, theme, ui
+    from drumgame.game import art, song_view, ui
 
     text = ui.Text(1.0)
     surf = pg.Surface((900, 500))
@@ -232,4 +222,15 @@ def test_cards_tabs_and_buttons_draw_in_every_state(pg):
     assert song_view.diff_color(0) == song_view.diff_color(
         len(song_view.DIFF_COLORS)
     )  # colours wrap
-    assert theme.CYAN in song_view.DIFF_COLORS
+    assert set(song_view.DIFF_COLORS) <= set(art.BUTTON_COLORS.values())  # the arcade colours
+    # a familiar name keeps its colour wherever it sits in the list
+    assert song_view.diff_color(0, "Hard") == song_view.diff_color(3, " hard ") == art.ORANGE
+    assert song_view.diff_color(2, "Master") == art.PURPLE
+    assert song_view.diff_color(1, "Something else") == song_view.diff_color(1)
+    assert song_view.level_text(71) == "7.1" and song_view.level_text(None) == "--"
+    song_view.draw_card(surf, text, pg.Rect(20, 20, 260, 40), title="Tiny", artist="A",
+                        thumb=None, diff_label="Easy", diff_index=0, stars_lit=4, cleared=True,
+                        lit=1.0, now=0.0, level=30)  # fmt: skip
+    song_view.draw_tab(surf, text, pg.Rect(20, 300, 120, 56), "Normal", art.BLUE, True, 48)
+    for letter in ("S", "A", "-"):
+        song_view.draw_medal(surf, text, (100, 100), 90, letter)
