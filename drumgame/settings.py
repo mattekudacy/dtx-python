@@ -10,7 +10,7 @@ from drumgame.config import HIT_SOUND_MODES, Config
 from drumgame.lanes import LANES, LAYOUTS
 
 OFFSET_RANGE = (-500, 500)
-VOLUMES = ("music_volume", "click_volume", "hit_volume")
+VOLUMES = ("music_volume", "click_volume", "hit_volume", "menu_volume")
 SCROLL_RANGE = (0.5, 4.0)
 # Keys the game itself uses: pause and quit, restart, fullscreen, the overlay,
 # and the practice keys. Drum keys cannot take these.
@@ -31,6 +31,7 @@ class Settings:
     click_volume: int = 100
     hit_volume: int = 80
     hit_sounds: str = "keyboard"
+    menu_volume: int = 50
 
     @classmethod
     def from_config(cls, config: Config) -> Settings:
@@ -45,6 +46,7 @@ class Settings:
             config.click_volume,
             config.hit_volume,
             config.hit_sounds,
+            config.menu_volume,
         )
 
     def copy(self) -> Settings:
@@ -59,6 +61,7 @@ class Settings:
             self.click_volume,
             self.hit_volume,
             self.hit_sounds,
+            self.menu_volume,
         )
 
     def step_offset(self, direction: int, big: bool = False) -> None:
@@ -75,7 +78,7 @@ class Settings:
         self.layout = names[(names.index(self.layout) + direction) % len(names)]
 
     def step_volume(self, which: str, direction: int, big: bool = False) -> None:
-        """Change `music_volume`, `click_volume` or `hit_volume` by 5 (20 when big)."""
+        """Change one of the volumes in `VOLUMES` by 5 (20 when big)."""
         if which not in VOLUMES:
             raise KeyError(which)
         value = getattr(self, which) + direction * (20 if big else 5)

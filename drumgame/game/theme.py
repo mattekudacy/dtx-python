@@ -185,6 +185,21 @@ def neon_card(
     skewed(target, rect, skew, CARD, mix(CARD_EDGE, color, lit), 225, edge_width)
 
 
+def approach(current: float, target: float, dt: float, rate: float = 14.0) -> float:
+    """`current` moved toward `target` by smoothing: the same at any frame rate.
+    A rate of 14 closes about 90% of the gap in a sixth of a second."""
+    k = 1 - math.exp(-rate * max(0.0, min(dt, 0.25)))
+    return current + (target - current) * k
+
+
+def entrance(
+    now: float, born: float, index: int, stagger: float = 0.05, length: float = 0.32
+) -> float:
+    """How far in (0 to 1, eased) the `index`-th item of a screen opened at `born` is."""
+    k = (now - born - index * stagger) / length
+    return 1 - (1 - max(0.0, min(1.0, k))) ** 3
+
+
 def pulse(t: float, period: float = 1.6) -> float:
     """0..1 breathing, for lit edges that should not sit perfectly still."""
     return 0.5 + 0.5 * math.sin(t * 2 * math.pi / period)

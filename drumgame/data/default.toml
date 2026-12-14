@@ -80,6 +80,8 @@ metronome = true
 music_volume = 100
 click_volume = 100
 hit_volume = 80
+# The little sounds when you move around the menus. 0 = silent.
+menu_volume = 50
 # Which hits make a drum sound: "keyboard" (a pad on an e-kit already makes
 # its own), "always", or "off".
 hit_sounds = "keyboard"
