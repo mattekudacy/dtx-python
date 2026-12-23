@@ -8,7 +8,7 @@ import pytest
 
 from drumgame.chart.model import TimedNote
 from drumgame.game import ui
-from drumgame.game.highway import CYMBALS, Highway, wedge_points
+from drumgame.game.highway import CYMBALS, HOP_H, HOP_STAGGER_S, Highway, wedge_points
 from drumgame.game.judge import Judgement
 from drumgame.lanes import LAYOUTS, PEDAL_LANES
 
@@ -181,39 +181,58 @@ def test_the_play_screen_draws_in_every_state(monkeypatch, tmp_path, size, layou
         pygame.quit()
 
 
-def test_the_combo_number_jumps_each_time_it_grows(text):
+def test_the_combo_jumps_digit_by_digit_then_the_word(text):
     hw = make(text, notes=[])
     surface = pygame.display.get_surface()
+    hw.draw(surface, 1.0, 0.0, [], [], combo=110)
+    hw.draw(surface, 1.0, 5.0, [], [], combo=111)
+    peaks = []
+    for slot in range(4):  # three digits and the word
+        times = [5.0 + i / 600 for i in range(200)]
+        peaks.append(max(times, key=lambda t: hw._hop_height(t, slot)))
+        assert hw._hop_height(peaks[-1], slot) == pytest.approx(HOP_H)
+        assert hw._hop_height(5.0, slot) == 0 and hw._hop_height(5.4, slot) == 0
+    assert [b - a for a, b in itertools.pairwise(peaks)] == pytest.approx([HOP_STAGGER_S] * 3)
 
-    def top_of_number(wall: float, combo: int) -> int:
+
+def test_only_the_digit_whose_turn_it_is_has_left_its_place(text):
+    hw = make(text, notes=[])
+    surface = pygame.display.get_surface()
+    mid = hw.road.centerx
+
+    def tops(wall: float) -> tuple[int, int]:
+        """The highest white row of the first digit and of the last one."""
         surface.fill((0, 0, 0))
-        hw.draw(surface, 1.0, wall, [], [], combo=combo)
-        xs = range(hw.road.left, hw.road.right, 2)
-        return next(
-            y
-            for y in range(hw.hit_y // 2)
-            if any(min(surface.get_at((x, y))[:3]) > 200 for x in xs)
-        )
+        hw.draw(surface, 1.0, wall, [], [], combo=111)
+        found = []
+        for xs in (range(hw.road.left, mid - 45, 2), range(mid + 45, hw.road.right, 2)):
+            found.append(
+                next(
+                    y
+                    for y in range(hw.hit_y // 2)
+                    if any(min(surface.get_at((x, y))[:3]) > 200 for x in xs)
+                )
+            )
+        return found[0], found[1]
 
-    hw.draw(surface, 1.0, 0.0, [], [], combo=11)
-    rest = top_of_number(5.0, 11)
-    assert abs(top_of_number(6.0, 12) - rest) <= 2  # the hit itself starts from where it is
-    assert top_of_number(6.05, 12) < rest - 10  # up
-    assert abs(top_of_number(6.5, 12) - rest) <= 2  # and back down
+    hw.draw(surface, 1.0, 0.0, [], [], combo=110)
+    rest = tops(5.0)  # the hit itself starts from rest
+    left, right = tops(5.05)
+    assert left < rest[0] - 8 and right == rest[1]
+    assert tops(6.0) == rest
 
 
-def test_a_quick_next_hit_jumps_on_from_mid_air(text):
+def test_a_quick_next_hit_starts_the_wave_again_from_the_left(text):
     hw = make(text, notes=[])
     surface = pygame.display.get_surface()
     hw.draw(surface, 1.0, 0.0, [], [], combo=5)
-    height = hw._hop_height(0.1)
-    assert height > 0
-    hw.draw(surface, 1.0, 0.1, [], [], combo=6)
-    assert hw._hop_height(0.1) == pytest.approx(height)  # no snap back down
+    hw.draw(surface, 1.0, 0.05, [], [], combo=6)
+    assert hw._hop_height(0.1, 0) == pytest.approx(HOP_H)
+    assert hw._hop_height(0.05, 1) == 0
 
 
 def test_reduced_motion_keeps_the_combo_still(text):
     hw = make(text, reduce_motion=True, notes=[])
     surface = pygame.display.get_surface()
     hw.draw(surface, 1.0, 0.0, [], [], combo=5)
-    assert hw._hop_height(0.05) == 0
+    assert hw._hop_height(0.05, 0) == 0
