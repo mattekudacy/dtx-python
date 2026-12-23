@@ -179,3 +179,41 @@ def test_the_play_screen_draws_in_every_state(monkeypatch, tmp_path, size, layou
         assert surface.get_size() == size
     finally:
         pygame.quit()
+
+
+def test_the_combo_number_jumps_each_time_it_grows(text):
+    hw = make(text, notes=[])
+    surface = pygame.display.get_surface()
+
+    def top_of_number(wall: float, combo: int) -> int:
+        surface.fill((0, 0, 0))
+        hw.draw(surface, 1.0, wall, [], [], combo=combo)
+        xs = range(hw.road.left, hw.road.right, 2)
+        return next(
+            y
+            for y in range(hw.hit_y // 2)
+            if any(min(surface.get_at((x, y))[:3]) > 200 for x in xs)
+        )
+
+    hw.draw(surface, 1.0, 0.0, [], [], combo=11)
+    rest = top_of_number(5.0, 11)
+    assert abs(top_of_number(6.0, 12) - rest) <= 2  # the hit itself starts from where it is
+    assert top_of_number(6.05, 12) < rest - 10  # up
+    assert abs(top_of_number(6.5, 12) - rest) <= 2  # and back down
+
+
+def test_a_quick_next_hit_jumps_on_from_mid_air(text):
+    hw = make(text, notes=[])
+    surface = pygame.display.get_surface()
+    hw.draw(surface, 1.0, 0.0, [], [], combo=5)
+    height = hw._hop_height(0.1)
+    assert height > 0
+    hw.draw(surface, 1.0, 0.1, [], [], combo=6)
+    assert hw._hop_height(0.1) == pytest.approx(height)  # no snap back down
+
+
+def test_reduced_motion_keeps_the_combo_still(text):
+    hw = make(text, reduce_motion=True, notes=[])
+    surface = pygame.display.get_surface()
+    hw.draw(surface, 1.0, 0.0, [], [], combo=5)
+    assert hw._hop_height(0.05) == 0
