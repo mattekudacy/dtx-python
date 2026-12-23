@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from drumgame.config import HIT_SOUND_MODES, Config
+from drumgame.config import HIT_SOUND_MODES, SONG_VIDEO_MODES, VIDEO_BRIGHTNESS, Config
 from drumgame.lanes import LANES, LAYOUTS
 
 OFFSET_RANGE = (-500, 500)
@@ -32,6 +32,8 @@ class Settings:
     hit_volume: int = 80
     hit_sounds: str = "keyboard"
     menu_volume: int = 50
+    song_video: str = "background"
+    video_brightness: int = 55
 
     @classmethod
     def from_config(cls, config: Config) -> Settings:
@@ -47,6 +49,8 @@ class Settings:
             config.hit_volume,
             config.hit_sounds,
             config.menu_volume,
+            config.song_video,
+            config.video_brightness,
         )
 
     def copy(self) -> Settings:
@@ -62,6 +66,8 @@ class Settings:
             self.hit_volume,
             self.hit_sounds,
             self.menu_volume,
+            self.song_video,
+            self.video_brightness,
         )
 
     def step_offset(self, direction: int, big: bool = False) -> None:
@@ -88,6 +94,15 @@ class Settings:
         self.hit_sounds = HIT_SOUND_MODES[
             (HIT_SOUND_MODES.index(self.hit_sounds) + direction) % len(HIT_SOUND_MODES)
         ]
+
+    def step_song_video(self, direction: int) -> None:
+        at = SONG_VIDEO_MODES.index(self.song_video)
+        self.song_video = SONG_VIDEO_MODES[(at + direction) % len(SONG_VIDEO_MODES)]
+
+    def step_video_brightness(self, direction: int, big: bool = False) -> None:
+        low, high = VIDEO_BRIGHTNESS
+        value = self.video_brightness + direction * (20 if big else 5)
+        self.video_brightness = max(low, min(high, value))
 
     def toggle_diagnostics(self) -> None:
         self.diagnostics = not self.diagnostics
@@ -141,6 +156,9 @@ class Settings:
             video["reduce_motion"] = self.reduce_motion
         if self.diagnostics != original.diagnostics:
             video["diagnostics"] = self.diagnostics
+        for key in ("song_video", "video_brightness"):
+            if getattr(self, key) != getattr(original, key):
+                video[key] = getattr(self, key)
         if video:
             out["video"] = video
         if self.keyboard != original.keyboard:

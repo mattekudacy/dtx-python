@@ -98,6 +98,11 @@ ui_scale = 1.0
 fps = 120
 # Seconds a note takes to fall from the top of the highway to the hit line.
 scroll_seconds = 1.5
+# A song's video while you play: "background" (behind the lanes), "window" (small,
+# beside them) or "off". Needs FFmpeg.
+song_video = "background"
+# How bright the video is behind the lanes, 20 to 100.
+video_brightness = 55
 # true = no hit beams, and judgement text and pad targets stay still. Pads
 # still light up when struck.
 reduce_motion = false

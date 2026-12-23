@@ -18,7 +18,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from drumgame.chart.model import AudioRef, Chart, Note, TempoEvent, TimeSigEvent
+from drumgame.chart.model import AudioRef, Chart, Note, TempoEvent, TimeSigEvent, VideoRef
 from drumgame.chart.timing import chart_tempo_map
 
 RESOLUTION = 480
@@ -47,6 +47,7 @@ DRUM_CHANNELS: dict[str, str] = {
 BGM_CHANNEL = "01"
 # Sound-effect channels. Many older charts put the whole song on one of these.
 SE_CHANNELS = frozenset(f"{n:02d}" for n in (*range(61, 70), *range(70, 93)))
+VIDEO_CHANNELS = ("54", "5A")  # start a movie, in a window or full screen
 SONG_BYTES = 500_000  # a sample this big on such a channel is the song, not an effect
 MEASURE_LENGTH_CHANNEL = "02"
 BPM_CHANNEL = "03"  # value is hex, added to #BASEBPM
@@ -204,6 +205,7 @@ def import_dtx(path: str | Path) -> DtxImport:
     tempos: dict[int, float] = {0: start_bpm}
     bgm: list[tuple[int, str]] = []
     effects: list[tuple[int, str]] = []
+    movies: list[tuple[int, str]] = []
     ignored = 0
     bad_data = 0
     for measure, channel, data in chips:
@@ -222,6 +224,8 @@ def import_dtx(path: str | Path) -> DtxImport:
             at = starts[measure] + round(i / len(slots) * measure_ticks[measure])
             if channel in DRUM_CHANNELS:
                 notes.add((at, DRUM_CHANNELS[channel]))
+            elif channel in VIDEO_CHANNELS:
+                movies.append((at, slot))
             elif channel == BGM_CHANNEL:
                 bgm.append((at, slot))
             elif channel == BPM_CHANNEL:
@@ -257,6 +261,7 @@ def import_dtx(path: str | Path) -> DtxImport:
         warnings.append("no drum notes found in this file")
     chart.audio = _backing_track(path, chart, headers, bgm or _song_on_effects(
         path, headers, effects), warnings)  # fmt: skip
+    chart.video = _video(path, chart, headers, movies)
     if headers.get("PREIMAGE"):  # the banner; a missing file just means no banner
         chart.image = find_file(path.parent, headers["PREIMAGE"])
     return DtxImport(chart, warnings, ignored)
@@ -270,6 +275,20 @@ def _number(text: str | None, default: float, what: str, warnings: list[str]) ->
     except (ValueError, IndexError):
         warnings.append(f"{what}: could not read {text!r}; using {default:g}")
         return default
+
+
+def _video(
+    path: Path, chart: Chart, headers: dict[str, str], movies: list[tuple[int, str]]
+) -> VideoRef | None:
+    """The first movie chip whose file is there. One that is missing is not worth
+    a warning: songs can be downloaded without their video."""
+    for tick, slot in sorted(movies):
+        name = headers.get(f"AVI{slot}") or headers.get(f"VIDEO{slot}")
+        on_disk = find_file(path.parent, name) if name else None
+        if on_disk:
+            offset_ms = chart_tempo_map(chart).tick_to_seconds(tick) * 1000
+            return VideoRef(on_disk, round(offset_ms, 3))
+    return None
 
 
 def _song_on_effects(

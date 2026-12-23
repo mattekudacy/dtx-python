@@ -12,12 +12,19 @@ import re
 import shutil
 import tempfile
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from typing import IO
 
 MAX_UNPACKED = 4 * 1024**3  # refuse zips that claim to unpack to more than this
 JUNK = ("__macosx", ".ds_store", "thumbs.db", "desktop.ini")
 MAX_LISTED = 30
+VIDEO_SUFFIXES = (".mp4", ".avi", ".wmv", ".mpg", ".mpeg", ".mov", ".mkv", ".flv", ".webm", ".m4v")
+
+
+def is_video(name: str) -> bool:
+    return name.lower().endswith(VIDEO_SUFFIXES)
 
 
 class ImportFailed(Exception):
@@ -66,7 +73,7 @@ def _members(zf: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
 _JAPANESE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff\uff66-\uff9f]")
 
 
-def _open_zip(zip_path: Path) -> zipfile.ZipFile:
+def _open_zip(zip_path: Path | IO[bytes]) -> zipfile.ZipFile:
     """The zip, with Japanese file names read properly. Zips made on Japanese
     Windows store names in cp932 without saying so, and Python would read them
     as cp437: the files a chart asks for would then not be found."""
@@ -93,17 +100,25 @@ def has_charts(zip_path: str | Path) -> bool:
         return False
 
 
-def import_zip(zip_path: str | Path, songs_dir: str | Path) -> ImportResult:
+def import_zip(
+    zip_path: str | Path,
+    songs_dir: str | Path,
+    source: IO[bytes] | None = None,
+    skip: Callable[[str], bool] = lambda name: False,
+) -> ImportResult:
     """Unpack `zip_path` into `songs_dir`. A zip with one top-level folder keeps
-    that folder's name; loose files go in a folder named after the zip."""
+    that folder's name; loose files go in a folder named after the zip.
+
+    With `source`, the zip is read from that open file and `zip_path` only names
+    it. Files for which `skip` is true are left in the zip."""
     zip_path, dest = Path(zip_path), Path(songs_dir)
     result = ImportResult(zip_path.name)
     try:
-        zf = _open_zip(zip_path)
+        zf = _open_zip(zip_path if source is None else source)
     except (zipfile.BadZipFile, OSError) as exc:
         raise ImportFailed(f"{zip_path.name} is not a readable zip ({exc})") from exc
     with zf:
-        members = _members(zf)
+        members = [m for m in _members(zf) if not skip(m.filename)]
         if not any(m.filename.lower().endswith(".dtx") for m in members):
             raise ImportFailed(f"{zip_path.name} has no .dtx charts in it")
         if sum(m.file_size for m in members) > MAX_UNPACKED:

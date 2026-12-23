@@ -192,7 +192,7 @@ def test_window_close_is_reported(screen_env):
 def test_screen_rebinds_a_key_and_refuses_reserved_ones(screen_env):
     build, press, pg = screen_env
     s = build()
-    press(*([pg.K_DOWN] * 10), pg.K_RETURN)  # open the key map (the last row)
+    press(*([pg.K_DOWN] * (len(ROWS) - 1)), pg.K_RETURN)  # open the key map (the last row)
     press(*([pg.K_DOWN] * 3), pg.K_RETURN)  # lane 3 is the snare; wait for its key
     press(pg.K_ESCAPE)  # cancels the capture, not the page
     press(pg.K_RETURN)  # wait again
@@ -212,7 +212,7 @@ def test_screen_rebinds_a_key_and_refuses_reserved_ones(screen_env):
 def test_screen_unbinds_with_backspace_and_draws_every_state(screen_env):
     build, press, pg = screen_env
     s = build()
-    for row in range(11):
+    for row in range(len(ROWS)):
         s.row = row
         s.draw(1.0)
     s.keys_open = True
@@ -274,16 +274,17 @@ def test_mouse_selects_rows_and_the_arrows_change_values(screen_env):
     build, _press, pg = screen_env
     s = build()
     s.draw(3.0)
-    _zone_click(pg, s, ("row", 5))  # music volume
+    music = ROWS.index("music")
+    _zone_click(pg, s, ("row", music))
     s.run(max_seconds=0.3)
-    assert s.row == 5
+    assert s.row == music
     s.draw(3.0)
     before = s.values.music_volume
-    _zone_click(pg, s, ("dec", 5))
+    _zone_click(pg, s, ("dec", music))
     s.run(max_seconds=0.3)
     assert s.values.music_volume < before
     s.draw(3.0)
-    _zone_click(pg, s, ("inc", 5))
+    _zone_click(pg, s, ("inc", music))
     s.run(max_seconds=0.3)
     assert s.values.music_volume == before
 

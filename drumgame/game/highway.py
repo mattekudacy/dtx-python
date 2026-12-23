@@ -32,6 +32,7 @@ FOOTER_H = 168  # below the hit line: the pads, then room for the gauge
 PAD_H = 108  # how much of the footer the pads take
 RAIL_W = 8  # the glowing frame down each side
 COMBO_SIZE = 150
+GLASS = 190  # how solid the lanes stay over a video, of 255
 COMBO_Y = 0.2  # where the combo sits, as a share of the way down to the line
 NOTE_H = 11
 
@@ -169,6 +170,8 @@ class Highway:
             for ghost in (False, True)
         }
         self._background = self._make_background()
+        self._glass: pygame.Surface | None = None  # the same, letting a video through
+        self.see_through = False
         self._lit = {lane: self._make_pad(lane, lit=True) for lane in layout.lanes}
         self._beams = {lane: self._make_beam(lane) for lane in layout.lanes}
         self._hit_glow = self._make_hit_glow()
@@ -447,7 +450,13 @@ class Highway:
         r, px, road = self.rect, self.text.px, self.road
         prev_clip = surface.get_clip()
         surface.set_clip(r)
-        surface.blit(self._background, r.topleft)
+        background = self._background
+        if self.see_through:
+            if self._glass is None:
+                self._glass = background.copy()
+                self._glass.fill((255, 255, 255, GLASS), special_flags=pygame.BLEND_RGBA_MULT)
+            background = self._glass
+        surface.blit(background, r.topleft)
 
         # Only what is inside the visible time window gets drawn.
         margin = px(30) / self.pps

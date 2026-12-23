@@ -223,6 +223,10 @@ the first download. Nothing from the repository is included with this project.
 The game is not run by or affiliated with the site, and if the site changes how
 it publishes its list or files, this screen can stop working until it is updated.
 
+A song that comes with a video offers two downloads, **With video** and **No
+video**, each with its size (**Left** and **Right** choose). The video is often
+most of the file.
+
 It connects to the site (covers, previews), to Google Sheets (the song list) and
 to Google Drive (the song itself), only while you are on that screen. A copy of
 the list and a note of what you downloaded are kept next to your scores, in
@@ -242,6 +246,14 @@ A strip along the bottom shows whether a MIDI device is connected and your timin
 offset, or tells you to calibrate if you never have. Calibrating or learning pads
 inside the menu takes effect straight away; the command-line flags
 (`--calibrate`, `--learn`) still work as before.
+
+### Song videos
+
+A chart with a video plays it on the stage: behind the lanes (the default), or
+in a window beside them. **Settings > Song video** picks Background, Window or
+Off, and **Video brightness** dims it behind the lanes. Videos need
+[FFmpeg](https://ffmpeg.org/): install it with your system's package manager, or
+install the `video` extra (`imageio-ffmpeg`). Without it, songs play as usual.
 
 ### Before a song starts
 
@@ -523,7 +535,7 @@ read: use File > Export > Guitar Pro 5 (or MIDI) in Guitar Pro.
 `#BASEBPM`, channels 03 and 08), measure lengths and the first backing track
 (channel 01; a chart without one but with a large sample on a sound-effect
 channel uses that), and prints how many notes landed on each lane so you can check it
-looks right. The banner named by `#PREIMAGE` is shown beside the title. Guitar and bass channels and drum samples are ignored, as are any
+looks right. The banner named by `#PREIMAGE` is shown beside the title. The first movie chip (channel 54 or 5A) starts the song's video. Guitar and bass channels and drum samples are ignored, as are any
 backing samples after the first. File names are matched ignoring case, since
 charts made on Windows often get the case wrong.
 

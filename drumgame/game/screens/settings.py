@@ -8,7 +8,7 @@ import time
 import pygame
 
 from drumgame.config import Config
-from drumgame.game import art, chrome, theme, ui
+from drumgame.game import art, chrome, theme, ui, video
 from drumgame.game.screens.base import Screen
 from drumgame.game.screens.hub import wrap
 from drumgame.lanes import LANES
@@ -19,7 +19,7 @@ ROW_GAP = 6
 ROW_W = 720
 SLIDE = 18  # how far the chosen row moves in
 ROWS = (
-    "offset", "scroll", "layout", "motion", "diag",
+    "offset", "scroll", "layout", "motion", "video", "bright", "diag",
     "music", "click", "hits", "hitmode", "menu", "keys",
 )  # fmt: skip
 VOLUME_ROWS = {
@@ -34,6 +34,8 @@ LABELS = {
     "layout": "Lane layout",
     "motion": "Reduce motion",
     "diag": "Diagnostics overlay",
+    "video": "Song video",
+    "bright": "Video brightness",
     "music": "Music volume",
     "click": "Click volume",
     "hits": "Hit sound volume",
@@ -48,6 +50,10 @@ HELP = {
     "Hold Shift for bigger steps.",
     "layout": "Full shows all ten lanes. Compact folds them into six.",
     "motion": "On: no hit beams, and judgement text and pad targets stay still.",
+    "video": "A song's video while you play. Background: behind the lanes. Window: small, "
+    "beside them. Off: the usual stage.",
+    "bright": "How bright the video is behind the lanes, 20 to 100. Lower keeps the notes "
+    "easier to read.",
     "diag": "Show the timing overlay (frame times, input delay, clock error) from the start "
     "of every song. F3 toggles it while playing either way.",
     "music": "How loud the backing song is, 0 to 100. Hold Shift for steps of 20.",
@@ -101,6 +107,10 @@ class SettingsScreen(Screen):
             self.values.toggle_motion()
         elif name == "diag":
             self.values.toggle_diagnostics()
+        elif name == "video":
+            self.values.step_song_video(direction)
+        elif name == "bright":
+            self.values.step_video_brightness(direction, big)
         elif name in VOLUME_ROWS:
             self.values.step_volume(VOLUME_ROWS[name], direction, big)
         elif name == "hitmode":
@@ -270,6 +280,8 @@ class SettingsScreen(Screen):
             "layout": v.layout.title(),
             "motion": "On" if v.reduce_motion else "Off",
             "diag": "On" if v.diagnostics else "Off",
+            "video": v.song_video.title(),
+            "bright": f"{v.video_brightness}%",
             "music": f"{v.music_volume}%",
             "click": f"{v.click_volume}%",
             "hits": f"{v.hit_volume}%",
@@ -307,6 +319,8 @@ class SettingsScreen(Screen):
             rows = pygame.Rect(content.left, content.top, list_w, content.height - help_h)
             self._draw_rows(rows, now)
             words = HELP[ROWS[self.row]]
+            if ROWS[self.row] in ("video", "bright") and video.ffmpeg_path() is None:
+                words = "FFmpeg was not found, so videos cannot play. Install it to use this."
             if side:
                 room = pygame.Rect(content.right - side, content.top, side, content.height)
                 chrome.help_panel(screen, text, room, LABELS[ROWS[self.row]].upper(), words)
@@ -319,7 +333,7 @@ class SettingsScreen(Screen):
 
     def _draw_rows(self, area: pygame.Rect, now: float) -> None:
         screen, text, px = self.screen, self.text, self.px
-        # Eleven rows have to fit: shrink them (and their text) on a short window.
+        # Thirteen rows have to fit: shrink them (and their text) on a short window.
         step = min(px(ROW_H + ROW_GAP), area.height // len(ROWS))
         row_h = max(px(26), step - px(6))
         size = ui.BODY if row_h >= px(40) else ui.CAPTION + 2

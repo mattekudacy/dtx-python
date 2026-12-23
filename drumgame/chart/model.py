@@ -45,6 +45,12 @@ class AudioRef:
 
 
 @dataclass(frozen=True, slots=True)
+class VideoRef:
+    file: str
+    offset_ms: float = 0.0  # when in the song it starts
+
+
+@dataclass(frozen=True, slots=True)
 class TimedNote:
     """A note resolved to seconds, ready for judging and drawing."""
 
@@ -64,6 +70,7 @@ class Chart:
     sections: list[Section] = field(default_factory=list)
     audio: AudioRef | None = None
     image: str | None = None  # banner or cover art, relative to the chart file
+    video: VideoRef | None = None  # shown on the stage while the song plays
 
     def __post_init__(self) -> None:
         self.validate()
@@ -97,6 +104,8 @@ class Chart:
             d["audio"] = {"file": self.audio.file, "offset_ms": self.audio.offset_ms}
         if self.image:
             d["image"] = self.image
+        if self.video is not None:
+            d["video"] = {"file": self.video.file, "offset_ms": self.video.offset_ms}
         d["tempos"] = [{"tick": t.tick, "bpm": t.bpm} for t in self.tempos]
         d["time_signatures"] = [
             {"tick": t.tick, "numerator": t.numerator, "denominator": t.denominator}
@@ -112,6 +121,7 @@ class Chart:
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Chart:
         audio = d.get("audio")
+        video = d.get("video")
         return cls(
             title=d.get("title", "Untitled"),
             artist=d.get("artist", ""),
@@ -132,6 +142,9 @@ class Chart:
             if audio and audio.get("file")
             else None,
             image=d.get("image") or None,
+            video=VideoRef(video["file"], float(video.get("offset_ms", 0.0)))
+            if video and video.get("file")
+            else None,
         )
 
     def save(self, path: str | Path) -> None:

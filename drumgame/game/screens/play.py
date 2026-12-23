@@ -13,6 +13,7 @@ import time
 from bisect import bisect_right
 from collections import deque
 from collections.abc import Callable
+from pathlib import Path
 
 import pygame
 
@@ -32,6 +33,7 @@ from drumgame.game.report import Report, build_report
 from drumgame.game.results_view import REVEAL_END, draw_results, draw_stage_clear
 from drumgame.game.screens.base import Screen
 from drumgame.game.stretch import stretch
+from drumgame.game.video import VideoPlayer
 from drumgame.input.events import HitEvent
 from drumgame.input.keyboard_in import KeyboardInput
 
@@ -83,6 +85,7 @@ class PlayScreen(Screen):
         speed: float = 1.0,
         start_paused: bool = False,
         trainer: bool = False,
+        video_path: Path | None = None,
     ) -> None:
         """`audio` plays the click and `music` (decoded PCM, see
         `audio.load_music`); without it the game runs silent on the CPU clock.
@@ -97,6 +100,10 @@ class PlayScreen(Screen):
         self.midi_status = midi_status
         self.midi_connected = midi_connected
         self.layout = config.layout
+        self.video_path = video_path if config.song_video != "off" else None
+        self.video_offset = chart.video.offset_ms / 1000 if chart.video else 0.0
+        self.video: VideoPlayer | None = None  # made when first drawn, at the right size
+        self._frame: pygame.Surface | None = None
 
         tempo_map = chart_tempo_map(chart)
         self.notes = resolve_notes(collapse_lanes(chart.notes, self.layout), tempo_map)
@@ -601,6 +608,7 @@ class PlayScreen(Screen):
             frame_clock.tick(self.config.fps)
             if max_seconds is not None and wall - started >= max_seconds:
                 running = False
+        self.close_video()
         if self.audio is not None:
             self.audio.stop()
         return self.judge.stats
@@ -640,7 +648,13 @@ class PlayScreen(Screen):
             if self.diagnostics.visible:
                 self._draw_diagnostics()
             return
-        self.backdrop.draw(screen, 0.0)  # still while playing: the notes are what moves
+        self._frame = self._video_frame(now)
+        behind = self._frame is not None and self.config.song_video == "background"
+        if behind:
+            screen.blit(self._frame, (0, 0))  # type: ignore[arg-type]
+        else:
+            self.backdrop.draw(screen, 0.0)  # still while playing: the notes are what moves
+        hw.see_through = behind
         # The combo number would sit right under the pause and results overlays.
         combo = 0 if self.finished or self.clock.paused else self.judge.stats.combo
         hw.draw(screen, now, wall, self.judge.results, self.grid, combo)
@@ -661,6 +675,28 @@ class PlayScreen(Screen):
             self._draw_count_in(now)
         if self.diagnostics.visible:
             self._draw_diagnostics()
+
+    def _video_frame(self, now: float) -> pygame.Surface | None:
+        """The video's picture for this moment, at the size it is to be shown."""
+        if self.video_path is None:
+            return None
+        if self.video_offset > 0.5 and now < self.video_offset:
+            return None  # it comes in part way through the song
+        if self.config.song_video == "window":
+            size = (self.side.w, self.side.w * 9 // 16)
+            brightness, fill = 1.0, False
+        else:
+            size = self.screen.get_size()
+            brightness, fill = self.config.video_brightness / 100, True
+        if self.video is None or self.video.size != size:
+            self.close_video()
+            self.video = VideoPlayer(self.video_path, size, brightness, fill)
+        return self.video.frame_at(now - self.video_offset)
+
+    def close_video(self) -> None:
+        if self.video is not None:
+            self.video.close()
+            self.video = None
 
     def _draw_diagnostics(self) -> None:
         """The F3 overlay: small, top left, over everything else."""
@@ -852,6 +888,11 @@ class PlayScreen(Screen):
         """The song on a white card, practice notes, the mascot and the keys."""
         px, r = self.px, self.side
         y = self._draw_song(r.top, now) + px(12)
+        if self._frame is not None and self.config.song_video == "window":
+            box = self._frame.get_rect(topleft=(r.left, y))
+            pygame.draw.rect(self.screen, art.GOLD, box.inflate(px(8), px(8)))
+            self.screen.blit(self._frame, box)
+            y = box.bottom + px(16)
         practice = self.practice.describe()
         if practice:
             box = pygame.Rect(r.left, y, r.w, px(72 if self.notice else 44))

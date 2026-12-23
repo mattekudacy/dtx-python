@@ -75,10 +75,13 @@ class Source:
     def fetch(self, url):
         return picture() if url.endswith(".png") else clip()
 
-    def size_of(self, song):
-        return 12_000_000
+    video_bytes = 0
 
-    def install(self, song, songs_dir, progress, cancelled, record_dir):
+    def contents_of(self, song):
+        return furukon.Contents(12_000_000 + self.video_bytes, self.video_bytes)
+
+    def install(self, song, songs_dir, progress, cancelled, record_dir, video=True):
+        self.asked_video = video
         progress(5, 10)
         while not self.gate.wait(0.01):
             if cancelled():
@@ -225,7 +228,7 @@ def test_resting_on_a_song_brings_its_art_size_and_preview(tmp_path):
     step(screen, start)
     assert not screen._banners
     step(screen, start + 1)
-    for job in (screen._banners["ID1"], screen._sizes["ID1"], screen._preview):
+    for job in (screen._banners["ID1"], screen._contents["ID1"], screen._preview):
         job.wait()
     step(screen, start + 1.1)
     assert audio.playing and menu_music.MUSIC.hold
@@ -321,7 +324,7 @@ def test_the_slider_can_be_dragged_and_clicked(tmp_path):
     screen.handle(mouse(pygame.MOUSEMOTION, (0, track.bottom + 200), rel=(0, 0), buttons=(1,)))
     assert screen.selected == len(SONGS) - 1
     step(screen, time.perf_counter() + 5)
-    assert not screen._sizes  # nothing is fetched for songs dragged past
+    assert not screen._contents  # nothing is fetched for songs dragged past
     screen.handle(mouse(pygame.MOUSEBUTTONUP, thumb.center, button=1))
     screen.handle(mouse(pygame.MOUSEMOTION, track.midtop, rel=(0, 0), buttons=(0,)))
     assert screen.selected == len(SONGS) - 1  # let go
@@ -343,9 +346,31 @@ def test_the_panel_says_what_it_is_fetching(tmp_path):
     assert screen._status(SONGS[0]) == ("Fetching song details...", True)
     step(screen, start + 1)
     screen._banners["ID1"].wait()
-    screen._sizes["ID1"].wait()
+    screen._contents["ID1"].wait()
     screen._preview.wait()
     assert screen._status(SONGS[0]) == ("Loading preview...", True)
     step(screen, start + 1.1)
     assert screen._status(SONGS[0]) == ("Playing preview", False)
+    screen.close()
+
+
+@pytest.mark.parametrize("size", [(1280, 720), (1024, 600)])
+def test_a_song_with_video_offers_both_downloads(tmp_path, size):
+    source = Source(SONGS)
+    source.video_bytes = 300_000_000
+    screen = make(tmp_path, source, size=size)
+    screen.record["agreed"] = True
+    start = time.perf_counter()
+    step(screen, start)
+    step(screen, start + 1)
+    screen._contents["ID1"].wait()
+    step(screen, start + 1.1)
+    screen.handle(key(pygame.K_RIGHT))
+    assert not screen.want_video
+    screen.handle(key(pygame.K_LEFT))
+    assert screen.want_video
+    step(screen, start + 1.2)
+    screen.handle(click(screen, "get lean"))
+    settle(screen, screen.download)
+    assert source.asked_video is False
     screen.close()
