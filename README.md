@@ -677,3 +677,12 @@ kit (`game/art.py`, `game/chrome.py`, `game/svg.py`, `assets/svg/`).
 
 # Download Songs:
 You can download songs through here: https://docs.google.com/spreadsheets/d/1OVqANm4Ws-tw8BQt-Oe5LZ57mXUdzMoQ6QA7LpXYxU4/edit?gid=923480281#gid=923480281
+
+## License
+
+DrumFreaks is released under the [MIT License](LICENSE), © 2026 Cyrus Mante. That covers
+the code and also the music, voice clips, mascot and artwork in `drumgame/assets/`.
+
+The bundled fonts, Barlow Semi Condensed and Kanit, are under the SIL Open Font License
+(`drumgame/data/fonts/`). Songs you import or download are not part of the project and
+belong to their own authors.
