@@ -34,29 +34,43 @@ def isolate() -> Path:
     return home
 
 
-def make_cover(path: Path, hue: int, letter: str) -> None:
-    """A neon-gradient cover with a big letter, so the song list has something to show."""
+def make_cover(path: Path, hue: int, title: str) -> None:
+    """An invented jacket: a striped sunset, a drum head of a sun and the title."""
     import pygame
 
+    from drumgame.game import ui
+
     side = 400
+    rng = random.Random(hue)
+
+    def color(h: float, s: int, v: int) -> pygame.Color:
+        c = pygame.Color(0)
+        c.hsva = (h % 360, s, v, 100)
+        return c
+
     surf = pygame.Surface((side, side))
     for y in range(side):
-        k = y / side
+        surf.fill(color(hue + 60 * y / side, 80, 30 + 65 * y // side), (0, y, side, 1))
+    for _ in range(40):
+        at = (rng.randint(0, side), rng.randint(0, side // 2))
+        pygame.draw.circle(surf, (255, 255, 255), at, rng.choice((1, 1, 2, 3)))
+    sun = (side // 2, 190)
+    for radius, shade in ((132, color(hue + 160, 70, 100)), (108, (255, 255, 255)),
+                          (96, color(hue + 190, 80, 100))):  # fmt: skip
+        pygame.draw.circle(surf, shade, sun, radius)
+    for k in range(6):  # the sun sets in stripes
+        y = sun[1] + 20 + k * 20
         surf.fill(
-            (int(30 + 190 * k * hue / 255), int(10 + 60 * (1 - k)), int(80 + 150 * (1 - k))),
-            (0, y, side, 1),
+            color(hue + 60 * y / side, 80, 30 + 65 * y // side), (40, y, side - 80, 3 + k * 2)
         )
-    rng = random.Random(hue)
-    for _ in range(7):
-        c = (rng.randint(150, 255), rng.randint(40, 255), rng.randint(150, 255))
-        glow = pygame.Surface((side, side), pygame.SRCALPHA)
-        pygame.draw.circle(
-            glow, (*c, 70), (rng.randint(0, side), rng.randint(0, side)), rng.randint(40, 150)
-        )
-        surf.blit(glow, (0, 0))
-    font = pygame.font.Font(None, 340)
-    img = font.render(letter, True, (255, 240, 255))
-    surf.blit(img, img.get_rect(center=(side // 2, side // 2)))
+    for k, x in enumerate(range(-20, side, 46)):  # a skyline
+        top = 300 - rng.randint(0, 46)
+        surf.fill(color(hue + 20, 85, 16 + 6 * (k % 2)), (x, top, 44, side - top))
+    text = ui.Text(1.0)
+    size = 66
+    while size > 24 and text.width(title, size, True) > side - 40:
+        size -= 2
+    ui.fancy(text, surf, title, size, (side // 2, 350), ui.CHROME_FILL, "center")
     pygame.image.save(surf, str(path))
 
 
@@ -81,7 +95,7 @@ def songs(folder: Path):
     out = [demo_song()]
     for i, (title, artist, bpm, hue, charts) in enumerate(rows):
         cover = folder / f"cover{i}.png"
-        make_cover(cover, hue, title[0])
+        make_cover(cover, hue, title)
         entries = tuple(
             ChartEntry(label, folder / f"{i}-{label}.dtx", level) for label, level in charts
         )
@@ -143,7 +157,7 @@ def main() -> int:
     from drumgame.game.pages import PAGES
     from drumgame.game.screens.hub import HubScreen, Status
     from drumgame.game.screens.menu import MenuScreen
-    from drumgame.game.screens.play import PlayScreen
+    from drumgame.game.screens.play import CLEAR_S, PlayScreen
     from drumgame.game.screens.settings import SettingsScreen
     from drumgame.game.screens.warmup import WarmupScreen
     from drumgame.input.keyboard_in import KeyboardInput
@@ -152,7 +166,7 @@ def main() -> int:
     config = load_config()
     config.metronome = False  # no "no audio device" warning in the pictures
     surface = open_display(*SIZE, False)
-    chrome.set_hints(config.hints)  # as the game starts: hidden until F1
+    chrome.set_hints(True)  # as after F1, so each picture shows its keys
 
     def sprinkle(at: tuple[int, int]) -> None:
         """Draw the drumstick cursor over the picture, with a trail of dust behind it."""
@@ -178,7 +192,7 @@ def main() -> int:
         hub.selected = 1 if page == "main" else 0
         hub._born = -10.0  # long open: the buttons have finished sliding in
         hub.draw(2.0)
-        save(name, (760, 330) if page == "main" else None)
+        save(name, (1225, 612) if page == "main" else None)
 
     # song list
     folder = home / "songs"
@@ -194,7 +208,7 @@ def main() -> int:
     menu._born = -10.0
     menu._focus = float(menu.selected)  # the list has settled
     menu.draw(2.0)
-    save("songs.png", (900, 380))
+    save("songs.png", (1150, 590))
 
     # the details screen between the list and the game
     from drumgame.game.screens.intro import SongIntroScreen
@@ -230,7 +244,10 @@ def main() -> int:
     play._finish_wall = clock["t"] - 0.8  # the STAGE CLEAR window, 0.8 s after the song ended
     play.draw(now, clock["t"])
     save("stageclear.png")
-    play._finish_wall = None  # then the score
+    play._finish_wall = clock["t"] - CLEAR_S - 4.8  # the grade has just been stamped
+    play.draw(now, clock["t"])
+    save("score.png")
+    play._finish_wall = None  # then the finished page
     play.draw(now, clock["t"])
     save("results.png")
 

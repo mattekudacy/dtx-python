@@ -59,6 +59,7 @@ Build in this order:
 - [x] **M7** Warm-ups: built-in exercises that need no chart (metronome with pad-by-pad check, single-stroke rolls, paradiddles at a chosen BPM)
 - [x] **M8** Menu sounds and motion: move and select sounds (needs the mixer from B4), slide and glow transitions
 - [x] **M9** Anime arcade restyle: SVG art kit, stage backdrop, steel panels, glossy buttons, perspective highway
+- [x] **M15** Results reveal: panels and bars animate, the score counts up centre stage, the grade is stamped, results music loops
 - [x] **M14** Arcade redesign after GITADORA and DTXManiaNX: flat highway with straight-falling bar notes, live-show backdrop, cut-out mascot, drumstick cursor, spoken difficulties, lock-in sound, white song cards, difficulty stack, vertical song map, Kanit display type (replaces the look of M9)
 - [x] **M13** Spoken name over the menu music at start-up (the music ducks under it), STAGE CLEAR window with its voice 1.5 s after the last note, then the score
 - [x] **M12** Song details screen between the list and the game: jacket, title, difficulty, best score, GET READY bar, fade into play

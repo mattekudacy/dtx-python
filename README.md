@@ -181,7 +181,9 @@ In the song list, changing difficulty says its name: Basic, Advanced, Extreme or
 Master. Other names charts use go to the nearest one (Easy and Novice are Basic,
 Normal and Regular are Advanced, Hard and Expert are Extreme), and a name the
 game does not know goes by its place in the song. Choosing a song plays a heavy
-lock-in sound that rings out like a hall. Both follow the menu sound volume.
+lock-in sound that rings out like a hall. The voice plays at full level over the music, which is not turned down for it;
+setting the menu sound volume to 0 silences both sounds. The lock-in sound follows
+that volume.
 
 ![Stage clear](docs/img/stageclear.png)
 
@@ -266,6 +268,14 @@ Esc returns to the song list.
 ## The results screen
 
 When a song ends you get a full-screen breakdown of the run:
+
+The page arrives in motion: the panels fly in and their bars fill, then the score
+counts up across the middle of the screen, the grade is stamped beside it, and
+both fly home. Enter, Space or a click jumps to the end. "Ready for the Next
+Run" loops behind it, at the music volume, until you retry or leave. With
+`reduce_motion` the finished page is shown at once.
+
+![The score counting up](docs/img/score.png)
 
 - **How early or late you hit:** a histogram from 100 ms early to 100 ms late,
   with a marker at your average. Yellow bars are perfects, green are goods.

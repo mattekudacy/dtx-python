@@ -32,6 +32,16 @@ LANE_NAMES = {
     "crash_r": "Right crash", "ride": "Ride",
 }  # fmt: skip
 MAP_CELLS_MAX = 160
+# The reveal, in seconds from when the results appear: the panels fly in, their
+# bars fill, then the score counts up centre stage, the grade is stamped beside
+# it, and both fly home to their places.
+FILL_AT, FILL_S = 0.6, 1.2
+SHOW_AT = 2.0  # the score takes the stage
+COUNT_AT, COUNT_S = 2.3, 1.5
+STAMP_AT, STAMP_S = 4.0, 0.25
+FLY_AT = 5.2
+REVEAL_END = 5.8
+SPARKS = ((-0.62, -0.45, 46), (0.66, -0.38, 58), (0.52, 0.52, 34), (-0.5, 0.55, 40))
 PERFECT = ui.JUDGE_COLORS[Judgement.PERFECT]
 GOOD = ui.JUDGE_COLORS[Judgement.GOOD]
 MISS = ui.JUDGE_COLORS[Judgement.MISS]
@@ -69,15 +79,33 @@ def draw_results(
     hints: str,
     title: str = "",
     backdrop: theme.Backdrop | None = None,
+    t: float | None = None,
+    still: dict | None = None,
 ) -> None:
+    """`t` is seconds since the results appeared, for the reveal; None draws
+    them finished and still. While the score holds the stage the page under its
+    veil is drawn once and kept in `still`."""
     px = text.px
     w, h = screen.get_size()
+    held = t is not None and still is not None and SHOW_AT + 0.3 <= t < FLY_AT
+    if held and still is not None and (w, h) in still:
+        page, slots = still[(w, h)]
+        screen.blit(page, (0, 0))
+        _draw_showcase(screen, text, stats, letter, letter_color, slots, t or 0.0)
+        return
     if backdrop is not None and backdrop.size == (w, h):
-        backdrop.draw(screen, 0.0)
+        backdrop.draw(screen, t or 0.0)
     else:
         screen.fill(ui.BG)
     m, gap = px(MARGIN), px(GAP)
-    _draw_header(screen, text, pygame.Rect(m, m, w - 2 * m, px(HEADER_H)), stats, title)
+
+    def late(delay: float) -> float:
+        """How far a piece that arrives after `delay` still has to travel, 1 to 0."""
+        return 0.0 if t is None else 1.0 - ui.ease_out((t - delay) / 0.45)
+
+    fill = 1.0 if t is None else ui.ease_out((t - FILL_AT) / FILL_S)
+    header = pygame.Rect(m, m, w - 2 * m, px(HEADER_H))
+    _draw_header(screen, text, header.move(0, -round(late(0.0) * px(HEADER_H + 40))), stats, title)
 
     status = chrome.status_bar(screen, text, STATUS_H)
     chrome.key_hints(screen, text, hints, (status.right - px(16), status.centery),
@@ -89,15 +117,128 @@ def draw_results(
     body_h = strip.top - gap - top
     left = pygame.Rect(m, top, min(px(LEFT_W), (w - 2 * m) * 2 // 5), body_h)
     right = pygame.Rect(left.right + gap, top, w - m - left.right - gap, body_h)
-    _draw_summary(screen, text, left, stats, letter, letter_color)
+    revealed = t is None or t >= REVEAL_END or not stats.total
+    slots = _draw_summary(screen, text, left.move(-round(late(0.1) * w), 0), stats, letter,
+                          letter_color, revealed, fill)  # fmt: skip
     hist_h = max(px(150), min(px(200), right.height * 2 // 5))
     hist = pygame.Rect(right.left, right.top, right.width, hist_h)
-    _draw_histogram(screen, text, hist, report, windows)
+    _draw_histogram(screen, text, hist.move(round(late(0.2) * w), 0), report, windows, fill)
     lanes = pygame.Rect(
         right.left, hist.bottom + gap, right.width, right.bottom - hist.bottom - gap
     )
-    _draw_lanes(screen, text, lanes, report)
-    _draw_miss_map(screen, text, strip, report)
+    _draw_lanes(screen, text, lanes.move(round(late(0.32) * w), 0), report, fill)
+    _draw_miss_map(screen, text, strip.move(0, round(late(0.44) * h // 2)), report, fill)
+    if t is None or slots is None:
+        return
+    if held and still is not None:
+        still[(w, h)] = (screen.copy(), slots)
+    if SHOW_AT <= t < REVEAL_END:
+        _draw_showcase(screen, text, stats, letter, letter_color, slots, t)
+    elif t >= REVEAL_END:  # the medal keeps twinkling, so the page is never dead
+        _twinkle(screen, text, slots["medal"], slots["d"], t)
+
+
+def _twinkle(screen: pygame.Surface, text: ui.Text, center: tuple[int, int], d: int,
+             t: float) -> None:  # fmt: skip
+    for i, (dx, dy, size) in enumerate(SPARKS):
+        pulse = max(0.0, math.sin(t * 2.6 + i * 1.9))
+        side = round(text.px(size) * 0.7 * pulse)
+        if side >= 4:
+            spark = art.icon_surface("sparkle", side, side, art.WHITE)
+            screen.blit(spark, spark.get_rect(center=(center[0] + dx * d, center[1] + dy * d)))
+
+
+def _score_text(score: int) -> tuple[str, int]:
+    """The score padded to SCORE_DIGITS, and how many leading characters are padding."""
+    shown = str(score).rjust(SCORE_DIGITS, "0")
+    return shown, len(shown) - len(str(score)) if score else len(shown) - 1
+
+
+def _score_picture(text: ui.Text, score: int, size: int) -> pygame.Surface:
+    shown, faint = _score_text(score)
+    pad = text.px(20)
+    font = text.font(size, True)
+    cell = max(font.size(d)[0] for d in "0123456789")  # digits sit in equal cells
+    box = (cell * len(shown) + 2 * pad, font.get_height() + 2 * pad)
+    surf = pygame.Surface(box, pygame.SRCALPHA)
+    ui.fancy(text, surf, shown, size, (box[0] // 2, box[1] // 2), ui.CHROME_FILL, "center",
+             tabular=True, faint=faint, outline=ui.WELL)  # fmt: skip
+    return surf
+
+
+def _medal_picture(text: ui.Text, d: int, letter: str) -> pygame.Surface:
+    surf = pygame.Surface((d + 8, d + 8), pygame.SRCALPHA)
+    draw_medal(surf, text, (d // 2 + 4, d // 2 + 4), d, letter)
+    return surf
+
+
+def _scaled(surf: pygame.Surface, k: float) -> pygame.Surface:
+    w, h = surf.get_size()
+    return pygame.transform.smoothscale(surf, (max(1, round(w * k)), max(1, round(h * k))))
+
+
+def _draw_showcase(screen: pygame.Surface, text: ui.Text, stats: Stats, letter: str,
+                   color: ui.Color, slots: dict, t: float) -> None:  # fmt: skip
+    """The score counting up across the middle of the screen, then the grade
+    slammed down beside it, then both shrinking into their panels."""
+    px = text.px
+    w, h = screen.get_size()
+    cy = h // 2
+    home = ui.ease_out((t - FLY_AT) / (REVEAL_END - FLY_AT))  # 0 centre stage, 1 in place
+    arrive = ui.ease_out((t - SHOW_AT) / 0.3)
+    veil = pygame.Surface((w, h))
+    veil.fill(theme.NIGHT)
+    veil.set_alpha(round(175 * arrive * (1 - home)))
+    screen.blit(veil, (0, 0))
+    band_h = round(px(300) * (1 - home))  # they thin away as the score goes home
+    if band_h > px(40):
+        _bands(screen, text, cy, band_h, round((w + px(90)) * (1 - arrive)))
+
+    big = 130
+    while big > ui.VALUE and text.width("0" * SCORE_DIGITS, big, True) > w * 0.55:
+        big -= 6
+    counted = max(0.0, min(1.0, (t - COUNT_AT) / COUNT_S))
+    score = round(stats.score * ui.ease_out(counted))
+    d = px(230)
+    stage_x = w // 2 + d // 2
+    medal_stage = (stage_x - text.width("0" * SCORE_DIGITS, big, True) // 2 - d * 2 // 3, cy)
+
+    def between(a: tuple[float, float], b: tuple[float, float]) -> tuple[int, int]:
+        return round(a[0] + (b[0] - a[0]) * home), round(a[1] + (b[1] - a[1]) * home)
+
+    # the number jumps as it lands on the total
+    since = t - (COUNT_AT + COUNT_S)
+    pop = 0.16 * max(0.0, 1 - since / 0.3) if since >= 0 else 0.0
+    picture = _score_picture(text, score, big)
+    k = 1 + pop + (slots["score_size"] / big - 1) * home
+    picture = _scaled(picture, k)
+    screen.blit(picture, picture.get_rect(center=between((stage_x, cy - px(20)), slots["score"])))
+    if home < 0.3 and arrive > 0.8:
+        label = (stage_x, cy - px(112))
+        ui.fancy(text, screen, "TOTAL SCORE", ui.TITLE, label, ui.GOLD_FILL, "center")
+        if since >= 0:
+            accuracy = f"{stats.accuracy * 100:.1f}% ACCURACY"
+            ui.fancy(text, screen, accuracy, ui.TITLE, (stage_x, cy + px(72)), anchor="center")
+
+    if t < STAMP_AT:
+        return
+    fall = min(1.0, (t - STAMP_AT) / STAMP_S)
+    medal = _medal_picture(text, d, letter)
+    size = 1 + 2.2 * (1 - fall) ** 2 + (slots["d"] / d - 1) * home
+    medal = _scaled(medal, size)
+    medal.set_alpha(round(255 * min(1.0, fall * 1.6)))
+    at = between(medal_stage, slots["medal"])
+    landed = t - STAMP_AT - STAMP_S
+    if 0 <= landed < 0.5:  # the shockwave
+        ring = round(d // 2 + landed * px(520))
+        width = max(1, round(px(16) * (1 - landed / 0.5)))
+        pygame.draw.circle(screen, theme.WHITE, at, ring, width)
+    screen.blit(medal, medal.get_rect(center=at))
+    if landed >= 0 and home < 0.3:
+        rank = f"{letter} RANK"
+        below = (at[0], at[1] + d // 2 + px(34))
+        ui.fancy(text, screen, rank, ui.VALUE, below, ui.fill_from(color), "center")
+        _twinkle(screen, text, at, d, t * 2)
 
 
 def _draw_header(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, stats: Stats,
@@ -121,50 +262,57 @@ def _draw_header(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, stats: S
 
 
 def _draw_summary(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, stats: Stats,
-                  letter: str, color: ui.Color) -> None:  # fmt: skip
-    """Medal, score and accuracy, then the tally."""
+                  letter: str, color: ui.Color, revealed: bool,
+                  grown: float) -> dict | None:  # fmt: skip
+    """Medal, score and accuracy, then the tally (its numbers `grown` 0 to 1).
+    Until `revealed` the grade, score and accuracy are blank. Returns where
+    those three belong, or None with nothing to show."""
     px, gap = text.px, text.px(GAP)
     if stats.total == 0:
         inner = _box(screen, text, r)
         text.draw(screen, "No notes to play", ui.VALUE, inner.topleft, display=True)
         note = text.fit("This chart has no notes in the lanes shown.", ui.CAPTION, inner.width)
         text.draw(screen, note, ui.CAPTION, (inner.left, inner.top + px(60)), ui.TEXT_DIM)
-        return
+        return None
     d = min(px(MEDAL_D), r.width * 2 // 5)
     score_h, acc_h = px(102), px(94)
     medal_x = r.left + d // 2
-    draw_medal(screen, text, (medal_x, r.top + d // 2 + px(4)), d, letter)
-    rank = f"{letter} RANK"
-    ui.fancy(text, screen, rank, ui.TITLE, (medal_x, r.top + d + px(26)), ui.fill_from(color),
-             "center")  # fmt: skip
+    medal_at = (medal_x, r.top + d // 2 + px(4))
+    draw_medal(screen, text, medal_at, d, letter if revealed else "-")
+    if revealed:
+        rank = f"{letter} RANK"
+        ui.fancy(text, screen, rank, ui.TITLE, (medal_x, r.top + d + px(26)), ui.fill_from(color),
+                 "center")  # fmt: skip
 
     panels_x = r.left + d + gap
     score_r = pygame.Rect(panels_x, r.top, r.right - panels_x, score_h)
     inner = _box(screen, text, score_r)
     chrome.label(screen, text, "TOTAL SCORE", inner.topleft)
-    score = str(stats.score).rjust(SCORE_DIGITS, "0")
-    faint = len(score) - len(str(stats.score)) if stats.score else len(score) - 1
+    score, faint = _score_text(stats.score)
     size = ui.VALUE + 8
     while size > ui.BODY and text.width(score, size, True) > inner.width - px(24):
         size -= 4
     well = pygame.Rect(inner.left, inner.top + px(26), inner.width, inner.height - px(26))
     art.well(screen, well, text.scale)
-    ui.fancy(text, screen, score, size, (well.right - px(10), well.centery), ui.CHROME_FILL,
-             "midright", tabular=True, faint=faint, outline=ui.WELL)  # fmt: skip
+    score_at = (well.right - px(10) - text.width(score, size, True) // 2, well.centery)
+    if revealed:
+        ui.fancy(text, screen, score, size, (well.right - px(10), well.centery), ui.CHROME_FILL,
+                 "midright", tabular=True, faint=faint, outline=ui.WELL)  # fmt: skip
+    slots = {"medal": medal_at, "d": d, "score": score_at, "score_size": size}
 
     acc_r = pygame.Rect(panels_x, score_r.bottom + gap, score_r.width, acc_h)
     inner = _box(screen, text, acc_r)
     chrome.label(screen, text, "ACCURACY", inner.topleft)
     well = pygame.Rect(inner.left, inner.top + px(26), inner.width, inner.height - px(26))
     art.well(screen, well, text.scale)
-    accuracy = f"{stats.accuracy * 100:.1f}%"
+    accuracy = f"{stats.accuracy * 100:.1f}%" if revealed else "--"
     ui.fancy(text, screen, accuracy, ui.VALUE, (well.right - px(10), well.centery),
              anchor="midright", outline=ui.WELL)  # fmt: skip
 
     tally_top = max(acc_r.bottom, r.top + d + px(44)) + gap
     tally = pygame.Rect(r.left, tally_top, r.width, r.bottom - tally_top)
     if tally.height < px(80):
-        return
+        return slots
     inner = _box(screen, text, tally)
     rows = (
         ("PERFECT", stats.perfect, PERFECT),
@@ -181,15 +329,16 @@ def _draw_summary(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, stats: 
             break
         text.draw(screen, name, size, (inner.left + px(6), cy), c, "midleft", display=True)
         number = theme.GOLD if name == "MAX COMBO" else c
-        text.draw(screen, str(count), size, (inner.right - px(6), cy), number, "midright",
-                  display=True)  # fmt: skip
+        shown = str(round(count * grown))
+        text.draw(screen, shown, size, (inner.right - px(6), cy), number, "midright", display=True)
         if i < len(rows) - 1:
             y = inner.top + row_h * (i + 1)
             pygame.draw.line(screen, (84, 74, 236), (inner.left, y), (inner.right, y), 1)
+    return slots
 
 
 def _draw_histogram(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, report: Report,
-                    windows: HitWindows) -> None:  # fmt: skip
+                    windows: HitWindows, grown: float = 1.0) -> None:  # fmt: skip
     px = text.px
     inner = _box(screen, text, r, "HOW EARLY OR LATE YOU HIT")
     caption = text.fit(timing_words(report.mean_ms, report.spread_ms), ui.CAPTION, inner.width // 2)
@@ -205,7 +354,8 @@ def _draw_histogram(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, repor
             continue
         centre = ((i + 0.5) / n * 2 - 1) * good_s  # this bin's timing, in seconds
         color = PERFECT if abs(centre) <= windows.perfect_s else GOOD
-        height = max(px(3), round((plot.height - px(8)) * count / peak))
+        rise = ui.ease_out(grown * 1.6 - 0.6 * i / n)  # the bars rise left to right
+        height = max(px(3), round((plot.height - px(8)) * count / peak * rise))
         bar = pygame.Rect(round(plot.left + i * slot) + 1, plot.bottom - px(4) - height,
                           max(2, round(slot) - 2), height)  # fmt: skip
         pygame.draw.rect(screen, color, bar, border_radius=px(2))
@@ -222,7 +372,8 @@ def _draw_histogram(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, repor
     text.draw(screen, "on the beat", ui.CAPTION, (plot.centerx, y), ui.TEXT_DIM, "midtop")
 
 
-def _draw_lanes(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, report: Report) -> None:
+def _draw_lanes(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, report: Report,
+                grown: float = 1.0) -> None:  # fmt: skip
     """One row per drum: its icon, name, a bar of notes hit and what went wrong."""
     px = text.px
     inner = _box(screen, text, r, "EACH DRUM")
@@ -249,12 +400,13 @@ def _draw_lanes(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, report: R
         pygame.draw.rect(screen, ui.TRACK, track, border_radius=px(4))
         if lane.total:
             fill = track.copy()
-            fill.width = round(track.width * lane.hit / lane.total)
+            k = ui.ease_out(grown * 1.5 - 0.5 * i / len(rows))  # one drum after another
+            fill.width = round(track.width * lane.hit / lane.total * k)
             if fill.width:
                 pygame.draw.rect(screen, color, fill, border_radius=px(4))
                 pygame.draw.line(screen, art.shade(color, 0.6), (fill.left + px(3), fill.top + 1),
                                  (fill.right - px(4), fill.top + 1))  # fmt: skip
-        pct = f"{lane.accuracy * 100:.0f}%" if lane.total else "-"
+        pct = f"{lane.accuracy * 100 * grown:.0f}%" if lane.total else "-"
         text.tabular(screen, pct, ui.CAPTION, (track.right + px(56), cy - px(12)), align="right")
         x = track.right + px(66)
         parts = []
@@ -272,7 +424,8 @@ def _draw_lanes(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, report: R
                       "midleft")  # fmt: skip
 
 
-def _draw_miss_map(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, report: Report) -> None:
+def _draw_miss_map(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, report: Report,
+                   grown: float = 1.0) -> None:  # fmt: skip
     px = text.px
     inner = _box(screen, text, r, "WHERE YOU MISSED")
     worst = report.worst_bars(4)
@@ -299,7 +452,7 @@ def _draw_miss_map(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, report
         misses[c] += b.miss
     cell_w = track.width / cells
     clean = ui.mix(ui.TRACK, GOOD, 0.55)
-    for c in range(cells):
+    for c in range(round(cells * grown)):
         if not totals[c]:
             continue
         ratio = misses[c] / totals[c]
@@ -312,21 +465,11 @@ def _draw_miss_map(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, report
 BANNER_IN_S = 0.4  # how long the window takes to settle
 
 
-def draw_stage_clear(
-    screen: pygame.Surface, text: ui.Text, title: str, t: float, still: bool = False
-) -> None:
-    """STAGE CLEAR on slanted bands right across the dimmed screen. `t` is
-    seconds since it appeared: the bands shoot in from both sides, then the
-    words land. With `still` it is simply there, with no motion."""
+def _bands(screen: pygame.Surface, text: ui.Text, cy: int, band_h: int, away: int) -> None:
+    """Slanted bands right across the screen at `cy`, pushed `away` pixels off
+    to both sides."""
     px = text.px
-    w, h = screen.get_size()
-    veil = pygame.Surface((w, h))
-    veil.fill(theme.NIGHT)
-    veil.set_alpha(150)
-    screen.blit(veil, (0, 0))
-    k = 1.0 if still else ui.ease_out(t / BANNER_IN_S)
-    cy, band_h, lean = h // 2, px(230), px(90)
-    away = round((w + lean) * (1 - k))
+    w, lean = screen.get_width(), px(90)
 
     def band(dy: int, height: int, color: ui.Color, shift: int) -> None:
         y0, y1 = cy + dy - height // 2, cy + dy + height // 2
@@ -345,6 +488,23 @@ def draw_stage_clear(
     band(-px(14), band_h, art.GOLD, -away)
     band(0, band_h - px(4), art.ORANGE, away)
     band(0, band_h - px(28), theme.COBALT, -away)
+
+
+def draw_stage_clear(
+    screen: pygame.Surface, text: ui.Text, title: str, t: float, still: bool = False
+) -> None:
+    """STAGE CLEAR on slanted bands right across the dimmed screen. `t` is
+    seconds since it appeared: the bands shoot in from both sides, then the
+    words land. With `still` it is simply there, with no motion."""
+    px = text.px
+    w, h = screen.get_size()
+    veil = pygame.Surface((w, h))
+    veil.fill(theme.NIGHT)
+    veil.set_alpha(150)
+    screen.blit(veil, (0, 0))
+    k = 1.0 if still else ui.ease_out(t / BANNER_IN_S)
+    cy, band_h = h // 2, px(230)
+    _bands(screen, text, cy, band_h, round((w + px(90)) * (1 - k)))
     if k > 0.6:
         size = ui.GRADE + 30
         while size > ui.VALUE and text.width("STAGE CLEAR", size, True) > w - px(160):

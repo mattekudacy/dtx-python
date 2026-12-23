@@ -36,15 +36,15 @@ class UiSounds:
                 voices.difficulty(name).start_loading(self.audio.sample_rate)
 
     def difficulty(self, label: str, index: int) -> None:
-        """Say a difficulty over the music. A new one cuts off the last; one
-        the game has no word for just ticks."""
+        """Say a difficulty over the music, both at full level: neither is turned
+        down for the other. A new one cuts off the last; one the game has no word
+        for just ticks."""
         name = voices.tier(label, index)
         clip = voices.difficulty(name).pcm if name else None
-        gain = self._volume() / 100
         if clip is None or not len(clip):
             self.move()
-        elif self.audio is not None and gain > 0:
-            self.audio.play_pcm(clip, gain, duck=True, channel="difficulty")
+        elif self.audio is not None and self._volume() > 0:  # 0 means menus are silent
+            self.audio.play_pcm(clip, 1.0, channel="difficulty")
 
     def back(self) -> None:
         self.play("back")
