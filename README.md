@@ -48,7 +48,19 @@ Not built yet: see [ROADMAP.md](ROADMAP.md).
 
 ## Install
 
-You need [uv](https://docs.astral.sh/uv/) (one line to install it, see their site).
+**Installers** for Windows, macOS and Linux are on the
+[releases page](https://github.com/mattekudacy/dtx-python/releases/latest); they need
+no Python. They are not signed yet, so the first start needs one extra step:
+
+- **Windows:** on "Windows protected your PC", choose *More info*, then *Run anyway*.
+- **macOS:** drag DrumFreaks to Applications and open it. When macOS blocks it, go to
+  System Settings > Privacy & Security and choose *Open Anyway*.
+- **Linux:** make the AppImage executable (`chmod +x DrumFreaks-linux-x86_64.AppImage`).
+
+The installed game keeps songs in a `DrumFreaks/songs` folder in your home folder.
+Song videos still need FFmpeg on your system.
+
+**With uv**, which also gives you the `drumgame` command: you need [uv](https://docs.astral.sh/uv/) (one line to install it, see their site).
 Then one command installs the game and puts `drumgame` on your path:
 
 ```bash
@@ -559,6 +571,18 @@ chips are ignored.
 The MIDI importer reads channel 10 using the General MIDI drum map, keeps the
 file's own tick resolution, and prints a warning for notes it cannot map or
 for files with nothing on channel 10.
+
+## Making a release
+
+1. Set `version` in `pyproject.toml` and merge it.
+2. Tag that commit and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
+3. The **Installers** workflow builds all four downloads, starts each one to check it,
+   and puts them in a draft release.
+4. Try them, then press **Publish** on the draft. (That also runs `publish.yml`, which
+   uploads to PyPI if trusted publishing is set up there.)
+
+File names carry no version, so `releases/latest/download/<file>` always points to
+the newest one. To test a build without a release, run the workflow from the Actions tab.
 
 ## How it fits together
 

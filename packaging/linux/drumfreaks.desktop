@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=DrumFreaks
+Comment=A rhythm game for electronic drums
+Exec=DrumFreaks
+Icon=drumfreaks
+Categories=Game;ArcadeGame;
+Terminal=false

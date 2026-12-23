@@ -1,0 +1,143 @@
+name: Installers
+
+# Builds the Windows, macOS and Linux downloads. A version tag (v1.2.3) also
+# puts them in a DRAFT release: try them, then press Publish. Publishing is what
+# makes the website's download links work, and also what runs publish.yml.
+#
+# Installers break per system, so a pull request that touches the packaging
+# builds all of them; other pull requests do not run this at all.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - "packaging/**"
+      - "pyproject.toml"
+      - "tools/check_package.py"
+      - ".github/workflows/installers.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, file: DrumFreaks-windows-x64-setup.exe }
+          - { name: macOS (Apple silicon), os: macos-latest, file: DrumFreaks-macos-arm64.dmg }
+          - { name: macOS (Intel), os: macos-15-intel, file: DrumFreaks-macos-x64.dmg }
+          # The oldest Ubuntu on offer: an AppImage needs a system at least this new.
+          - { name: Linux, os: ubuntu-22.04, file: DrumFreaks-linux-x86_64.AppImage }
+    env:
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag matches the version in pyproject.toml
+        if: github.ref_type == 'tag'
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)"
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::tag $GITHUB_REF_NAME, but pyproject.toml says $version"
+            exit 1
+          fi
+      - name: ALSA headers, and the checker appimagetool uses
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev desktop-file-utils
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --extra installer --no-editable --python 3.12
+      - name: Icons
+        run: |
+          mkdir -p build release
+          uv run --no-sync python packaging/make_icon.py build/icon.png 1024
+          uv run --no-sync python packaging/make_icon.py build/icon-256.png 256
+          uv run --no-sync python -c "from PIL import Image; Image.open('build/icon-256.png').save('build/icon.ico')"
+      - name: Freeze the app
+        run: uv run --no-sync pyinstaller --noconfirm packaging/drumfreaks.spec
+
+      - name: Windows installer
+        if: runner.os == 'Windows'
+        run: |
+          iscc="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          [ -x "$iscc" ] || choco install innosetup --version 6.4.3 --yes --no-progress
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)"
+          MSYS_NO_PATHCONV=1 "$iscc" "/DAppVersion=$version" packaging/windows/drumfreaks.iss
+      - name: Install it and check the installed app
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Start-Process "release/${{ matrix.file }}" -Wait -PassThru `
+            -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
+          if ($setup.ExitCode -ne 0) { throw "installer failed: $($setup.ExitCode)" }
+          $env:DRUMFREAKS_CHECK_REPORT = "$env:RUNNER_TEMP\check.txt"
+          $app = Start-Process "$env:LOCALAPPDATA\Programs\DrumFreaks\DrumFreaks.exe" `
+            -Wait -PassThru -ArgumentList "--self-check"
+          Get-Content $env:DRUMFREAKS_CHECK_REPORT
+          if ($app.ExitCode -ne 0) { throw "self-check failed" }
+
+      - name: macOS disk image
+        if: runner.os == 'macOS'
+        run: |
+          mkdir build/dmg
+          cp -R dist/DrumFreaks.app build/dmg/
+          ln -s /Applications build/dmg/Applications
+          # hdiutil sometimes reports "Resource busy" on build machines
+          for try in 1 2 3; do
+            hdiutil create -volname DrumFreaks -srcfolder build/dmg -ov -format UDZO \
+              "release/${{ matrix.file }}" && break
+            [ "$try" -lt 3 ] && sleep 10 || exit 1
+          done
+      - name: Mount it and check the app inside
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach "release/${{ matrix.file }}" -mountpoint "$RUNNER_TEMP/dmg" -nobrowse
+          codesign --verify --deep --strict "$RUNNER_TEMP/dmg/DrumFreaks.app"
+          "$RUNNER_TEMP/dmg/DrumFreaks.app/Contents/MacOS/DrumFreaks" --self-check
+
+      - name: Linux AppImage
+        if: runner.os == 'Linux'
+        run: packaging/linux/build_appimage.sh
+      - name: Run the AppImage's check
+        if: runner.os == 'Linux'
+        run: APPIMAGE_EXTRACT_AND_RUN=1 "release/${{ matrix.file }}" --self-check
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.file }}
+          path: release/${{ matrix.file }}
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  release:
+    name: Draft release
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - run: cd files && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft --generate-notes --title "DrumFreaks $GITHUB_REF_NAME"

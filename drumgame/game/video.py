@@ -72,8 +72,10 @@ class _Decoder:
         self.frames: queue.Queue[tuple[float, bytes] | None] = queue.Queue(QUEUE)
         self._stop = threading.Event()
         self._process = subprocess.Popen(
-            command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL
-        )
+            command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+            # or the installed Windows app would flash up a console window
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )  # fmt: skip
         self._thread = threading.Thread(target=self._read, args=(frame_bytes, start), daemon=True)
         self._thread.start()
 
