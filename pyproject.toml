@@ -31,6 +31,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Song videos need FFmpeg; this brings one for systems without it.
+video = ["imageio-ffmpeg>=0.5"]
 dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "mypy>=1.10"]
 
 [project.urls]
@@ -89,5 +91,5 @@ warn_unused_ignores = true
 check_untyped_defs = true
 
 [[tool.mypy.overrides]]
-module = ["miniaudio", "audiotsm", "audiotsm.*", "guitarpro", "guitarpro.*", "rtmidi", "mido", "mido.*"]
+module = ["miniaudio", "audiotsm", "audiotsm.*", "guitarpro", "guitarpro.*", "rtmidi", "mido", "mido.*", "imageio_ffmpeg"]
 ignore_missing_imports = true

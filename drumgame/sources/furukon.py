@@ -11,19 +11,22 @@ unless the player asks for that song.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import re
 import shutil
 import tempfile
 import urllib.request
+import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import IO, Any, cast
 from urllib.parse import quote
 
-from drumgame.importer import ImportFailed, ImportResult, import_zip
+from drumgame.importer import ImportFailed, ImportResult, import_zip, is_video
 
 NAME = "Furukon Simfiles Repository"
 SITE = "dtx.furukon.com"
@@ -38,6 +41,8 @@ MAX_CATALOG = 8 * 1024**2
 MAX_ART = 8 * 1024**2  # a banner or a preview clip
 MAX_DOWNLOAD = 2 * 1024**3
 CHUNK = 256 * 1024
+TAIL = 128 * 1024  # enough of a zip's end to hold its list of files
+MAX_PART = 600 * 1024**2  # the most held in memory, downloading without video
 
 Opener = Callable[..., Any]  # urllib.request.urlopen, or a stand-in in tests
 Progress = Callable[[int, int], None]  # bytes so far, total (0 if unknown)
@@ -205,14 +210,146 @@ def refresh_catalog(folder: Path | None = None, opener: Opener | None = None) ->
 # -- one song ----------------------------------------------------------------
 
 
-def size_of(song: Song, opener: Opener | None = None) -> int:
-    """How big the song's zip is, in bytes (0 if the host does not say)."""
+class NoRanges(SourceError):
+    """The host would not send part of a file."""
+
+
+class RemoteZip(io.RawIOBase):
+    """A zip on the web, read a part at a time: enough of a file for `zipfile`.
+    What has been fetched is kept in memory, so this is only for the parts
+    other than video, which are small."""
+
+    def __init__(self, url: str, opener: Opener | None = None) -> None:
+        self.url, self.opener = url, opener
+        self.size = 0
+        self._at = 0
+        self._parts: list[tuple[int, bytes]] = []
+        self.load(None, TAIL)  # the end of a zip holds its list of files
+
+    def load(
+        self,
+        start: int | None,
+        length: int,
+        each: Callable[[int], None] = lambda n: None,
+    ) -> None:
+        """Fetch `length` bytes from `start` (None: the last `length`), calling
+        `each` with the size of every piece as it arrives."""
+        wanted = f"-{length}" if start is None else f"{start}-{start + length - 1}"
+        data = bytearray()
+        try:
+            with _open(self.url, self.opener, Range=f"bytes={wanted}") as reply:
+                found = re.match(
+                    r"bytes (\d+)-(\d+)/(\d+)", str(reply.headers.get("Content-Range", ""))
+                )
+                if not found:
+                    raise NoRanges("Google Drive would not send part of this file")
+                first, last, self.size = (int(n) for n in found.groups())
+                if last - first + 1 > MAX_PART:
+                    raise SourceError("this song is too big to download without its video")
+                while chunk := reply.read(CHUNK):
+                    data += chunk
+                    each(len(chunk))
+        except (OSError, ValueError) as exc:
+            raise SourceError(f"the download failed ({exc})") from exc
+        if len(data) != last - first + 1:
+            raise SourceError("the download stopped part way; try again")
+        self._parts.append((first, bytes(data)))
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return True
+
+    def tell(self) -> int:
+        return self._at
+
+    def seek(self, offset: int, whence: int = io.SEEK_SET) -> int:
+        base = {io.SEEK_SET: 0, io.SEEK_CUR: self._at, io.SEEK_END: self.size}[whence]
+        if base + offset < 0:
+            raise OSError("seek before the start")
+        self._at = base + offset
+        return self._at
+
+    def read(self, n: int = -1) -> bytes:
+        end = self.size if n < 0 else min(self.size, self._at + n)
+        out = bytearray()
+        while self._at < end:
+            for first, data in self._parts:
+                if first <= self._at < first + len(data):
+                    piece = data[self._at - first : end - first]
+                    out += piece
+                    self._at += len(piece)
+                    break
+            else:
+                self.load(self._at, min(max(end - self._at, CHUNK), self.size - self._at))
+        return bytes(out)
+
+
+@dataclass(frozen=True)
+class Contents:
+    total: int  # bytes of the whole zip; 0 if unknown
+    video: int = 0  # of which video
+
+    @property
+    def lean(self) -> int:
+        return self.total - self.video
+
+
+def contents_of(song: Song, opener: Opener | None = None) -> Contents:
+    """How big the song's zip is and how much of that is video, from the list
+    of files at its end. Nothing else is downloaded."""
     try:
-        with _open(DRIVE_URL.format(song.drive_id), opener, Range="bytes=0-0") as reply:
-            total = str(reply.headers.get("Content-Range", "")).rsplit("/", 1)[-1]
-    except (OSError, ValueError):
-        return 0
-    return int(total) if total.isdigit() else 0
+        remote = RemoteZip(DRIVE_URL.format(song.drive_id), opener)
+        with zipfile.ZipFile(remote) as zf:
+            video = sum(i.compress_size for i in zf.infolist() if is_video(i.filename))
+    except (SourceError, zipfile.BadZipFile, OSError):
+        return Contents(0)
+    return Contents(remote.size, video)
+
+
+def _install_without_video(
+    song: Song, songs_dir: Path, progress: Progress, cancelled: Callable[[], bool],
+    opener: Opener | None,
+) -> ImportResult | None:  # fmt: skip
+    """Fetch and unpack everything but the video, or None if there is none."""
+    remote = RemoteZip(DRIVE_URL.format(song.drive_id), opener)
+    try:
+        with zipfile.ZipFile(remote) as zf:
+            infos = sorted(zf.infolist(), key=lambda i: i.header_offset)
+            directory = getattr(zf, "start_dir", remote.size)  # where the list begins
+    except zipfile.BadZipFile as exc:
+        raise SourceError("the file is not a readable zip") from exc
+    if not any(is_video(i.filename) for i in infos):
+        return None
+    ends = [i.header_offset for i in infos[1:]] + [directory]
+    spans: list[list[int]] = []  # neighbouring files are fetched in one go
+    for info, end in zip(infos, ends, strict=True):
+        if is_video(info.filename):
+            continue
+        if spans and spans[-1][1] == info.header_offset:
+            spans[-1][1] = end
+        else:
+            spans.append([info.header_offset, end])
+    total = sum(end - start for start, end in spans)
+    if total > MAX_PART:
+        raise SourceError("this song is too big to download without its video")
+    done = 0
+
+    def arrived(n: int) -> None:
+        nonlocal done
+        if cancelled():
+            raise Cancelled("download cancelled")
+        done += n
+        progress(done, total)
+
+    for start, end in spans:
+        remote.load(start, end - start, arrived)
+    name = f"{_safe_name(song.folder)}.zip"
+    try:
+        return import_zip(name, songs_dir, source=cast(IO[bytes], remote), skip=is_video)
+    except ImportFailed as exc:
+        raise SourceError(str(exc)) from exc
 
 
 def _download(song: Song, target: Path, progress: Progress, cancelled: Callable[[], bool],
@@ -248,19 +385,11 @@ def _safe_name(name: str) -> str:
     return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(". ")[:120] or "song"
 
 
-def install(
-    song: Song,
-    songs_dir: str | Path,
-    progress: Progress = lambda done, total: None,
-    cancelled: Callable[[], bool] = lambda: False,
-    record_dir: Path | None = None,
-    opener: Opener | None = None,
-) -> ImportResult:
-    """Download `song` and unpack it into `songs_dir`. Nothing is left behind if
-    it fails or is cancelled."""
-    songs_dir = Path(songs_dir)
+def _install_whole(
+    song: Song, songs_dir: Path, progress: Progress, cancelled: Callable[[], bool],
+    opener: Opener | None, video: bool,
+) -> ImportResult:  # fmt: skip
     try:
-        songs_dir.mkdir(parents=True, exist_ok=True)
         work = Path(tempfile.mkdtemp(prefix=".download-", dir=songs_dir))  # scans skip it
     except OSError as exc:
         raise SourceError(f"cannot write to {songs_dir} ({exc})") from exc
@@ -268,11 +397,35 @@ def install(
         zip_path = work / f"{_safe_name(song.folder)}.zip"
         _download(song, zip_path, progress, cancelled, opener)
         try:
-            result = import_zip(zip_path, songs_dir)
+            return import_zip(zip_path, songs_dir, skip=(lambda n: False) if video else is_video)
         except ImportFailed as exc:
             raise SourceError(str(exc)) from exc
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def install(
+    song: Song,
+    songs_dir: str | Path,
+    progress: Progress = lambda done, total: None,
+    cancelled: Callable[[], bool] = lambda: False,
+    record_dir: Path | None = None,
+    opener: Opener | None = None,
+    video: bool = True,
+) -> ImportResult:
+    """Download `song` and unpack it into `songs_dir`, with or without its
+    video. Nothing is left behind if it fails or is cancelled."""
+    songs_dir = Path(songs_dir)
+    try:
+        songs_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise SourceError(f"cannot write to {songs_dir} ({exc})") from exc
+    result = None
+    if not video:
+        with contextlib.suppress(NoRanges):  # else take the whole file
+            result = _install_without_video(song, songs_dir, progress, cancelled, opener)
+    if result is None:
+        result = _install_whole(song, songs_dir, progress, cancelled, opener, video)
     names = [f.name for f in result.folders] + result.skipped
     record = load_record(record_dir)
     record["songs"][song.drive_id] = names

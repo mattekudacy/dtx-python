@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import zipfile
 
 import pytest
@@ -125,12 +126,6 @@ def test_fetch_reports_trouble(tmp_path):
         furukon.fetch("https://x.test/a", 3, web(b"12345"))
 
 
-def test_size_comes_from_the_range_reply():
-    assert furukon.size_of(song(), web(b"P", {"Content-Range": "bytes 0-0/1234"})) == 1234
-    assert furukon.size_of(song(), web(b"P", {})) == 0
-    assert furukon.size_of(song(), offline) == 0
-
-
 def test_install_unpacks_records_and_cleans_up(tmp_path):
     songs, data = tmp_path / "songs", tmp_path / "data"
     progress: list = []
@@ -225,3 +220,77 @@ def test_sorting_the_catalogue():
         return "".join(s.title for s in furukon.sort(songs, mode))
 
     assert [order(m) for m in furukon.SORT_MODES] == ["acb", "abc", "abc", "abc"]
+
+
+# -- with and without the video ----------------------------------------------
+
+VIDEO_PACK = zipped(
+    {
+        "001 - Song/a.dtx": b"#TITLE: Song\n#BPM: 120\n#00013: 01\n",
+        "001 - Song/bg.mp4": os.urandom(300_000),
+        "001 - Song/s.ogg": os.urandom(2000),
+    }
+)
+
+
+def ranged(data: bytes, seen: list | None = None):
+    """A host that honours Range requests."""
+
+    def opener(request, timeout):
+        wanted = request.get_header("Range")
+        if wanted is None:
+            return Reply(data)
+        first, last = wanted.removeprefix("bytes=").split("-")
+        a = max(0, len(data) - int(last)) if not first else int(first)
+        b = len(data) - 1 if not first else min(int(last), len(data) - 1)
+        if seen is not None:
+            seen.append((a, b))
+        return Reply(data[a : b + 1], {"Content-Range": f"bytes {a}-{b}/{len(data)}"})
+
+    return opener
+
+
+def test_the_list_of_files_tells_how_much_is_video(monkeypatch):
+    monkeypatch.setattr(furukon, "TAIL", 1000)
+    found = furukon.contents_of(song(), ranged(VIDEO_PACK))
+    assert found.total == len(VIDEO_PACK)
+    assert found.video == pytest.approx(300_000, abs=500)
+    assert found.lean == found.total - found.video
+    assert furukon.contents_of(song(), offline) == furukon.Contents(0)
+    assert furukon.contents_of(song(), web(PACK)) == furukon.Contents(0)  # no ranges
+
+
+def test_downloading_without_video_never_fetches_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(furukon, "TAIL", 1000)
+    monkeypatch.setattr(furukon, "CHUNK", 1000)
+    seen: list = []
+    progress: list = []
+    result = furukon.install(
+        song(), tmp_path / "songs", lambda *a: progress.append(a), record_dir=tmp_path,
+        opener=ranged(VIDEO_PACK, seen), video=False,
+    )  # fmt: skip
+    assert sorted(p.name for p in result.folders[0].iterdir()) == ["a.dtx", "s.ogg"]
+    assert sum(b - a + 1 for a, b in seen) < 20_000
+    assert progress[-1][0] == progress[-1][1] > 2000
+
+
+def test_with_video_takes_everything(tmp_path):
+    result = furukon.install(
+        song(), tmp_path / "songs", record_dir=tmp_path, opener=ranged(VIDEO_PACK)
+    )
+    assert (result.folders[0] / "bg.mp4").stat().st_size == 300_000
+
+
+@pytest.mark.parametrize("opener", [ranged(PACK), web(PACK)])
+def test_without_video_falls_back_to_the_whole_file(tmp_path, opener):
+    result = furukon.install(
+        song(), tmp_path / "songs", record_dir=tmp_path, opener=opener, video=False
+    )
+    assert [f.name for f in result.folders] == ["001 - Song"]
+
+
+def test_without_ranges_the_video_is_dropped_after_downloading(tmp_path):
+    result = furukon.install(
+        song(), tmp_path / "songs", record_dir=tmp_path, opener=web(VIDEO_PACK), video=False
+    )
+    assert not (result.folders[0] / "bg.mp4").exists()

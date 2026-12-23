@@ -194,6 +194,14 @@ def find_chart_image(chart: Chart, chart_path: str | None) -> Path | None:
     return path if path.is_file() else None
 
 
+def find_chart_video(chart: Chart, chart_path: str | None) -> Path | None:
+    """The video file next to the chart, if the chart starts one that exists."""
+    if chart.video is None or chart_path is None:
+        return None
+    path = Path(chart_path).resolve().parent / chart.video.file
+    return path if path.is_file() else None
+
+
 def open_midi(config: Config, args, hits, listener=None) -> MidiInput:
     midi = MidiInput(
         hits, config.midi_map, Debouncer(config.debounce_s), config.midi_channel, listener
@@ -348,6 +356,7 @@ class Session:
         screen = PlayScreen(
             self.surface, chart, self.config, self.hits, self.keyboard, self.status,
             self.connected, self.audio, music, banner, speed, practice, trainer,
+            find_chart_video(chart, chart_path),
         )  # fmt: skip
         if weak:
             screen.set_weak_spots(weak)

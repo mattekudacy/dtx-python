@@ -18,7 +18,7 @@ from typing import Any
 import pygame
 
 from drumgame.config import Config
-from drumgame.game import art, chrome, menu_music, song_view, theme, ui
+from drumgame.game import art, chrome, menu_music, song_view, theme, ui, video
 from drumgame.game.audio import AudioEngine, build_program, load_music
 from drumgame.game.screens.base import Screen
 from drumgame.sources import furukon
@@ -66,14 +66,19 @@ class Download(Job):
     """A song on its way; `fraction` and `bytes_done` move as it arrives."""
 
     def __init__(self, song: furukon.Song, songs_dir: Path, record_dir: Path,
-                 install: Callable) -> None:  # fmt: skip
+                 install: Callable, with_video: bool = True) -> None:  # fmt: skip
         self.song = song
         self.bytes_done = 0
         self.total = 0
         self.cancelled = False
         super().__init__(
             lambda: install(
-                song, songs_dir, self._progress, lambda: self.cancelled, record_dir=record_dir
+                song,
+                songs_dir,
+                self._progress,
+                lambda: self.cancelled,
+                record_dir=record_dir,
+                video=with_video,
             )
         )
 
@@ -110,6 +115,8 @@ class DownloadScreen(Screen):
         self.added = 0  # songs downloaded while this screen was open
         self.quit_requested = False
         self.asking = False  # the one-time note about rights is up
+        # Which of the two downloads Enter takes, for a song that has a video.
+        self.want_video = config.song_video != "off" and video.ffmpeg_path() is not None
         self.notice = ("", ui.TEXT)
         self.notice_until = 0.0
         self.refresh: Job | None = None
@@ -121,7 +128,7 @@ class DownloadScreen(Screen):
         self._track = pygame.Rect(0, 0, 0, 0)  # the slider and its thumb, as last drawn
         self._thumb = pygame.Rect(0, 0, 0, 0)
         self._drag: int | None = None  # while held: where on the thumb the mouse took it
-        self._sizes: dict[str, Job] = {}
+        self._contents: dict[str, Job] = {}
         self._preview: Job | None = None
         self._preview_for = ""
         self._previewing = False
@@ -206,7 +213,14 @@ class DownloadScreen(Screen):
             self.sounds.move()
         else:
             self.sounds.select()
-            self.download = Download(song, self.songs_dir, self.data_dir, self.source.install)
+            self.download = Download(
+                song, self.songs_dir, self.data_dir, self.source.install, self.want_video
+            )
+
+    def video_bytes(self, song: furukon.Song) -> int:
+        """How much of the song's download is video, as far as is known yet."""
+        job = self._contents.get(song.drive_id)
+        return job.value.video if job is not None and job.done and job.value else 0
 
     def agree(self, yes: bool) -> None:
         self.asking = False
@@ -258,8 +272,8 @@ class DownloadScreen(Screen):
         if song is None or self._drag is not None or wall - self._rested[0] < REST_S:
             return
         self._update_banner(song, wall)
-        if ident not in self._sizes:
-            self._sizes[ident] = Job(lambda: self.source.size_of(song))
+        if ident not in self._contents:
+            self._contents[ident] = Job(lambda: self.source.contents_of(song))
         self._update_preview(song)
 
     def _update_banner(self, song: furukon.Song, wall: float) -> None:
@@ -385,6 +399,9 @@ class DownloadScreen(Screen):
                 self.agree(tag == "yes")
             elif tag == "get":
                 self.ask_download()
+            elif tag in ("get video", "get lean"):
+                self.want_video = tag == "get video"
+                self.ask_download()
             elif tag == "sort":
                 self.cycle_sort()
             elif isinstance(tag, tuple) and tag[0] == "sort":
@@ -412,6 +429,10 @@ class DownloadScreen(Screen):
             self.move(-len(self.songs))
         elif key == pygame.K_END:
             self.move(len(self.songs))
+        elif key in (pygame.K_LEFT, pygame.K_RIGHT):
+            if self.song is not None and self.video_bytes(self.song):
+                self.want_video = key == pygame.K_LEFT
+                self.sounds.move()
         elif key == pygame.K_TAB:
             self.cycle_sort()
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
@@ -429,9 +450,10 @@ class DownloadScreen(Screen):
         screen, text, px = self.screen, self.text, self.px
         self.zones.clear()
         self.backdrop.draw(screen, 0.0 if self.config.reduce_motion else now)
-        hints = (
-            "Up Down choose    PgUp PgDn page    Home End jump    "
-            "Tab sort    Enter download    Esc back"
+        pick = "Left Right video    " if self.song and self.video_bytes(self.song) else ""
+        hints = (  # the last ones are dropped first when the window is narrow
+            f"Up Down choose    {pick}Enter download    Esc back    "
+            "Tab sort    PgUp PgDn page    Home End jump"
         )
         notice = self.notice if self.notice[0] and time.perf_counter() < self.notice_until else None
         plate, content = chrome.screen_frame(screen, text, "GET SONGS", hints, notice=notice)
@@ -514,8 +536,8 @@ class DownloadScreen(Screen):
     def _status(self, song: furukon.Song) -> tuple[str, bool]:
         """What is being fetched for the chosen song: (words, still busy)."""
         cover = self._banners.get(song.drive_id)
-        size = self._sizes.get(song.drive_id)
-        if self._cover_pending(song, cover) or size is None or not size.done:
+        inside = self._contents.get(song.drive_id)
+        if self._cover_pending(song, cover) or inside is None or not inside.done:
             return "Fetching song details...", True
         if self.audio is None:
             return "", False
@@ -613,6 +635,23 @@ class DownloadScreen(Screen):
                           "center", display=True)  # fmt: skip
         self._draw_button(song, button)
 
+    def _draw_choice(self, rect: pygame.Rect, found: furukon.Contents) -> None:
+        """Two buttons, with the video and without, each saying its size."""
+        screen, text, px = self.screen, self.text, self.px
+        half = (rect.w - px(12)) // 2
+        for i, (with_video, words, size) in enumerate(
+            ((True, "WITH VIDEO", found.total), (False, "NO VIDEO", found.lean))
+        ):
+            box = pygame.Rect(rect.left + i * (half + px(12)), rect.top, half, rect.h)
+            chosen = with_video == self.want_video
+            color = art.ORANGE if chosen else art.BLUE
+            art.button(screen, box, color, text.scale, lit=chosen, skew=12)
+            text.draw(screen, words, ui.CAPTION, (box.centerx, box.top + box.h * 0.3), ui.TEXT,
+                      "center", display=True)  # fmt: skip
+            ui.fancy(text, screen, f"{size / 1e6:.0f} MB", ui.TITLE,
+                     (box.centerx, box.top + box.h * 0.68), ui.CHROME_FILL, "center")  # fmt: skip
+            self.zones.add(box, "get video" if with_video else "get lean")
+
     def _draw_button(self, song: furukon.Song, rect: pygame.Rect) -> None:
         screen, text, px = self.screen, self.text, self.px
         job = self.download
@@ -631,10 +670,14 @@ class DownloadScreen(Screen):
             art.button(screen, rect, art.GREEN, text.scale, skew=18)
             ui.fancy(text, screen, "IN YOUR SONGS", ui.TITLE, rect.center, ui.CHROME_FILL, "center")
             return
+        inside = self._contents.get(song.drive_id)
+        found = inside.value if inside is not None and inside.done else None
+        if found is not None and found.video:
+            self._draw_choice(rect, found)
+            return
         art.button(screen, rect, art.ORANGE, text.scale, lit=True, skew=18)
-        size = self._sizes.get(song.drive_id)
         words = "DOWNLOAD"
-        if size is not None and size.done and size.value:
-            words += f"   {size.value / 1e6:.0f} MB"
+        if found is not None and found.total:
+            words += f"   {found.total / 1e6:.0f} MB"
         ui.fancy(text, screen, words, ui.TITLE, rect.center, ui.CHROME_FILL, "center")
         self.zones.add(rect, "get")

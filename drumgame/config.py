@@ -17,6 +17,8 @@ from drumgame.saved import load_saved
 # The UI scales to the window, but below this the text is too small to read.
 MIN_WIDTH, MIN_HEIGHT = 640, 360
 HIT_SOUND_MODES = ("keyboard", "always", "off")
+SONG_VIDEO_MODES = ("background", "window", "off")
+VIDEO_BRIGHTNESS = (20, 100)
 
 
 def user_config_path() -> Path:
@@ -61,6 +63,8 @@ class Config:
     hit_sounds: str = "keyboard"
     menu_volume: int = 50
     hints: bool = False  # show the key hints along the bottom (F1 toggles)
+    song_video: str = "background"
+    video_brightness: int = 55  # percent; behind the lanes only
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Config:
@@ -93,6 +97,13 @@ class Config:
         hit_sounds = str(audio.get("hit_sounds", "keyboard"))
         if hit_sounds not in HIT_SOUND_MODES:
             raise ValueError(f"audio.hit_sounds must be one of {list(HIT_SOUND_MODES)}")
+        song_video = str(video.get("song_video", "background"))
+        if song_video not in SONG_VIDEO_MODES:
+            raise ValueError(f"video.song_video must be one of {list(SONG_VIDEO_MODES)}")
+        brightness = int(video.get("video_brightness", 55))
+        low, high = VIDEO_BRIGHTNESS
+        if not low <= brightness <= high:
+            raise ValueError(f"video.video_brightness must be between {low} and {high}")
         layout = LAYOUTS[video["layout"]]
         if video.get("lane_order"):
             layout = layout.with_order(tuple(video["lane_order"]))
@@ -122,6 +133,8 @@ class Config:
             hit_sounds=hit_sounds,
             menu_volume=volumes["menu_volume"],
             hints=bool(video.get("hints", False)),
+            song_video=song_video,
+            video_brightness=brightness,
         )
 
 
@@ -171,6 +184,12 @@ def _apply_saved_settings(data: dict[str, Any], saved: dict[str, Any]) -> None:
         for key in ("reduce_motion", "diagnostics", "hints"):
             if isinstance(video.get(key), bool):
                 data["video"][key] = video[key]
+        if video.get("song_video") in SONG_VIDEO_MODES:
+            data["video"]["song_video"] = video["song_video"]
+        bright = video.get("video_brightness")
+        low, high = VIDEO_BRIGHTNESS
+        if isinstance(bright, int) and not isinstance(bright, bool) and low <= bright <= high:
+            data["video"]["video_brightness"] = bright
         layout = video.get("layout")
         if layout in LAYOUTS:
             if layout != data["video"]["layout"]:
