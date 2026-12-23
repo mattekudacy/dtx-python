@@ -56,6 +56,14 @@ PAGES: dict[str, Page] = {
                 icon="pads",
             ),
             Item(
+                "Get songs",
+                "Download charts from the Furukon repository (dtx.furukon.com).",
+                action="download",
+                color="green",
+                tagline="Download new songs",
+                icon="download",
+            ),
+            Item(
                 "Setup",
                 "Calibrate your timing and teach the game which pad is which.",
                 page="setup",

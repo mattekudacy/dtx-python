@@ -8,6 +8,7 @@ song behind. Nothing already in the songs folder is overwritten.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import tempfile
 import zipfile
@@ -62,6 +63,27 @@ def _members(zf: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
     return out
 
 
+_JAPANESE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff\uff66-\uff9f]")
+
+
+def _open_zip(zip_path: Path) -> zipfile.ZipFile:
+    """The zip, with Japanese file names read properly. Zips made on Japanese
+    Windows store names in cp932 without saying so, and Python would read them
+    as cp437: the files a chart asks for would then not be found."""
+    zf = zipfile.ZipFile(zip_path)
+    if all(i.flag_bits & 0x800 or i.filename.isascii() for i in zf.infolist()):
+        return zf
+    try:
+        other = zipfile.ZipFile(zip_path, metadata_encoding="cp932")
+    except (UnicodeDecodeError, zipfile.BadZipFile):
+        return zf
+    if any(_JAPANESE.search(i.filename) for i in other.infolist()):
+        zf.close()
+        return other
+    other.close()
+    return zf
+
+
 def has_charts(zip_path: str | Path) -> bool:
     """True if the zip holds at least one .dtx chart."""
     try:
@@ -77,7 +99,7 @@ def import_zip(zip_path: str | Path, songs_dir: str | Path) -> ImportResult:
     zip_path, dest = Path(zip_path), Path(songs_dir)
     result = ImportResult(zip_path.name)
     try:
-        zf = zipfile.ZipFile(zip_path)
+        zf = _open_zip(zip_path)
     except (zipfile.BadZipFile, OSError) as exc:
         raise ImportFailed(f"{zip_path.name} is not a readable zip ({exc})") from exc
     with zf:
