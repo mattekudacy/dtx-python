@@ -13,12 +13,21 @@ conditional.
 
 from __future__ import annotations
 
+import contextlib
 import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from drumgame.chart.model import AudioRef, Chart, Note, TempoEvent, TimeSigEvent, VideoRef
+from drumgame.chart.model import (
+    AudioRef,
+    Chart,
+    Note,
+    SampleRef,
+    TempoEvent,
+    TimeSigEvent,
+    VideoRef,
+)
 from drumgame.chart.timing import chart_tempo_map
 
 RESOLUTION = 480
@@ -201,7 +210,7 @@ def import_dtx(path: str | Path) -> DtxImport:
         if key.startswith("BPM") and len(key) == 5
     }
 
-    notes: set[tuple[int, str]] = set()
+    notes: dict[tuple[int, str], str] = {}  # (tick, lane) -> the sample's #WAV number
     tempos: dict[int, float] = {0: start_bpm}
     bgm: list[tuple[int, str]] = []
     effects: list[tuple[int, str]] = []
@@ -223,7 +232,7 @@ def import_dtx(path: str | Path) -> DtxImport:
                 continue
             at = starts[measure] + round(i / len(slots) * measure_ticks[measure])
             if channel in DRUM_CHANNELS:
-                notes.add((at, DRUM_CHANNELS[channel]))
+                notes[at, DRUM_CHANNELS[channel]] = slot
             elif channel in VIDEO_CHANNELS:
                 movies.append((at, slot))
             elif channel == BGM_CHANNEL:
@@ -255,12 +264,14 @@ def import_dtx(path: str | Path) -> DtxImport:
         resolution=RESOLUTION,
         tempos=[TempoEvent(t, b) for t, b in sorted(tempos.items())],
         time_signatures=time_sigs or [TimeSigEvent(0, 4, 4)],
-        notes=[Note(t, lane) for t, lane in sorted(notes)],
+        notes=[Note(t, lane, sample=slot) for (t, lane), slot in sorted(notes.items())],
     )
     if not chart.notes:
         warnings.append("no drum notes found in this file")
     chart.audio = _backing_track(path, chart, headers, bgm or _song_on_effects(
         path, headers, effects), warnings)  # fmt: skip
+    chart.layers = _layers(path, chart, headers, effects)
+    chart.samples = _samples(path, headers, set(notes.values()))
     chart.video = _video(path, chart, headers, movies)
     if headers.get("PREIMAGE"):  # the banner; a missing file just means no banner
         chart.image = find_file(path.parent, headers["PREIMAGE"])
@@ -275,6 +286,53 @@ def _number(text: str | None, default: float, what: str, warnings: list[str]) ->
     except (ValueError, IndexError):
         warnings.append(f"{what}: could not read {text!r}; using {default:g}")
         return default
+
+
+def _layers(
+    path: Path, chart: Chart, headers: dict[str, str], effects: list[tuple[int, str]]
+) -> list[AudioRef]:
+    """Long tracks on the sound-effect channels, such as a separate drum track
+    that plays along with the song."""
+    main = chart.audio.file if chart.audio else None
+    tempo_map = chart_tempo_map(chart)
+    layers = []
+    for tick, slot in sorted(set(effects)):
+        name = headers.get(f"WAV{slot}")
+        on_disk = find_file(path.parent, name) if name else None
+        if not on_disk or on_disk == main:
+            continue
+        if (path.parent / on_disk).stat().st_size < SONG_BYTES:
+            continue  # an ordinary effect, not a track
+        offset_ms = tempo_map.tick_to_seconds(tick) * 1000
+        layers.append(AudioRef(on_disk, round(offset_ms, 3), _volume(headers, slot)))
+    return layers
+
+
+def _header_number(
+    headers: dict[str, str], slot: str, names: tuple[str, str], default: int, low: int
+) -> int:
+    for name in names:
+        with contextlib.suppress(KeyError, ValueError, IndexError):
+            return max(low, min(100, int(float(headers[name + slot].split()[0]))))
+    return default
+
+
+def _volume(headers: dict[str, str], slot: str) -> int:
+    return _header_number(headers, slot, ("VOLUME", "WAVVOL"), 100, 0)
+
+
+def _samples(path: Path, headers: dict[str, str], used: set[str]) -> dict[str, SampleRef]:
+    """The sounds the drum notes name, with their volume and pan, where the file
+    is there."""
+
+    found = {}
+    for slot in sorted(used):
+        name = headers.get(f"WAV{slot}")
+        on_disk = find_file(path.parent, name) if name else None
+        if on_disk:
+            pan = _header_number(headers, slot, ("PAN", "WAVPAN"), 0, -100)
+            found[slot] = SampleRef(on_disk, _volume(headers, slot), pan)
+    return found
 
 
 def _video(

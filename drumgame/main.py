@@ -170,9 +170,10 @@ def load_backing_track(chart: Chart, chart_path: str | None, rate: int):
         return None
     if chart_path is None:
         return None
-    from drumgame.game.audio import load_music
+    from drumgame.game.audio import load_music, mix_layers
 
-    path = Path(chart_path).resolve().parent / chart.audio.file
+    folder = Path(chart_path).resolve().parent
+    path = folder / chart.audio.file
     if not path.is_file():
         print(
             f"warning: backing track {str(path)!r} not found; playing without it", file=sys.stderr
@@ -180,10 +181,31 @@ def load_backing_track(chart: Chart, chart_path: str | None, rate: int):
         return None
     print(f"loading {path.name} ...", flush=True)
     try:
-        return load_music(path, rate)
+        music = load_music(path, rate)
     except Exception as exc:  # miniaudio raises its own error types
         print(f"warning: could not decode {path.name}: {exc}; playing without it", file=sys.stderr)
         return None
+    layers = []
+    for layer in chart.layers:
+        try:
+            pcm = load_music(folder / layer.file, rate)
+        except Exception as exc:
+            print(f"warning: could not decode {layer.file}: {exc}", file=sys.stderr)
+            continue
+        at = (layer.offset_ms - chart.audio.offset_ms) / 1000
+        layers.append((pcm, at, layer.volume / 100))
+    return mix_layers(music, layers, rate)
+
+
+def load_chart_kit(chart: Chart, chart_path: str | None, config: Config) -> dict | None:
+    """The drum sounds that came with the chart, if they are wanted."""
+    if not chart.samples or chart_path is None:
+        return None
+    if config.drum_kit != "song" or config.hit_sounds == "off":
+        return None
+    from drumgame.game.kit import load_kit
+
+    return load_kit(chart, Path(chart_path).resolve().parent, config.sample_rate)
 
 
 def find_chart_image(chart: Chart, chart_path: str | None) -> Path | None:
@@ -357,6 +379,7 @@ class Session:
             self.surface, chart, self.config, self.hits, self.keyboard, self.status,
             self.connected, self.audio, music, banner, speed, practice, trainer,
             find_chart_video(chart, chart_path),
+            load_chart_kit(chart, chart_path, self.config) if self.audio else None,
         )  # fmt: skip
         if weak:
             screen.set_weak_spots(weak)

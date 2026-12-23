@@ -21,7 +21,7 @@ def collapse_lanes(notes: Iterable[Note], layout: Layout) -> list[Note]:
         key = (n.tick, lane)
         prev = merged.get(key)
         if prev is None or (prev.ghost and not n.ghost):
-            merged[key] = Note(n.tick, lane, n.ghost)
+            merged[key] = Note(n.tick, lane, n.ghost, n.sample)
     return sorted(merged.values(), key=lambda n: n.tick)
 
 

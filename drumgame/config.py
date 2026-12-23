@@ -17,6 +17,7 @@ from drumgame.saved import load_saved
 # The UI scales to the window, but below this the text is too small to read.
 MIN_WIDTH, MIN_HEIGHT = 640, 360
 HIT_SOUND_MODES = ("keyboard", "always", "off")
+DRUM_KITS = ("song", "built-in")
 SONG_VIDEO_MODES = ("background", "window", "off")
 VIDEO_BRIGHTNESS = (20, 100)
 
@@ -63,6 +64,7 @@ class Config:
     hit_sounds: str = "keyboard"
     menu_volume: int = 50
     hints: bool = False  # show the key hints along the bottom (F1 toggles)
+    drum_kit: str = "song"
     song_video: str = "background"
     video_brightness: int = 55  # percent; behind the lanes only
 
@@ -94,6 +96,9 @@ class Config:
             volumes[key] = int(audio.get(key, default))
             if not 0 <= volumes[key] <= 100:
                 raise ValueError(f"audio.{key} must be between 0 and 100")
+        drum_kit = str(audio.get("drum_kit", "song"))
+        if drum_kit not in DRUM_KITS:
+            raise ValueError(f"audio.drum_kit must be one of {list(DRUM_KITS)}")
         hit_sounds = str(audio.get("hit_sounds", "keyboard"))
         if hit_sounds not in HIT_SOUND_MODES:
             raise ValueError(f"audio.hit_sounds must be one of {list(HIT_SOUND_MODES)}")
@@ -133,6 +138,7 @@ class Config:
             hit_sounds=hit_sounds,
             menu_volume=volumes["menu_volume"],
             hints=bool(video.get("hints", False)),
+            drum_kit=drum_kit,
             song_video=song_video,
             video_brightness=brightness,
         )
@@ -174,6 +180,8 @@ def _apply_saved_settings(data: dict[str, Any], saved: dict[str, Any]) -> None:
             value = audio.get(key)
             if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 100:
                 data["audio"][key] = value
+        if audio.get("drum_kit") in DRUM_KITS:
+            data["audio"]["drum_kit"] = audio["drum_kit"]
         if audio.get("hit_sounds") in HIT_SOUND_MODES:
             data["audio"]["hit_sounds"] = audio["hit_sounds"]
     video = saved.get("video")

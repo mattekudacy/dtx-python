@@ -87,6 +87,27 @@ def load_music(path: str | Path, rate: int) -> np.ndarray:
     return np.frombuffer(decoded.samples, dtype=np.int16).reshape(-1, CHANNELS)
 
 
+def mix_layers(
+    base: np.ndarray, layers: Sequence[tuple[np.ndarray, float, float]], rate: int
+) -> np.ndarray:
+    """`base` with each (samples, seconds after base starts, gain) added to it."""
+    placed = []
+    for pcm, at_s, gain in layers:
+        at = round(at_s * rate)
+        if at < 0:
+            pcm, at = pcm[-at:], 0  # what would sound before the song starts is left out
+        if len(pcm):
+            placed.append((pcm, at, gain))
+    if not placed:
+        return base
+    total = max(len(base), *(at + len(pcm) for pcm, at, _ in placed))
+    mix = np.zeros((total, CHANNELS), dtype=np.float32)
+    mix[: len(base)] = base
+    for pcm, at, gain in placed:
+        mix[at : at + len(pcm)] += pcm * np.float32(gain)
+    return np.clip(mix, -32768, 32767).astype(np.int16)
+
+
 class AudioEngine:
     """Plays one program (see `build_program`) and reports where it is.
 
@@ -219,6 +240,8 @@ class AudioEngine:
                         ramp = np.linspace(1.0, 0.0, len(rest))[:, None]
                         voice[0], voice[1] = (rest * ramp).astype(np.int16), 0
                         voice[4] = None
+            if len(self._voices) >= MAX_VOICES:
+                del self._voices[0]
             self._voices.append([samples, 0, gain, duck, channel])
 
     def pause(self) -> None:

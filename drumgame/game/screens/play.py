@@ -15,6 +15,7 @@ from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
 import pygame
 
 from drumgame.chart.model import Chart
@@ -27,6 +28,7 @@ from drumgame.game.clock import SongClock
 from drumgame.game.diagnostics import Diagnostics
 from drumgame.game.highway import Highway
 from drumgame.game.judge import Judge, Judgement, Stats, grade
+from drumgame.game.kit import Kit
 from drumgame.game.metronome import click_schedule
 from drumgame.game.practice import Practice, SpeedTrainer
 from drumgame.game.report import Report, build_report
@@ -38,6 +40,8 @@ from drumgame.input.events import HitEvent
 from drumgame.input.keyboard_in import KeyboardInput
 
 END_PAD_S = 1.5  # after the last note: the stage clear window opens then
+SILENCE = 300  # of 32767: quieter than this at the end of a song is silence
+HAT_LANES = ("hihat", "hh_open", "hh_pedal")
 CLEAR_S = 3.0  # how long the STAGE CLEAR window stays before the score
 RESULTS_LEVEL = 0.7  # of the music volume: the results track is mastered loud
 MARGIN = 16
@@ -69,6 +73,12 @@ GRADE_COLORS = {"S": ui.JUDGE_COLORS[Judgement.PERFECT], "A": ui.OK, "B": ui.ACC
                 "C": ui.WARN, "D": ui.JUDGE_COLORS[Judgement.MISS]}  # fmt: skip
 
 
+def audible_seconds(music, rate: int) -> float:
+    """Where the sound ends: the length without the silence at the back."""
+    loud = np.flatnonzero((np.abs(music.astype(np.int32)) > SILENCE).any(axis=1))
+    return (int(loud[-1]) + 1) / rate if len(loud) else 0.0
+
+
 class PlayScreen(Screen):
     def __init__(
         self,
@@ -86,6 +96,7 @@ class PlayScreen(Screen):
         start_paused: bool = False,
         trainer: bool = False,
         video_path: Path | None = None,
+        kit: dict | None = None,
     ) -> None:
         """`audio` plays the click and `music` (decoded PCM, see
         `audio.load_music`); without it the game runs silent on the CPU clock.
@@ -109,6 +120,13 @@ class PlayScreen(Screen):
         self.notes = resolve_notes(collapse_lanes(chart.notes, self.layout), tempo_map)
         self.last_note_time = self.notes[-1].time if self.notes else 0.0
         self.end_time = self.last_note_time + END_PAD_S
+        self.kit = Kit(kit or {}, self.notes)
+        # The stage is cleared when the song is over, not at its last note.
+        self.finish_time = self.end_time
+        if music is not None:
+            rate = audio.sample_rate if audio is not None else config.sample_rate
+            start = chart.audio.offset_ms / 1000 if chart.audio else 0.0
+            self.finish_time = max(self.end_time, start + audible_seconds(music, rate))
         beats = beat_grid(chart.resolution, chart.time_signatures, chart.end_tick)
         self.grid = [(tempo_map.tick_to_seconds(b.tick), b.beat == 0) for b in beats]
         self.bar_times = [t for t, is_bar in self.grid if is_bar]
@@ -597,7 +615,7 @@ class PlayScreen(Screen):
             if not self.finished and self._prep is None:
                 for res in self.judge.update(now):
                     self.highway.register(res.lane, res.judgement, wall)
-                if now >= self.end_time:
+                if now >= self.finish_time:
                     self.finished = True
                     self._finish_wall = wall
                     self._say_stage_clear()
@@ -637,7 +655,15 @@ class PlayScreen(Screen):
         mode = self.config.hit_sounds
         if self.audio is None or mode == "off" or (mode == "keyboard" and hit.source != "keyboard"):
             return
-        self.audio.play_sound(hit.lane, self.config.hit_volume / 100)
+        gain = self.config.hit_volume / 100
+        lane = self.layout.resolve(hit.lane)
+        pcm = None
+        if lane is not None and self.config.drum_kit == "song":
+            pcm = self.kit.sound(lane, self.clock.to_song_time(hit.time))
+        if pcm is None:
+            self.audio.play_sound(hit.lane, gain)
+        else:  # a closing hi-hat cuts off the open one
+            self.audio.play_pcm(pcm, gain, channel="hat" if lane in HAT_LANES else None)
 
     # -- drawing -------------------------------------------------------------
 
