@@ -7,6 +7,7 @@ the next frame, so the screen never stops moving.
 from __future__ import annotations
 
 import io
+import math
 import tempfile
 import threading
 import time
@@ -29,6 +30,7 @@ BANNER = 190
 REST_S = 0.5  # rest on a song this long before its art, size and preview are fetched
 PAGE = 6
 MAX_QUERY = 40
+BAR_W = 16  # the list's slider
 RETRY_S = 3.0  # a cover that failed is asked for again after this long
 ATTEMPTS = 3  # each time the song is chosen
 NOTICE = (
@@ -116,6 +118,9 @@ class DownloadScreen(Screen):
         self._banners: dict[str, Job] = {}
         self._tries = 0  # at the chosen song's cover
         self._retry_at: float | None = None
+        self._track = pygame.Rect(0, 0, 0, 0)  # the slider and its thumb, as last drawn
+        self._thumb = pygame.Rect(0, 0, 0, 0)
+        self._drag: int | None = None  # while held: where on the thumb the mouse took it
         self._sizes: dict[str, Job] = {}
         self._preview: Job | None = None
         self._preview_for = ""
@@ -150,6 +155,19 @@ class DownloadScreen(Screen):
             self.selected = max(0, min(len(self.songs) - 1, self.selected + delta))
             if self.selected != before:
                 self.sounds.move()
+
+    def grab(self, y: int) -> None:
+        """Take hold of the slider. A press off the thumb brings the thumb there."""
+        on_thumb = self._thumb.top <= y < self._thumb.bottom
+        self._drag = y - self._thumb.top if on_thumb else self._thumb.h // 2
+        self.drag_to(y)
+
+    def drag_to(self, y: int) -> None:
+        travel = self._track.h - self._thumb.h
+        if self._drag is None or travel <= 0 or not self.songs:
+            return
+        where = min(1.0, max(0.0, (y - self._drag - self._track.top) / travel))
+        self.selected = round(where * (len(self.songs) - 1))
 
     def set_sort(self, mode: str) -> None:
         """A new order, keeping the chosen song chosen."""
@@ -237,7 +255,7 @@ class DownloadScreen(Screen):
             if job is not None and job.done and job.error:
                 del self._banners[ident]  # choosing it again asks again
             self._stop_preview()
-        if song is None or wall - self._rested[0] < REST_S:
+        if song is None or self._drag is not None or wall - self._rested[0] < REST_S:
             return
         self._update_banner(song, wall)
         if ident not in self._sizes:
@@ -351,13 +369,19 @@ class DownloadScreen(Screen):
             return False
         if event.type == pygame.KEYDOWN:
             return self._key(event)
-        if event.type == pygame.MOUSEWHEEL and event.y and not self.asking:
+        if event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+            self._drag = None
+        elif event.type == pygame.MOUSEMOTION and self._drag is not None:
+            self.drag_to(event.pos[1])
+        elif event.type == pygame.MOUSEWHEEL and event.y and not self.asking:
             self.move(-3 * event.y)
         elif event.type == pygame.MOUSEBUTTONDOWN and event.button in (1, 3):
             tag = self.hover(event)
             if event.button == 3 or tag == "back":
                 return self.back()
-            if tag in ("yes", "no"):
+            if tag == "slider":
+                self.grab(event.pos[1])
+            elif tag in ("yes", "no"):
                 self.agree(tag == "yes")
             elif tag == "get":
                 self.ask_download()
@@ -448,10 +472,17 @@ class DownloadScreen(Screen):
             chrome.message(screen, text, words, (area.left, top), area.w, ui.TEXT, "topleft")
             return
         first = max(0, min(self.selected - rows // 2, len(self.songs) - rows))
+        bar_w = 0
+        self._track = self._thumb = pygame.Rect(0, 0, 0, 0)
+        if len(self.songs) > rows:
+            bar_w = px(BAR_W)
+            self._draw_slider(area.right - bar_w, top, rows * pitch - (pitch - px(ROW_H)), rows)
         for i in range(first, min(first + rows, len(self.songs))):
             song = self.songs[i]
             chosen = i == self.selected
-            rect = pygame.Rect(area.left, top + (i - first) * pitch, area.w - px(12), px(ROW_H))
+            rect = pygame.Rect(
+                area.left, top + (i - first) * pitch, area.w - px(12) - bar_w, px(ROW_H)
+            )
             x = chrome.list_row(screen, text, rect, chosen, art.GREEN)
             self.zones.add(rect, ("song", i))
             right = rect.right - px(20)
@@ -467,6 +498,51 @@ class DownloadScreen(Screen):
             text.draw(screen, text.fit(line, ui.CAPTION, room), ui.CAPTION,
                       (x, rect.top + rect.h * 0.74), chrome.row_ink(chosen, strong=False),
                       "midleft")  # fmt: skip
+
+    def _draw_slider(self, x: int, y: int, height: int, rows: int) -> None:
+        screen, px = self.screen, self.px
+        track = pygame.Rect(x, y, px(BAR_W), height)
+        thumb_h = max(px(44), height * rows // len(self.songs))
+        at = self.selected / max(1, len(self.songs) - 1)
+        thumb = pygame.Rect(x, y + round((height - thumb_h) * at), track.w, thumb_h)
+        pygame.draw.rect(screen, art.INK, track, border_radius=track.w // 2)
+        color = art.GOLD if self._drag is not None else ui.TEXT
+        pygame.draw.rect(screen, color, thumb.inflate(-px(6), -px(4)), border_radius=track.w // 2)
+        self._track, self._thumb = track, thumb
+        self.zones.add(track.inflate(px(10), 0), "slider")  # easier to hit than it looks
+
+    def _status(self, song: furukon.Song) -> tuple[str, bool]:
+        """What is being fetched for the chosen song: (words, still busy)."""
+        cover = self._banners.get(song.drive_id)
+        size = self._sizes.get(song.drive_id)
+        if self._cover_pending(song, cover) or size is None or not size.done:
+            return "Fetching song details...", True
+        if self.audio is None:
+            return "", False
+        if not song.preview:
+            return "No preview for this song", False
+        if self._previewing:
+            return "Playing preview", False
+        if self._preview is not None and self._preview.done and self._preview.error:
+            return "Preview could not be loaded", False
+        return "Loading preview...", True
+
+    def _cover_pending(self, song: furukon.Song, job: Job | None) -> bool:
+        if not song.banner:
+            return False
+        if job is None or not job.done:
+            return True
+        return job.error is not None and self._tries < ATTEMPTS
+
+    def _spinner(self, center: tuple[int, int], radius: int, now: float) -> None:
+        """A ring of dots, the lit one going round."""
+        head = 0 if self.config.reduce_motion else int(now * 10) % 8
+        for i in range(8):
+            angle = i * math.tau / 8
+            pos = (center[0] + radius * math.cos(angle), center[1] + radius * math.sin(angle))
+            behind = (head - i) % 8
+            shade = art.GOLD if behind == 0 else ui.TEXT if behind < 4 else ui.TEXT_DIM
+            pygame.draw.circle(self.screen, shade, pos, max(2, radius // 4 - behind // 3))
 
     def _banner(self, song: furukon.Song, side: int) -> pygame.Surface | None:
         job = self._banners.get(song.drive_id)
@@ -498,8 +574,11 @@ class DownloadScreen(Screen):
             screen.blit(picture, jacket)
         else:
             pygame.draw.rect(screen, theme.COBALT, jacket)
-            ui.fancy(text, screen, (song.title[:1] or "?").upper(), 90, jacket.center,
-                     ui.CHROME_FILL, "center")  # fmt: skip
+            if self._cover_pending(song, self._banners.get(song.drive_id)):
+                self._spinner(jacket.center, px(26), now)
+            else:
+                ui.fancy(text, screen, (song.title[:1] or "?").upper(), 90, jacket.center,
+                         ui.CHROME_FILL, "center")  # fmt: skip
         room = inner.w - px(24)
         y = jacket.bottom + px(16)
         for words, size, color, step, big in (
@@ -516,6 +595,13 @@ class DownloadScreen(Screen):
         n = max(1, len(song.levels))
         box_w = min(px(92), (inner.w - px(8)) // n - px(6))
         boxes_top = button.top - px(92)
+        words, busy = self._status(song)
+        if words and y + px(26) <= boxes_top:
+            line_y = (y + boxes_top) // 2
+            r = text.draw(screen, words, ui.CAPTION, (inner.centerx, line_y),
+                          ui.TEXT if busy else ui.TEXT_DIM, "center")  # fmt: skip
+            if busy:
+                self._spinner((r.left - px(18), line_y), px(9), now)
         if boxes_top >= y:
             x = inner.centerx - (n * (box_w + px(6)) - px(6)) // 2
             for i, (label, level) in enumerate(song.levels):

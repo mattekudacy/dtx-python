@@ -305,3 +305,47 @@ def test_a_cover_that_fails_is_asked_for_again(tmp_path):
     rest(start + 33)
     assert source.calls >= 4  # choosing it again starts over
     screen.close()
+
+
+def mouse(kind, pos, **extra):
+    return pygame.event.Event(kind, pos=pos, **extra)
+
+
+def test_the_slider_can_be_dragged_and_clicked(tmp_path):
+    screen = make(tmp_path)
+    step(screen)
+    track, thumb = screen._track, screen._thumb
+    assert track.h > thumb.h > 0
+    screen.handle(mouse(pygame.MOUSEBUTTONDOWN, thumb.center, button=1))
+    assert screen.selected == 0  # taking hold of the thumb moves nothing
+    screen.handle(mouse(pygame.MOUSEMOTION, (0, track.bottom + 200), rel=(0, 0), buttons=(1,)))
+    assert screen.selected == len(SONGS) - 1
+    step(screen, time.perf_counter() + 5)
+    assert not screen._sizes  # nothing is fetched for songs dragged past
+    screen.handle(mouse(pygame.MOUSEBUTTONUP, thumb.center, button=1))
+    screen.handle(mouse(pygame.MOUSEMOTION, track.midtop, rel=(0, 0), buttons=(0,)))
+    assert screen.selected == len(SONGS) - 1  # let go
+    step(screen)
+    screen.handle(mouse(pygame.MOUSEBUTTONDOWN, (track.centerx, track.top + 1), button=1))
+    assert screen.selected == 0
+
+
+def test_no_slider_when_everything_fits(tmp_path):
+    screen = make(tmp_path, Source(SONGS[:2]))
+    step(screen)
+    assert screen.zones.find("slider") is None
+
+
+def test_the_panel_says_what_it_is_fetching(tmp_path):
+    screen = make(tmp_path, audio=Audio())
+    start = time.perf_counter()
+    step(screen, start)
+    assert screen._status(SONGS[0]) == ("Fetching song details...", True)
+    step(screen, start + 1)
+    screen._banners["ID1"].wait()
+    screen._sizes["ID1"].wait()
+    screen._preview.wait()
+    assert screen._status(SONGS[0]) == ("Loading preview...", True)
+    step(screen, start + 1.1)
+    assert screen._status(SONGS[0]) == ("Playing preview", False)
+    screen.close()

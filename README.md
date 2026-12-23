@@ -213,7 +213,7 @@ save a picture with a transparent background as `mascot.png` in your config fold
 [Furukon Simfiles Repository](https://dtx.furukon.com/), newest first. Type to
 search by title, artist or number, press **Tab** to sort (newest, title, artist,
 or level by the hardest chart), jump with **Page Up**, **Page Down**, **Home**
-and **End**, and rest on a song to see its cover, size and
+and **End** or the mouse wheel and slider, and rest on a song to see its cover, size and
 difficulties and to hear its preview, and press **Enter** to download it into
 your songs folder. **Esc** cancels a download. Some songs are several hundred MB.
 
