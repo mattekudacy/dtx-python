@@ -35,13 +35,13 @@ MAP_CELLS_MAX = 160
 # The reveal, in seconds from when the results appear: the panels fly in, their
 # bars fill, then the score counts up centre stage, the grade is stamped beside
 # it, and both fly home to their places.
-RANK_AT, STAMP_S = 1.0, 0.25  # the grade is stamped centre stage
-RANK_FLY, RANK_HOME = 2.3, 2.8  # and flies to its place
-FILL_AT, FILL_S = 2.9, 1.2  # only then do the bars move
-SHOW_AT = 4.3  # the score takes the stage
-COUNT_AT, COUNT_S = 4.6, 1.5
-FLY_AT = 6.5
-REVEAL_END = 7.1
+SHOW_AT = 1.0  # the score takes the stage
+COUNT_AT, COUNT_S = 1.3, 1.5
+STAMP_AT, STAMP_S = 3.0, 0.25
+FLY_AT = 4.2
+HOME_AT = 4.8  # score and grade are in their panels
+FILL_AT, FILL_S = 4.9, 1.2  # only then do the bars move
+REVEAL_END = 6.2
 SPARKS = ((-0.62, -0.45, 46), (0.66, -0.38, 58), (0.52, 0.52, 34), (-0.5, 0.55, 40))
 PERFECT = ui.JUDGE_COLORS[Judgement.PERFECT]
 GOOD = ui.JUDGE_COLORS[Judgement.GOOD]
@@ -88,18 +88,11 @@ def draw_results(
     veil is drawn once and kept in `still`."""
     px = text.px
     w, h = screen.get_size()
-    # While something holds the stage, the page under its veil does not change:
-    # draw it once and keep it.
-    act = None
-    if t is not None and still is not None:
-        if RANK_AT <= t < RANK_FLY:
-            act = "rank"
-        elif SHOW_AT + 0.3 <= t < FLY_AT:
-            act = "score"
-    if act is not None and still is not None and (w, h, act) in still:
-        page, slots = still[w, h, act]
+    held = t is not None and still is not None and SHOW_AT + 0.3 <= t < FLY_AT
+    if held and still is not None and (w, h) in still:
+        page, slots = still[(w, h)]
         screen.blit(page, (0, 0))
-        _draw_stage(screen, text, stats, letter, letter_color, slots, t or 0.0)
+        _draw_showcase(screen, text, stats, letter, letter_color, slots, t or 0.0)
         return
     if backdrop is not None and backdrop.size == (w, h):
         backdrop.draw(screen, t or 0.0)
@@ -125,10 +118,9 @@ def draw_results(
     body_h = strip.top - gap - top
     left = pygame.Rect(m, top, min(px(LEFT_W), (w - 2 * m) * 2 // 5), body_h)
     right = pygame.Rect(left.right + gap, top, w - m - left.right - gap, body_h)
-    revealed = t is None or t >= REVEAL_END or not stats.total
-    ranked = t is None or t >= RANK_HOME or not stats.total
+    revealed = t is None or t >= HOME_AT or not stats.total
     slots = _draw_summary(screen, text, left.move(-round(late(0.1) * w), 0), stats, letter,
-                          letter_color, ranked, revealed, fill)  # fmt: skip
+                          letter_color, revealed, fill)  # fmt: skip
     hist_h = max(px(150), min(px(200), right.height * 2 // 5))
     hist = pygame.Rect(right.left, right.top, right.width, hist_h)
     _draw_histogram(screen, text, hist.move(round(late(0.2) * w), 0), report, windows, fill)
@@ -139,21 +131,12 @@ def draw_results(
     _draw_miss_map(screen, text, strip.move(0, round(late(0.44) * h // 2)), report, fill)
     if t is None or slots is None:
         return
-    if act is not None and still is not None:
-        still[w, h, act] = (screen.copy(), slots)
-    if t >= REVEAL_END:  # the medal keeps twinkling, so the page is never dead
+    if held and still is not None:
+        still[(w, h)] = (screen.copy(), slots)
+    if SHOW_AT <= t < HOME_AT:
+        _draw_showcase(screen, text, stats, letter, letter_color, slots, t)
+    elif t >= REVEAL_END:  # the medal keeps twinkling, so the page is never dead
         _twinkle(screen, text, slots["medal"], slots["d"], t)
-    else:
-        _draw_stage(screen, text, stats, letter, letter_color, slots, t)
-
-
-def _draw_stage(screen: pygame.Surface, text: ui.Text, stats: Stats, letter: str,
-                color: ui.Color, slots: dict, t: float) -> None:  # fmt: skip
-    """Whatever has the middle of the screen at `t`: the grade, then the score."""
-    if RANK_AT <= t < RANK_HOME:
-        _draw_rank(screen, text, letter, color, slots, t)
-    elif SHOW_AT <= t < REVEAL_END:
-        _draw_showcase(screen, text, stats, slots, t)
 
 
 def _twinkle(screen: pygame.Surface, text: ui.Text, center: tuple[int, int], d: int,
@@ -195,80 +178,68 @@ def _scaled(surf: pygame.Surface, k: float) -> pygame.Surface:
     return pygame.transform.smoothscale(surf, (max(1, round(w * k)), max(1, round(h * k))))
 
 
-def _stage(screen: pygame.Surface, text: ui.Text, arrive: float, home: float) -> None:
-    """The dimmed page and the bands an act plays on. `arrive` 0 to 1 brings them
-    in; `home` 0 to 1 takes them away again."""
+def _draw_showcase(screen: pygame.Surface, text: ui.Text, stats: Stats, letter: str,
+                   color: ui.Color, slots: dict, t: float) -> None:  # fmt: skip
+    """The score counting up across the middle of the screen, then the grade
+    slammed down beside it, then both shrinking into their panels."""
     px = text.px
     w, h = screen.get_size()
+    cy = h // 2
+    home = ui.ease_out((t - FLY_AT) / (HOME_AT - FLY_AT))  # 0 centre stage, 1 in place
+    arrive = ui.ease_out((t - SHOW_AT) / 0.3)
     veil = pygame.Surface((w, h))
     veil.fill(theme.NIGHT)
     veil.set_alpha(round(175 * arrive * (1 - home)))
     screen.blit(veil, (0, 0))
-    band_h = round(px(300) * (1 - home))  # they thin away as the piece goes home
+    band_h = round(px(300) * (1 - home))  # they thin away as the score goes home
     if band_h > px(40):
-        _bands(screen, text, h // 2, band_h, round((w + px(90)) * (1 - arrive)))
+        _bands(screen, text, cy, band_h, round((w + px(90)) * (1 - arrive)))
 
-
-def _between(a: tuple[float, float], b: tuple[float, float], k: float) -> tuple[int, int]:
-    return round(a[0] + (b[0] - a[0]) * k), round(a[1] + (b[1] - a[1]) * k)
-
-
-def _draw_rank(screen: pygame.Surface, text: ui.Text, letter: str, color: ui.Color,
-               slots: dict, t: float) -> None:  # fmt: skip
-    """The grade slammed down in the middle, then shrinking into its panel."""
-    px = text.px
-    w, h = screen.get_size()
-    home = ui.ease_out((t - RANK_FLY) / (RANK_HOME - RANK_FLY))
-    _stage(screen, text, ui.ease_out((t - RANK_AT) / 0.2), home)
-    fall = min(1.0, (t - RANK_AT) / STAMP_S)
+    big = 130
+    while big > ui.VALUE and text.width("0" * SCORE_DIGITS, big, True) > w * 0.55:
+        big -= 6
+    counted = max(0.0, min(1.0, (t - COUNT_AT) / COUNT_S))
+    score = round(stats.score * ui.ease_out(counted))
     d = px(230)
-    stage = (w // 2, h // 2 - px(20))
+    stage_x = w // 2 + d // 2
+    medal_stage = (stage_x - text.width("0" * SCORE_DIGITS, big, True) // 2 - d * 2 // 3, cy)
+
+    def between(a: tuple[float, float], b: tuple[float, float]) -> tuple[int, int]:
+        return round(a[0] + (b[0] - a[0]) * home), round(a[1] + (b[1] - a[1]) * home)
+
+    # the number jumps as it lands on the total
+    since = t - (COUNT_AT + COUNT_S)
+    pop = 0.16 * max(0.0, 1 - since / 0.3) if since >= 0 else 0.0
+    picture = _score_picture(text, score, big)
+    k = 1 + pop + (slots["score_size"] / big - 1) * home
+    picture = _scaled(picture, k)
+    screen.blit(picture, picture.get_rect(center=between((stage_x, cy - px(20)), slots["score"])))
+    if home < 0.3 and arrive > 0.8:
+        label = (stage_x, cy - px(112))
+        ui.fancy(text, screen, "TOTAL SCORE", ui.TITLE, label, ui.GOLD_FILL, "center")
+        if since >= 0:
+            accuracy = f"{stats.accuracy * 100:.1f}% ACCURACY"
+            ui.fancy(text, screen, accuracy, ui.TITLE, (stage_x, cy + px(72)), anchor="center")
+
+    if t < STAMP_AT:
+        return
+    fall = min(1.0, (t - STAMP_AT) / STAMP_S)
     medal = _medal_picture(text, d, letter)
     size = 1 + 2.2 * (1 - fall) ** 2 + (slots["d"] / d - 1) * home
     medal = _scaled(medal, size)
     medal.set_alpha(round(255 * min(1.0, fall * 1.6)))
-    at = _between(stage, slots["medal"], home)
-    landed = t - RANK_AT - STAMP_S
+    at = between(medal_stage, slots["medal"])
+    landed = t - STAMP_AT - STAMP_S
     if 0 <= landed < 0.5:  # the shockwave
         ring = round(d // 2 + landed * px(520))
         width = max(1, round(px(16) * (1 - landed / 0.5)))
         pygame.draw.circle(screen, theme.WHITE, at, ring, width)
     screen.blit(medal, medal.get_rect(center=at))
     if landed >= 0 and home < 0.3:
+        rank = f"{letter} RANK"
         below = (at[0], at[1] + d // 2 + px(34))
-        ui.fancy(text, screen, f"{letter} RANK", ui.VALUE, below, ui.fill_from(color), "center")
+        ui.fancy(text, screen, rank, ui.VALUE, below, ui.fill_from(color), "center")
         _twinkle(screen, text, at, d, t * 2)
-
-
-def _draw_showcase(screen: pygame.Surface, text: ui.Text, stats: Stats, slots: dict,
-                   t: float) -> None:  # fmt: skip
-    """The score counting up across the middle of the screen, then shrinking
-    into its panel."""
-    px = text.px
-    w, h = screen.get_size()
-    cy = h // 2
-    home = ui.ease_out((t - FLY_AT) / (REVEAL_END - FLY_AT))  # 0 centre stage, 1 in place
-    arrive = ui.ease_out((t - SHOW_AT) / 0.3)
-    _stage(screen, text, arrive, home)
-
-    big = 130
-    while big > ui.VALUE and text.width("0" * SCORE_DIGITS, big, True) > w * 0.7:
-        big -= 6
-    counted = max(0.0, min(1.0, (t - COUNT_AT) / COUNT_S))
-    score = round(stats.score * ui.ease_out(counted))
-    # the number jumps as it lands on the total
-    since = t - (COUNT_AT + COUNT_S)
-    pop = 0.16 * max(0.0, 1 - since / 0.3) if since >= 0 else 0.0
-    picture = _score_picture(text, score, big)
-    picture = _scaled(picture, 1 + pop + (slots["score_size"] / big - 1) * home)
-    where = _between((w // 2, cy - px(20)), slots["score"], home)
-    screen.blit(picture, picture.get_rect(center=where))
-    if home < 0.3 and arrive > 0.8:
-        ui.fancy(text, screen, "TOTAL SCORE", ui.TITLE, (w // 2, cy - px(112)), ui.GOLD_FILL,
-                 "center")  # fmt: skip
-        if since >= 0:
-            accuracy = f"{stats.accuracy * 100:.1f}% ACCURACY"
-            ui.fancy(text, screen, accuracy, ui.TITLE, (w // 2, cy + px(72)), anchor="center")
 
 
 def _draw_header(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, stats: Stats,
@@ -292,10 +263,10 @@ def _draw_header(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, stats: S
 
 
 def _draw_summary(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, stats: Stats,
-                  letter: str, color: ui.Color, ranked: bool, revealed: bool,
+                  letter: str, color: ui.Color, revealed: bool,
                   grown: float) -> dict | None:  # fmt: skip
     """Medal, score and accuracy, then the tally (its numbers `grown` 0 to 1).
-    The grade is blank until `ranked`, the score and accuracy until `revealed`. Returns where
+    Until `revealed` the grade, score and accuracy are blank. Returns where
     those three belong, or None with nothing to show."""
     px, gap = text.px, text.px(GAP)
     if stats.total == 0:
@@ -308,8 +279,8 @@ def _draw_summary(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, stats: 
     score_h, acc_h = px(102), px(94)
     medal_x = r.left + d // 2
     medal_at = (medal_x, r.top + d // 2 + px(4))
-    draw_medal(screen, text, medal_at, d, letter if ranked else "-")
-    if ranked:
+    draw_medal(screen, text, medal_at, d, letter if revealed else "-")
+    if revealed:
         rank = f"{letter} RANK"
         ui.fancy(text, screen, rank, ui.TITLE, (medal_x, r.top + d + px(26)), ui.fill_from(color),
                  "center")  # fmt: skip
