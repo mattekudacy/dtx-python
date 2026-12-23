@@ -12,37 +12,39 @@ from drumgame.game.judge import Judgement
 
 Color = tuple[int, int, int]
 
-BG: Color = (8, 10, 22)
-PANEL: Color = (16, 20, 36)
-PANEL_EDGE: Color = (52, 60, 84)
-TRACK: Color = (26, 32, 56)  # empty bar / gauge background
-TEXT: Color = (234, 238, 246)
-TEXT_DIM: Color = (164, 172, 196)  # secondary text; keeps about 7:1 on the dark insets
-TEXT_FAINT: Color = (110, 118, 142)  # placeholders such as leading zeros
-ACCENT: Color = (110, 200, 255)
-OK: Color = (110, 220, 140)
-WARN: Color = (245, 182, 70)
-LABEL: Color = (150, 196, 255)  # small caps headings on the dark insets ("SCORE")
+BG: Color = (14, 10, 74)
+PANEL: Color = (32, 20, 158)
+PANEL_EDGE: Color = (132, 140, 255)
+TRACK: Color = (15, 9, 84)  # empty bar / gauge background
+WELL: Color = (6, 6, 16)  # the black boxes big numbers sit in
+TEXT: Color = (255, 255, 255)
+TEXT_DIM: Color = (194, 202, 255)  # secondary text; about 7:1 on the indigo panels
+TEXT_FAINT: Color = (140, 144, 224)  # placeholders such as leading zeros
+INK: Color = (20, 14, 92)  # text on the white cards
+INK_DIM: Color = (88, 92, 156)  # secondary text on the white cards
+INK_HOT: Color = (198, 40, 0)  # the chosen row's text on a white card
+ACCENT: Color = (90, 214, 255)
+OK: Color = (90, 240, 130)
+WARN: Color = (255, 196, 40)
+LABEL: Color = (255, 214, 0)  # small caps headings on the indigo panels ("SCORE")
 
 # Highway surfaces.
-LANE_BASE: Color = (7, 9, 22)
-LANE_TINT = 0.13  # how much of its colour each lane's background carries
-SEPARATOR: Color = (4, 5, 12)
-BEAT_LINE: Color = (52, 62, 104)
-BAR_LINE: Color = (140, 160, 220)
-HIT_LINE: Color = (255, 246, 226)
-FOOTER_BG: Color = (8, 10, 22)
-KEYCAP: Color = (30, 34, 50)
-KEYCAP_EDGE: Color = (120, 132, 160)
+LANE_BASE: Color = (6, 6, 14)
+LANE_TINT = 0.17  # how much of its colour each lane's background carries
+SEPARATOR: Color = (92, 96, 120)
+BEAT_LINE: Color = (62, 64, 86)
+BAR_LINE: Color = (206, 210, 232)
+HIT_LINE: Color = (255, 238, 0)
 
-# Fills for the big display numbers and titles, top to bottom (see Text.fancy).
+# Fills for the big display numbers and titles, top to bottom (see fancy): flat
+# colour with a harder step near the foot, like screen printing.
 Stops = tuple[tuple[float, Color], ...]
-GOLD_FILL: Stops = ((0.0, (255, 252, 226)), (0.4, (255, 216, 96)), (0.5, (238, 156, 22)),
-                    (0.8, (255, 192, 56)), (1.0, (255, 236, 160)))  # fmt: skip
-CHROME_FILL: Stops = ((0.0, (255, 255, 255)), (0.45, (214, 222, 238)), (0.52, (120, 130, 154)),
-                      (1.0, (238, 242, 250)))  # fmt: skip
-STEEL_FILL: Stops = ((0.0, (128, 136, 156)), (0.5, (78, 86, 104)), (1.0, (104, 112, 130)))
-OUTLINE: Color = (34, 16, 2)  # the dark rim round gold text
+GOLD_FILL: Stops = ((0.0, (255, 250, 150)), (0.35, (255, 232, 30)), (0.62, (255, 214, 0)),
+                    (0.64, (255, 178, 0)), (1.0, (255, 160, 0)))  # fmt: skip
+CHROME_FILL: Stops = ((0.0, (255, 255, 255)), (0.62, (255, 255, 255)), (0.64, (206, 218, 255)),
+                      (1.0, (190, 206, 255)))  # fmt: skip
+STEEL_FILL: Stops = ((0.0, (72, 74, 104)), (0.5, (58, 60, 88)), (1.0, (50, 52, 78)))
+OUTLINE: Color = (18, 8, 84)  # the dark rim round display text
 
 # Type scale, in design pixels (see Text for how they reach the screen). The
 # player sits behind a kit, further from the screen than a desk user, so
@@ -63,13 +65,14 @@ MIN_DESIGN_W, MIN_DESIGN_H = 1024, 640
 
 FONT_FILES = {False: "BarlowSemiCondensed-SemiBold.ttf", True: "BarlowSemiCondensed-Bold.ttf"}
 # The heavy italic face for titles and big labels in the menus (see theme.py).
-DISPLAY_FONT_FILE = "BarlowSemiCondensed-ExtraBoldItalic.ttf"
+DISPLAY_FONT_FILE = "Kanit-BlackItalic.ttf"
 BOLD_FROM = VALUE  # sizes from here up use the bold cut
 # Barlow's digits and capitals are this fraction of the nominal size taller
 # than the face the sizes were first tuned on.
 FONT_SIZE_FACTOR = 0.78
+DISPLAY_SIZE_FACTOR = 0.66  # Kanit is wider and heavier, so it is set smaller
 
-# Barlow has no Japanese, Chinese or Korean glyphs, so text with any of those
+# Neither face has Japanese, Chinese or Korean glyphs, so text with any of those
 # (song titles, mostly) is drawn with a system CJK font if one is installed.
 # Bundling one would add many megabytes. Names are as pygame.font.match_font
 # spells them: lowercase, no spaces.
@@ -103,10 +106,11 @@ def cjk_font_path() -> str | None:
 
 
 def fill_from(color: Color) -> Stops:
-    """A display-text fill built from one colour: a light top, the colour, a
-    darker band at the middle and a bright lip, like the gold."""
-    return ((0.0, mix(color, (255, 255, 255), 0.8)), (0.42, mix(color, (255, 255, 255), 0.25)),
-            (0.5, mix(color, (0, 0, 0), 0.2)), (1.0, mix(color, (255, 255, 255), 0.4)))  # fmt: skip
+    """A display-text fill built from one colour: light, then a step to a
+    slightly deeper tone near the foot, like the gold."""
+    white = (255, 255, 255)
+    return ((0.0, mix(color, white, 0.55)), (0.35, mix(color, white, 0.12)), (0.62, color),
+            (0.64, mix(color, (0, 0, 0), 0.14)), (1.0, mix(color, (0, 0, 0), 0.2)))  # fmt: skip
 
 
 def gradient_surface(size: tuple[int, int], stops: Stops) -> pygame.Surface:
@@ -132,16 +136,16 @@ def fit_scale(width: int, height: int, ui_scale: float = 1.0) -> float:
 
 
 LANE_COLORS: dict[str, Color] = {
-    "crash_l": (235, 90, 165),
-    "hihat": (70, 170, 240),
-    "hh_pedal": (225, 130, 215),
-    "snare": (240, 210, 60),
-    "tom_hi": (85, 210, 115),
-    "kick": (160, 115, 245),
-    "tom_mid": (240, 85, 75),
-    "tom_floor": (240, 155, 55),
-    "crash_r": (90, 205, 230),
-    "ride": (125, 145, 245),
+    "crash_l": (255, 44, 136),
+    "hihat": (44, 160, 255),
+    "hh_pedal": (232, 96, 226),
+    "snare": (255, 226, 0),
+    "tom_hi": (40, 230, 70),
+    "kick": (152, 104, 255),
+    "tom_mid": (255, 58, 58),
+    "tom_floor": (255, 146, 24),
+    "crash_r": (50, 206, 255),
+    "ride": (136, 160, 255),
 }
 LANE_LABELS: dict[str, str] = {
     "crash_l": "LC", "hihat": "HH", "hh_pedal": "HP", "snare": "SD", "tom_hi": "HT",
@@ -149,10 +153,10 @@ LANE_LABELS: dict[str, str] = {
 }  # fmt: skip
 
 JUDGE_COLORS: dict[Judgement, Color] = {
-    Judgement.PERFECT: (255, 222, 90),
-    Judgement.GOOD: (110, 220, 140),
-    Judgement.MISS: (240, 90, 90),
-    Judgement.STRAY: (150, 154, 176),
+    Judgement.PERFECT: (255, 226, 0),
+    Judgement.GOOD: (90, 240, 130),
+    Judgement.MISS: (255, 92, 92),
+    Judgement.STRAY: (170, 172, 220),
 }
 
 
@@ -187,7 +191,8 @@ class Text:
     def font(self, size: int, display: bool = False) -> pygame.font.Font:
         key = (size, display)
         if key not in self._fonts:
-            real = max(8, round(size * self.scale * FONT_SIZE_FACTOR))
+            factor = DISPLAY_SIZE_FACTOR if display else FONT_SIZE_FACTOR
+            real = max(8, round(size * self.scale * factor))
             name = DISPLAY_FONT_FILE if display else FONT_FILES[size >= BOLD_FROM]
             try:
                 path = resources.files("drumgame").joinpath("data/fonts", name)
@@ -321,7 +326,7 @@ def _fancy_parts(
     font = text.font_for(string, size, display=True)
     glyph = font.render(string, True, (255, 255, 255))
     gw, gh = glyph.get_size()
-    r = max(1, round(font.get_height() * 0.075))
+    r = max(1, round(font.get_height() * 0.05))
     depth = max(1, r // 2)
     margin = 3 * r if glow else r
     w, h = gw + 2 * margin, gh + 2 * margin + depth

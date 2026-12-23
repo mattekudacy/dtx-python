@@ -8,7 +8,7 @@ import time
 import pygame
 
 from drumgame.config import Config
-from drumgame.game import chrome, theme, ui
+from drumgame.game import art, chrome, theme, ui
 from drumgame.game.screens.base import Screen
 from drumgame.game.screens.hub import wrap
 from drumgame.lanes import LANES
@@ -312,8 +312,9 @@ class SettingsScreen(Screen):
                 chrome.help_panel(screen, text, room, LABELS[ROWS[self.row]].upper(), words)
             else:
                 y = rows.bottom + px(8)
-                for line in wrap(words, text.font(ui.CAPTION + 2), list_w)[:3]:
-                    text.draw(screen, line, ui.CAPTION + 2, (content.left, y), ui.TEXT)
+                art.plate(screen, pygame.Rect(content.left, y - px(4), list_w, px(84)), text.scale)
+                for line in wrap(words, text.font(ui.CAPTION + 2), list_w - px(24))[:3]:
+                    text.draw(screen, line, ui.CAPTION + 2, (content.left + px(12), y), ui.TEXT)
                     y += px(26)
 
     def _draw_rows(self, area: pygame.Rect, now: float) -> None:
@@ -329,7 +330,7 @@ class SettingsScreen(Screen):
                                row_h)  # fmt: skip
             x = chrome.list_row(screen, text, rect, chosen)
             self.zones.add(rect, ("row", i))
-            color = ui.TEXT if chosen else ui.TEXT_DIM
+            color = chrome.row_ink(chosen)
             text.draw(screen, LABELS[name].upper(), size, (x, rect.centery), color, "midleft",
                       display=True)  # fmt: skip
             value = self.value_text(name)
@@ -340,7 +341,7 @@ class SettingsScreen(Screen):
                 value,
                 size,
                 (vx - (px(24) if arrows else 0), rect.centery),
-                theme.GOLD if chosen else ui.TEXT,
+                chrome.row_ink(chosen, strong=False),
                 "midright",
                 display=True,
             )
@@ -349,7 +350,7 @@ class SettingsScreen(Screen):
                     d = px(7)
                     pts = [(tip, rect.centery), (tip - side * d, rect.centery - d),
                            (tip - side * d, rect.centery + d)]  # fmt: skip
-                    pygame.draw.polygon(screen, theme.CYAN, pts)
+                    pygame.draw.polygon(screen, art.ORANGE, pts)
                     hit = pygame.Rect(0, 0, px(34), rect.h)
                     hit.center = (tip - side * px(5), rect.centery)
                     self.zones.add(hit, ("inc" if side == 1 else "dec", i))
@@ -367,14 +368,14 @@ class SettingsScreen(Screen):
             pygame.draw.circle(screen, ui.LANE_COLORS[lane], (x + px(4), rect.centery), px(6))
             label = lane.replace("_", " ").title()
             text.draw(screen, label, ui.CAPTION + 2, (x + px(20), rect.centery),
-                      ui.TEXT if chosen else ui.TEXT_DIM, "midleft")  # fmt: skip
+                      chrome.row_ink(chosen), "midleft")  # fmt: skip
             if chosen and self.capturing:
-                shown, color = "press a key...", theme.GOLD
+                shown, color = "press a key...", ui.INK_HOT
             else:
                 keys = self.values.keys_for(lane)
                 shown, color = (
                     (", ".join(keys) if keys else "not bound"),
-                    ui.TEXT if keys else ui.TEXT_FAINT,
+                    ui.INK if keys else ui.INK_DIM,
                 )
             room = rect.width - px(220)
             text.draw(screen, text.fit(shown, ui.CAPTION + 2, room), ui.CAPTION + 2,

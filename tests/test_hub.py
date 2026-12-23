@@ -293,5 +293,5 @@ def test_the_main_menu_draws_no_japanese_whatever_fonts_exist(pg, monkeypatch, c
 
     monkeypatch.setattr(ui.Text, "draw", record)
     hub.draw(3.0)
-    assert any("SELECT A SONG" in s for s in drawn)  # the English tagline is there
+    assert any("Select a song" in s for s in drawn)  # the English tagline is there
     assert not any(ui.needs_cjk(s) for s in drawn)

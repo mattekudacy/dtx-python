@@ -1,7 +1,6 @@
 """The SVG art kit: the loader and its cache, colour helpers, the templates, the
 display text, key hints and the stage backdrop."""
 
-import math
 from importlib import resources
 
 import pytest
@@ -89,7 +88,7 @@ def test_every_asset_file_loads_and_draws_something(pg):
 
     folder = resources.files("drumgame").joinpath("assets/svg")
     names = sorted(p.name[:-4] for p in folder.iterdir() if p.name.endswith(".svg"))
-    for name in ("drum", "cymbal", "hihat", "kick", "pedal", "crowd", "truss", "emblem", "drummer"):
+    for name in ("drum", "cymbal", "hihat", "kick", "pedal", "emblem", "sparkle", "sticks"):
         assert name in names
     for name in names:
         w, h = svg.viewbox(svg.text_of(name))
@@ -153,19 +152,45 @@ def test_inset_points_move_every_corner_inward():
 # -- the templates ---------------------------------------------------------------------
 
 
-def test_steel_panel_has_a_light_frame_and_a_dark_inset_text_can_sit_on(pg):
+def test_panels_are_dark_enough_for_white_text_from_top_to_bottom(pg):
     from drumgame.game import art, ui
 
     surf = pg.Surface((400, 300))
-    surf.fill((120, 40, 200))  # a loud stage behind it
+    surf.fill((255, 255, 255))  # the marbling's brightest band behind it
     rect = pg.Rect(20, 20, 300, 200)
     inner = art.panel(surf, rect, 1.0)
     assert rect.contains(inner) and inner.width < rect.width
-    frame = surf.get_at((rect.left + 6, rect.centery))[:3]
-    glass = surf.get_at(inner.center)[:3]
-    assert sum(frame) > 300  # brushed steel is light
-    assert art.contrast(ui.TEXT, glass) >= 7  # text on the inset reads well
-    assert art.contrast(ui.TEXT_DIM, glass) >= 4.5
+    for y in (inner.top, inner.centery, inner.bottom - 1):
+        ground = surf.get_at((inner.left + 8, y))[:3]
+        assert art.contrast(ui.TEXT, ground) >= 7
+        assert art.contrast(ui.TEXT_DIM, ground) >= 4.5
+        assert art.contrast(ui.LABEL, ground) >= 4.5
+
+
+def test_cards_are_light_enough_for_ink_and_framed_when_chosen(pg):
+    from drumgame.game import art, chrome
+
+    rect = pg.Rect(30, 30, 300, 60)
+    plain, chosen = pg.Surface((360, 120)), pg.Surface((360, 120))
+    art.card(plain, rect, 1.0)
+    art.card(chosen, rect, 1.0, lit=True)
+    outside = (rect.left - 3, rect.centery)
+    assert plain.get_at(outside)[:3] == (0, 0, 0)
+    r, _g, b = chosen.get_at(outside)[:3]
+    assert r > 200 and b < 90  # the orange frame
+    for y in (rect.top + 6, rect.centery, rect.bottom - 5):
+        ground = plain.get_at((rect.left + 60, y))[:3]
+        for on in (True, False):
+            for strong in (True, False):
+                assert art.contrast(chrome.row_ink(on, strong), ground) >= 4
+
+
+def test_ink_on_a_colour_is_readable(pg):
+    from drumgame.game import art
+
+    assert art.ink_on(art.GOLD) == art.INK and art.ink_on(art.BLUE) == art.WHITE
+    for color in art.BUTTON_COLORS.values():
+        assert art.contrast(art.ink_on(color), color) >= 2.4  # big, heavy type only
 
 
 def test_panels_are_rendered_at_their_exact_size_and_cached(pg):
@@ -196,17 +221,17 @@ def test_buttons_glow_only_when_lit_and_take_their_colour(pg):
     assert g.g > g.r + 60
 
 
-def test_medals_badges_stars_tiles_and_keycaps_render(pg):
+def test_medals_badges_stars_and_keycaps_render(pg):
     from drumgame.game import art
 
     medal = art.medal_surface(80, art.GOLD, 1.0)
-    centre = medal.get_at((40, 40))
-    assert centre.a == 255 and centre.r > 150 and centre.b < 120  # gold
+    ring = medal.get_at((13, 48))
+    assert ring.a == 255 and ring.r > 150 and ring.b < 120  # gold
+    assert sum(medal.get_at((40, 40))[:3]) < 260  # dark where the letter goes
     assert medal.get_at((1, 1)).a == 0  # round
     on, off = art.star_surface(20, True, 1.0), art.star_surface(20, False, 1.0)
     assert sum(on.get_at((10, 11))[:3]) > sum(off.get_at((10, 11))[:3]) + 200
     assert art.badge_surface(80, 40, art.GOLD, 1.0).get_size() == (80, 40)
-    assert art.tile_surface(60, 60, art.PURPLE, 1.0).get_at((30, 30)).a == 255
     assert art.keycap_surface(40, 24, 1.0).get_size() == (40, 24)
 
 
@@ -236,7 +261,7 @@ def test_fancy_digits_are_tabular_and_leading_zeros_dim(pg):
 
     dim, gold = brightest(box.left), brightest(box.left + 3 * cell)
     assert gold[0] > gold[2] + 80  # warm gold
-    assert abs(dim[0] - dim[2]) < 50 and sum(dim) < sum(gold)  # neutral steel, darker
+    assert abs(dim[0] - dim[2]) < 50 and sum(dim) < sum(gold)  # neutral, darker
 
 
 def test_fancy_anchors_and_caches(pg):
@@ -318,45 +343,56 @@ def test_key_hints_drop_what_does_not_fit(pg):
 # -- the stage ------------------------------------------------------------------------
 
 
-def test_the_stage_still_frame_never_changes_and_the_beams_sweep(pg):
+def test_the_backdrop_still_frame_never_changes_and_the_bands_flow(pg):
     from drumgame.game import theme
 
     size = (480, 270)
     bd = theme.Backdrop(size)
     frames = []
-    for t in (0.0, 0.0, 1.0, 2.5):
+    for t in (0.0, 1.0, 9.0, 0.0):
         surf = pg.Surface(size)
         bd.draw(surf, t)
         frames.append(pg.image.tobytes(surf, "RGB"))
-    assert frames[0] == frames[1]  # the still frame (reduced motion, play) is still
-    assert frames[2] != frames[0] and frames[3] != frames[2]  # the lights move
-    assert bd.beam_angle(0, 0.0) == theme.BEAMS[0][2]
-    swept = [bd.beam_angle(0, t / 10) for t in range(1, 200)]
-    rest, amp = theme.BEAMS[0][2], theme.BEAMS[0][3]
-    assert max(swept) <= rest + amp + 1e-9 and min(swept) >= rest - amp - 1e-9
-    assert max(swept) - min(swept) > amp  # it really sweeps
+    assert frames[0] == frames[3]  # the still frame (reduced motion, play) is still
+    assert len({frames[0], frames[1], frames[2]}) == 3  # the paint moves
+    # one whole turn later the bands are back where they were
+    assert theme.band_palette(0.0) == theme.band_palette(1.0)
 
 
-def test_the_stage_is_dark_at_the_top_lit_in_the_middle_and_dims(pg):
+def test_the_calm_backdrop_keeps_clear_of_white(pg):
     from drumgame.game import theme
 
     size = (480, 270)
-    bright, dim = pg.Surface(size), pg.Surface(size)
-    theme.Backdrop(size).draw(bright, 0.0)
-    theme.Backdrop(size, dim=0.6).draw(dim, 0.0)
-    top = bright.get_at((240, 1))[:3]
-    middle = bright.get_at((240, 150))[:3]
-    assert sum(middle) > sum(top) + 60
-    for x, y in ((240, 150), (60, 100), (400, 200)):
-        assert sum(dim.get_at((x, y))[:3]) < sum(bright.get_at((x, y))[:3])
+    loud, calm = pg.Surface(size), pg.Surface(size)
+    theme.Backdrop(size).draw(loud, 0.0)
+    theme.Backdrop(size, calm=True).draw(calm, 0.0)
+
+    def whites(surf) -> int:
+        return sum(
+            min(surf.get_at((x, y))[:3]) > 200 for x in range(0, 480, 6) for y in range(0, 270, 6)
+        )
+
+    assert whites(loud) > 50 and whites(calm) == 0
+    assert len(theme.CALM) == len(theme.BANDS)
 
 
-def test_strip_height_keeps_slices_within_the_shift_limit():
+@pytest.mark.parametrize("size", [(800, 450), (333, 101), (64, 64)])
+def test_the_marbling_fills_any_size(pg, size):
     from drumgame.game import theme
 
-    for lean in (0.0, 0.05, 0.3, 0.5, 1.2, -0.7):
-        sh = theme.strip_height(lean)
-        assert 2 <= sh <= 48
-        if abs(lean) > theme.STRIP_SHIFT / 48:
-            assert sh * abs(lean) <= theme.STRIP_SHIFT + 1e-9 or sh == 2
-    assert theme.strip_height(math.tan(math.radians(30))) < theme.strip_height(0.02)
+    index = theme.marble_index(*size)
+    assert index.shape == size and index.dtype == "uint8"
+    assert index.max() - index.min() > 60
+
+
+def test_the_mascot_window_is_slanted_and_solid_inside(pg):
+    from drumgame.game import art
+
+    window = art.mascot_window(400, 300, 1.0)
+    assert window.get_size() == (400, 300)
+    assert window.get_at((2, 2)).a == 0  # the slant leaves the corner open
+    # the bundled picture fades out at its edges; none of the fade is left
+    assert all(
+        window.get_at((x, y)).a == 255 for x in range(80, 300, 20) for y in range(10, 280, 20)
+    )
+    assert art.mascot_window(10, 10, 1.0) is None  # no room, no picture

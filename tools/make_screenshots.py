@@ -190,6 +190,7 @@ def main() -> int:
     menu.selected = menu.songs.index(library[1])
     menu.chart_index[library[1]] = 2
     menu._born = -10.0
+    menu._focus = float(menu.selected)  # the list has settled
     menu.draw(2.0)
     save("songs.png", (900, 380))
 

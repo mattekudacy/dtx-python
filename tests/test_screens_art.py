@@ -67,9 +67,9 @@ def test_a_chosen_list_row_glows_and_is_marked(display):
     x_chosen = chrome.list_row(screen, text, row, True, art.GREEN)
     marker = screen.get_at((row.left + 20, row.centery))[:3]
     assert x_plain == x_chosen > row.left
-    assert marker[0] > 200 and marker[1] > 150 and marker != plain  # the gold marker
+    assert marker[0] > 200 and marker[2] < 90 and marker != plain  # the orange marker
     halo = screen.get_at((row.left + 100, row.top - 4))[:3]
-    assert halo[1] > halo[0] and halo[1] > 10  # a green glow outside the row
+    assert halo[0] > 200 and halo[2] < 90  # the frame stands outside the row
 
 
 def test_help_panel_is_only_as_tall_as_its_words(display):
@@ -181,3 +181,18 @@ def test_results_draw_with_and_without_notes(display, size):
         draw_results(screen, text, report, judge.stats, letter, ui.OK, HitWindows(),
                      "W practise bars 2-3    Backspace retry    Esc quit", "A Song",
                      theme.Backdrop(size))  # fmt: skip
+
+
+def test_the_warmups_description_sits_beside_the_list(display, monkeypatch):
+    from drumgame.game import chrome
+    from drumgame.game.display import open_display
+    from drumgame.game.screens.warmup import WarmupScreen
+
+    rooms = []
+    real = chrome.help_panel
+    monkeypatch.setattr(
+        chrome, "help_panel", lambda s, t, rect, *a: (rooms.append(rect), real(s, t, rect, *a))
+    )
+    screen = WarmupScreen(open_display(1280, 720, False), config())
+    screen.draw(1.0)
+    assert rooms[0].width >= 300 and screen.screen.get_rect().contains(rooms[0])

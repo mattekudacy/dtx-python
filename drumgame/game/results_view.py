@@ -1,7 +1,7 @@
 """Draws the end-of-song results from a Report. Layout only: the numbers are
 worked out in report.py.
 
-Arcade style: a medal with the grade, the score in big gold digits, accuracy
+A cymbal with the grade on it, the score in big gold digits, accuracy
 and the tally on the left; how early or late the hits were and how each drum
 went on the right; where the misses were along the bottom, above the keys.
 """
@@ -48,11 +48,9 @@ def timing_words(mean_ms: float | None, spread_ms: float | None) -> str:
 
 def _box(screen: pygame.Surface, text: ui.Text, rect: pygame.Rect, title: str = "",
          accent: art.Color | None = None) -> pygame.Rect:  # fmt: skip
-    """A steel panel with an optional heading. Returns the room left inside it."""
+    """A panel with an optional heading. Returns the room left inside it."""
     px = text.px
-    inner = art.panel(
-        screen, rect, text.scale, frame=HUD_FRAME, cut=14, accent=accent, rivets=False
-    )
+    inner = art.panel(screen, rect, text.scale, frame=HUD_FRAME, accent=accent)
     inner = inner.inflate(-px(12), -px(10))
     if title:
         chrome.label(screen, text, title, inner.topleft)
@@ -104,27 +102,22 @@ def draw_results(
 
 def _draw_header(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, stats: Stats,
                  title: str) -> None:  # fmt: skip
-    """The song's title on a plate in the middle, STAGE CLEAR in gold on the right."""
+    """STAGE CLEAR on an orange slab from the left edge, the song on a white card."""
     px = text.px
     words = "STAGE CLEAR" if stats.total else "NO NOTES"
-    word_w = text.width(words, ui.VALUE, True) + px(24)
-    ui.fancy(text, screen, words, ui.VALUE, (r.right, r.centery), anchor="midright",
-             glow=(255, 120, 30))  # fmt: skip
-    ui.fancy(text, screen, "RESULTS", ui.TITLE, (r.left, r.centery), ui.CHROME_FILL, "midleft",
-             outline=(8, 12, 30))  # fmt: skip
-    results_w = text.width("RESULTS", ui.TITLE, True) + px(24)
-    if not title:
+    size = 60
+    slab = pygame.Rect(-px(60), r.top, text.width(words, size, True) + px(150), r.height - px(8))
+    art.button(screen, slab.move(px(12), px(8)), art.INK, text.scale, skew=30)
+    art.button(screen, slab, art.ORANGE, text.scale, skew=30)
+    ui.fancy(text, screen, words, size, (px(34), slab.centery), ui.CHROME_FILL, "midleft")
+    room = r.right - slab.right - px(30)
+    if not title or room < px(160):
         return
-    room = r.width - 2 * max(word_w, results_w)
-    plate_w = min(px(620), room)
-    if plate_w < px(160):
-        return
-    plate = pygame.Rect(0, r.top, plate_w, r.height)
-    plate.centerx = r.centerx
-    inner = art.panel(screen, plate, text.scale, cut=16, accent=art.GOLD)
-    name = text.fit(title, ui.TITLE, inner.width - px(24), True)
-    text.draw(screen, name, ui.TITLE, (inner.centerx, inner.centery + px(2)), theme.TEXT_GLOW,
-              "center", display=True)  # fmt: skip
+    card = pygame.Rect(0, 0, min(px(620), room), px(56))
+    card.midright = (r.right, slab.centery)
+    art.card(screen, card, text.scale)
+    name = text.fit(title, ui.TITLE, card.width - px(40), True)
+    text.draw(screen, name, ui.TITLE, card.center, ui.INK, "center", display=True)
 
 
 def _draw_summary(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, stats: Stats,
@@ -138,12 +131,12 @@ def _draw_summary(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, stats: 
         text.draw(screen, note, ui.CAPTION, (inner.left, inner.top + px(60)), ui.TEXT_DIM)
         return
     d = min(px(MEDAL_D), r.width * 2 // 5)
-    score_h, acc_h = px(96), px(88)
+    score_h, acc_h = px(102), px(94)
     medal_x = r.left + d // 2
     draw_medal(screen, text, (medal_x, r.top + d // 2 + px(4)), d, letter)
     rank = f"{letter} RANK"
-    ui.fancy(text, screen, rank, ui.BODY, (medal_x, r.top + d + px(10)), ui.fill_from(color),
-             "midtop", outline=(10, 10, 20))  # fmt: skip
+    ui.fancy(text, screen, rank, ui.TITLE, (medal_x, r.top + d + px(26)), ui.fill_from(color),
+             "center")  # fmt: skip
 
     panels_x = r.left + d + gap
     score_r = pygame.Rect(panels_x, r.top, r.right - panels_x, score_h)
@@ -152,24 +145,21 @@ def _draw_summary(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, stats: 
     score = str(stats.score).rjust(SCORE_DIGITS, "0")
     faint = len(score) - len(str(stats.score)) if stats.score else len(score) - 1
     size = ui.VALUE + 8
-    while size > ui.BODY and text.width(score, size, True) > inner.width:
+    while size > ui.BODY and text.width(score, size, True) > inner.width - px(24):
         size -= 4
-    ui.fancy(text, screen, score, size, (inner.right, inner.bottom + px(6)), anchor="bottomright",
-             tabular=True, faint=faint)  # fmt: skip
+    well = pygame.Rect(inner.left, inner.top + px(26), inner.width, inner.height - px(26))
+    art.well(screen, well, text.scale)
+    ui.fancy(text, screen, score, size, (well.right - px(10), well.centery), ui.CHROME_FILL,
+             "midright", tabular=True, faint=faint, outline=ui.WELL)  # fmt: skip
 
     acc_r = pygame.Rect(panels_x, score_r.bottom + gap, score_r.width, acc_h)
     inner = _box(screen, text, acc_r)
     chrome.label(screen, text, "ACCURACY", inner.topleft)
-    ui.fancy(
-        text,
-        screen,
-        f"{stats.accuracy * 100:.1f}%",
-        ui.VALUE,
-        (inner.right, inner.bottom + px(6)),
-        ui.fill_from((110, 200, 255)),
-        "bottomright",
-        outline=(6, 16, 44),
-    )
+    well = pygame.Rect(inner.left, inner.top + px(26), inner.width, inner.height - px(26))
+    art.well(screen, well, text.scale)
+    accuracy = f"{stats.accuracy * 100:.1f}%"
+    ui.fancy(text, screen, accuracy, ui.VALUE, (well.right - px(10), well.centery),
+             anchor="midright", outline=ui.WELL)  # fmt: skip
 
     tally_top = max(acc_r.bottom, r.top + d + px(44)) + gap
     tally = pygame.Rect(r.left, tally_top, r.width, r.bottom - tally_top)
@@ -195,7 +185,7 @@ def _draw_summary(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, stats: 
                   display=True)  # fmt: skip
         if i < len(rows) - 1:
             y = inner.top + row_h * (i + 1)
-            pygame.draw.line(screen, ui.TRACK, (inner.left, y), (inner.right, y), 1)
+            pygame.draw.line(screen, (84, 74, 236), (inner.left, y), (inner.right, y), 1)
 
 
 def _draw_histogram(screen: pygame.Surface, text: ui.Text, r: pygame.Rect, report: Report,
@@ -325,32 +315,50 @@ BANNER_IN_S = 0.4  # how long the window takes to settle
 def draw_stage_clear(
     screen: pygame.Surface, text: ui.Text, title: str, t: float, still: bool = False
 ) -> None:
-    """The STAGE CLEAR window over the dimmed highway. `t` is seconds since it
-    appeared; with `still` it is simply there, with no motion."""
+    """STAGE CLEAR on slanted bands right across the dimmed screen. `t` is
+    seconds since it appeared: the bands shoot in from both sides, then the
+    words land. With `still` it is simply there, with no motion."""
     px = text.px
     w, h = screen.get_size()
     veil = pygame.Surface((w, h))
+    veil.fill(theme.NIGHT)
     veil.set_alpha(150)
     screen.blit(veil, (0, 0))
     k = 1.0 if still else ui.ease_out(t / BANNER_IN_S)
-    card = pygame.Rect(0, 0, min(px(940), w - px(60)), min(px(270), h - px(60)))
-    card.center = (w // 2, h // 2 + round(px(70) * (1 - k)))
-    art.glow_frame(screen, card, art.GOLD, text.scale)
-    inner = art.panel(screen, card, text.scale, accent=art.GOLD)
-    cy = inner.centery - px(26)
-    size = ui.GRADE + 10
-    while size > ui.VALUE and text.width("STAGE CLEAR", size, True) > inner.w - px(60):
-        size -= 6
-    ui.fancy(text, screen, "STAGE CLEAR", size, (inner.centerx, cy), anchor="center",
-             glow=(255, 150, 40))  # fmt: skip
-    if title:
-        shown = text.fit(title, ui.BODY, inner.w - px(80))
-        text.draw(screen, shown, ui.BODY, (inner.centerx, inner.bottom - px(34)), ui.TEXT,
-                  "center", display=True)  # fmt: skip
-    for i, (dx, dy, d) in enumerate(((-0.42, -0.30, 46), (0.40, -0.34, 38), (0.30, 0.22, 30),
-                                     (-0.36, 0.20, 34))):  # fmt: skip
+    cy, band_h, lean = h // 2, px(230), px(90)
+    away = round((w + lean) * (1 - k))
+
+    def band(dy: int, height: int, color: ui.Color, shift: int) -> None:
+        y0, y1 = cy + dy - height // 2, cy + dy + height // 2
+        pygame.draw.polygon(
+            screen,
+            color,
+            [
+                (shift, y0 + lean // 2),
+                (shift + w, y0 - lean // 2),
+                (shift + w, y1 - lean // 2),
+                (shift, y1 + lean // 2),
+            ],
+        )
+
+    band(px(26), band_h, art.INK, away)
+    band(-px(14), band_h, art.GOLD, -away)
+    band(0, band_h - px(4), art.ORANGE, away)
+    band(0, band_h - px(28), theme.COBALT, -away)
+    if k > 0.6:
+        size = ui.GRADE + 30
+        while size > ui.VALUE and text.width("STAGE CLEAR", size, True) > w - px(160):
+            size -= 6
+        ui.fancy(text, screen, "STAGE CLEAR", size, (w // 2, cy - px(12)), anchor="center")
+        if title:
+            shown = text.fit(title, ui.TITLE, w // 2, True)
+            card = pygame.Rect(0, 0, text.width(shown, ui.TITLE, True) + px(60), px(50))
+            card.center = (w // 2, cy + band_h // 2 + px(6))
+            art.card(screen, card, text.scale)
+            text.draw(screen, shown, ui.TITLE, card.center, ui.INK, "center", display=True)
+    for i, (x, dy, d) in enumerate(((0.12, -70, 64), (0.88, -84, 78), (0.8, 74, 44),
+                                    (0.18, 70, 50))):  # fmt: skip
         pulse = 1.0 if still else 0.75 + 0.25 * math.sin(t * 5 + i * 1.7)
-        side = max(8, round(px(d) * pulse))
-        spark = art.icon_surface("sparkle", side, side, art.GOLD)
-        screen.blit(spark, spark.get_rect(center=(inner.centerx + round(dx * inner.w),
-                                                  cy + round(dy * inner.h))))  # fmt: skip
+        side = max(8, round(px(d) * pulse * k))
+        spark = art.icon_surface("sparkle", side, side, art.WHITE)
+        screen.blit(spark, spark.get_rect(center=(round(x * w), cy + px(dy))))

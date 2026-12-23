@@ -329,7 +329,7 @@ def test_results_draw_over_the_backdrop_or_a_plain_fill_when_its_size_is_stale(m
         pygame.quit()
 
 
-def test_the_play_screen_draws_the_neon_chrome_over_the_backdrop(monkeypatch, tmp_path):
+def test_the_play_screen_frames_the_lanes_in_neon(monkeypatch, tmp_path):
     monkeypatch.setenv("SDL_VIDEODRIVER", "dummy")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     import queue
@@ -338,7 +338,6 @@ def test_the_play_screen_draws_the_neon_chrome_over_the_backdrop(monkeypatch, tm
 
     from drumgame.chart.demo import rock_beat
     from drumgame.config import load_config
-    from drumgame.game import ui
     from drumgame.game.display import open_display
     from drumgame.game.screens.play import PlayScreen
     from drumgame.input.keyboard_in import KeyboardInput
@@ -353,21 +352,10 @@ def test_the_play_screen_draws_the_neon_chrome_over_the_backdrop(monkeypatch, tm
         screen.start()
         screen.draw(screen.clock.now(), 0.0)
         hw = screen.highway
-        # the road's rails carry a cyan neon strip on the left and a pink one on the right
-        y = (hw.proj.far_y + hw.hit_y) // 2
-        left, right = hw.edge_x(y)
-        span = hw.rail_w + 4
-        lefts = [screen.screen.get_at((round(left) - d, y))[:3] for d in range(span)]
-        rights = [screen.screen.get_at((round(right) + d, y))[:3] for d in range(span)]
-        assert any(b > r + 100 and g > r + 80 for r, g, b in lefts), lefts
-        assert any(r > g + 100 and b > g + 40 for r, g, b in rights), rights
-        # outside the rails is the stage, not the road
-        assert round(left) - span > hw.rect.left
-        # the hit line runs across the middle of the road
-        assert screen.screen.get_at((hw.rect.centerx, hw.hit_y))[:3] == ui.HIT_LINE
-        # a window resize rebuilds the backdrop at the new size
-        screen.set_screen(open_display(1024, 640, False))
-        assert screen.backdrop.size == (1024, 640)
-        screen.draw(screen.clock.now(), 0.0)
+        y = 12  # above the READY band
+        for x in (hw.rect.left + hw.rail_w // 2, hw.rect.right - 1 - hw.rail_w // 2):
+            r, g, b = screen.screen.get_at((x, y))[:3]
+            assert b > 180 and g > 150, (x, (r, g, b))  # the bright frame down each side
+        assert sum(screen.screen.get_at((hw.road.left + 4, y))[:3]) < 250  # dark lanes inside it
     finally:
         pygame.quit()

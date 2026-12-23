@@ -38,20 +38,19 @@ from drumgame.input.keyboard_in import KeyboardInput
 END_PAD_S = 1.5  # after the last note: the stage clear window opens then
 CLEAR_S = 3.0  # how long the STAGE CLEAR window stays before the score
 MARGIN = 16
-GAP = 12  # between the gauge, the highway and the panels
-GAUGE_PANEL_W = 74
-GAUGE_CELLS = 24
-PANEL_MIN_W = 400
-PANEL_MAX_W = 470
-MAX_LANE_W = 100
+GAP = 12  # between the panels, the highway and the song map
+PANEL_W = 262  # the score column on the left
+SIDE_W = 300  # the song column on the right
+LANE_W = 58  # an average lane
+MIN_LANE_W = 40
+MAP_W = 50  # the song map standing beside the lanes
+GAUGE_H = 38
 TIMING_HISTORY = 24
-MAP_H = 40  # song map height
-BANNER_SIDE = 64  # the banner fits a square this big, beside the title
-STAGE_DIM = 0.45  # how much the stage behind the play screen is darkened
-HUD_FRAME = 8  # the side panels' steel frames are thinner than the menus'
+BANNER_SIDE = 96  # the jacket fits a square this big, beside the title
+HUD_FRAME = 6
 SCORE_DIGITS = 7
 STRETCH_CACHE = 3  # stretched copies of the song kept, most recent first out
-MAP_BIN = 6  # width of one song-map column, including its 2 px gap
+MAP_BIN = 6  # height of one song-map row, including its 2 px gap
 PRACTICE_KEYS = frozenset(
     (
         pygame.K_LEFTBRACKET,
@@ -155,18 +154,18 @@ class PlayScreen(Screen):
         w, h = self.screen.get_size()
         px = self.px
 
-        # Left to right: gauge panel, highway, info panels; centred if the window is wider.
+        # Left to right: score column, highway, song map, song column; centred
+        # if the window is wider. When it is tight the lanes give way first.
         n = len(self.layout.lanes)
-        gauge_w, gap = px(GAUGE_PANEL_W), px(GAP)
-        lane_w = min(
-            px(MAX_LANE_W), (w - 2 * px(MARGIN) - gauge_w - 2 * gap - px(PANEL_MIN_W)) // n
-        )
-        lane_w = max(lane_w, 8)
+        gap, map_w = px(GAP), px(MAP_W)
+        panel_w, side_w = px(PANEL_W), px(SIDE_W)
+        room = w - 2 * px(MARGIN) - 3 * gap - map_w
+        lane_w = min(px(LANE_W), max(px(MIN_LANE_W), (room - panel_w - side_w) // n))
         hw_w = lane_w * n
-        panel_w = max(px(200), min(px(PANEL_MAX_W), w - 2 * px(MARGIN) - gauge_w - 2 * gap - hw_w))
-        left = max(px(MARGIN), (w - (gauge_w + gap + hw_w + gap + panel_w)) // 2)
+        side_w = max(px(120), min(side_w, room - panel_w - hw_w))
+        left = max(px(MARGIN), (w - (panel_w + hw_w + map_w + side_w + 3 * gap)) // 2)
 
-        hw_rect = pygame.Rect(left + gauge_w + gap, 0, hw_w, h)
+        hw_rect = pygame.Rect(left + panel_w + gap, 0, hw_w, h)
         old_hits = self.highway.hits if hasattr(self, "highway") else {}
         self.highway: Highway = Highway(
             hw_rect, self.layout, self.notes, self.config.scroll_seconds, self.text,
@@ -174,48 +173,55 @@ class PlayScreen(Screen):
         )  # fmt: skip
         self.highway.hits.update(old_hits)
         top = px(MARGIN)
-        self.gauge_rect = pygame.Rect(left, top, gauge_w, self.highway.hit_y + px(30) - top)
-        self.panel = pygame.Rect(hw_rect.right + gap, top, panel_w, h - 2 * top)
-        inner_w = art.inset_of(self.panel, self.text.scale, HUD_FRAME).width - px(8)
-        self._map_ahead, self._map_played = self._make_song_map(inner_w)
+        # The gauge lies along the foot of the lanes, under the pads.
+        self.gauge_rect = pygame.Rect(
+            hw_rect.left, h - px(GAUGE_H) - px(10), hw_rect.width, px(GAUGE_H)
+        )
+        self.panel = pygame.Rect(left, top, panel_w, h - 2 * top)
+        self.map_rect = pygame.Rect(hw_rect.right + gap, top, map_w, h - 2 * top)
+        self.side = pygame.Rect(self.map_rect.right + gap, top, side_w, h - 2 * top)
+        track = self._map_track()
+        self._map_ahead, self._map_played = self._make_song_map(track.w, track.h)
         self._banner = self._fit_banner(px(BANNER_SIDE))
-        self.backdrop = theme.Backdrop((w, h), dim=STAGE_DIM)
-        self._shade = pygame.Surface(hw_rect.size, pygame.SRCALPHA)
-        self._shade.fill((*ui.LANE_BASE, 190))
-        # Backdrop for the count-in number, so notes scrolling past stay out of it.
-        d = px(190)
-        self._count_disc = art.medal_surface(d, (90, 110, 160), round(self.text.scale, 3)).copy()
-        dark = pygame.Surface((d, d), pygame.SRCALPHA)
-        pygame.draw.circle(dark, (*ui.LANE_BASE, 235), (d // 2, d // 2), round(d * 0.4))
-        self._count_disc.blit(dark, (0, 0))
+        self.backdrop = theme.Backdrop((w, h), calm=True)
+        self._shade = pygame.Surface((w, h), pygame.SRCALPHA)
+        self._shade.fill((*theme.NIGHT, 170))
 
-    def _make_song_map(self, width: int) -> tuple[pygame.Surface, pygame.Surface]:
-        """The song as a strip of note density, with section starts marked.
+    def _map_track(self) -> pygame.Rect:
+        """The part of the song map's panel its rows fill, between END and START."""
+        px = self.px
+        return pygame.Rect(self.map_rect.left + px(6), self.map_rect.top + px(34),
+                           self.map_rect.w - px(12), self.map_rect.h - px(68))  # fmt: skip
+
+    def _make_song_map(self, width: int, height: int) -> tuple[pygame.Surface, pygame.Surface]:
+        """The song standing on end, start at the bottom: a row per moment, as
+        long as it is busy, with section starts marked.
 
         Returns the "still ahead" and "already played" renderings; drawing
-        blends them at the playhead.
+        joins them at the playhead.
         """
         px = self.px
-        height, step, gap = px(MAP_H), max(3, px(MAP_BIN)), max(1, px(2))
-        bins = max(1, width // step)
+        step, gap = max(3, px(MAP_BIN)), max(1, px(2))
+        bins = max(1, height // step)
         counts = [0] * bins
         span = self.last_note_time or 1.0
         for n in self.notes:
             counts[min(bins - 1, int(n.time / span * bins))] += 1
         peak = max(counts) or 1
         out = []
-        for color in (ui.mix(ui.TRACK, ui.TEXT_DIM, 0.45), ui.ACCENT):
+        for played in (False, True):
             surf = pygame.Surface((width, height))
-            surf.fill(art.INSET)
+            surf.fill(ui.WELL)
             for i, c in enumerate(counts):
-                bar_h = max(px(2), round((height - px(8)) * c / peak)) if c else px(2)
-                pygame.draw.rect(
-                    surf, color if c else ui.TRACK,
-                    pygame.Rect(i * step, height - bar_h, step - gap, bar_h), border_radius=1,
-                )  # fmt: skip
+                k = c / peak
+                hot = ui.mix(theme.SKY, theme.VERMILION, k)
+                color = hot if played else ui.mix(ui.WELL, hot, 0.42)
+                row = max(px(3), round((width - px(4)) * k)) if c else px(3)
+                pygame.draw.rect(surf, color if c else ui.TRACK, pygame.Rect(
+                    px(2), height - (i + 1) * step, row, step - gap))  # fmt: skip
             for t in self.section_times:
-                x = round(min(max(t / span, 0.0), 1.0) * (width - px(2)))
-                pygame.draw.rect(surf, ui.TEXT_DIM, pygame.Rect(x, 0, px(2), px(5)))
+                y = round((1 - min(max(t / span, 0.0), 1.0)) * (height - px(2)))
+                pygame.draw.rect(surf, ui.TEXT, pygame.Rect(width - px(8), y, px(8), px(2)))
             out.append(surf.convert())
         return out[0], out[1]
 
@@ -581,6 +587,8 @@ class PlayScreen(Screen):
         hw.draw(screen, now, wall, self.judge.results, self.grid, combo)
         self._draw_gauge()
         self._draw_panel(now)
+        self._draw_song_map(now)
+        self._draw_side(now)
         if self._prep is not None:
             self._draw_preparing()
         elif self.finished and self._clearing(wall):
@@ -616,61 +624,60 @@ class PlayScreen(Screen):
             )
 
     def _draw_gauge(self) -> None:
-        """Segmented meter of recent form, lit from the bottom, in a steel panel. Display only."""
-        px = self.px
-        inner = art.panel(self.screen, self.gauge_rect, self.text.scale, frame=HUD_FRAME, cut=14)
-        chrome.label(
-            self.screen, self.text, "FORM", (inner.centerx, inner.top + px(6)), anchor="midtop"
+        """How it is going, along the foot of the lanes: yellow with running
+        chevrons while healthy, red when low. Display only."""
+        screen, px, r = self.screen, self.px, self.gauge_rect
+        radius = px(8)
+        pygame.draw.rect(
+            screen, (24, 40, 226), r.inflate(px(6), px(6)), border_radius=radius + px(3)
         )
-        r = pygame.Rect(
-            inner.left + px(8), inner.top + px(36), inner.width - px(16), inner.height - px(46)
-        )
+        pygame.draw.rect(screen, theme.CYAN, r, border_radius=radius)
+        inner = r.inflate(-px(8), -px(8))
+        pygame.draw.rect(screen, ui.WELL, inner, border_radius=px(4))
         value = self.judge.gauge.value
-        cell_h = r.height / GAUGE_CELLS
-        lit = round(value * GAUGE_CELLS)
-        for i in range(GAUGE_CELLS):
-            cell = pygame.Rect(
-                r.left, round(r.bottom - (i + 1) * cell_h) + 1, r.width, max(2, round(cell_h) - 2)
-            )
-            if i >= lit:
-                color = ui.TRACK
-            elif i >= GAUGE_CELLS * 0.8:
-                color = theme.GOLD
-            else:
-                color = theme.PINK if i >= GAUGE_CELLS * 0.4 else theme.CYAN
-            pygame.draw.rect(self.screen, color, cell, border_radius=px(2))
-            if i < lit:  # a highlight along the top of a lit cell
-                pygame.draw.line(self.screen, art.shade(color, 0.6), (cell.left + px(2), cell.top),
-                                 (cell.right - px(3), cell.top), max(1, px(1)))  # fmt: skip
+        fill = inner.inflate(-px(4), -px(4))
+        full = fill.width
+        fill.width = round(full * max(0.0, min(1.0, value)))
+        if fill.width <= 0:
+            return
+        low = value < 0.3
+        base, mark = ((236, 22, 76), (255, 110, 130)) if low else ((255, 200, 0), (255, 240, 120))
+        pygame.draw.rect(screen, base, fill)
+        prev = screen.get_clip()
+        screen.set_clip(fill)
+        step, h, lean = px(30), fill.height, px(10)
+        for x in range(fill.left - step, fill.right + step, step):
+            pygame.draw.polygon(screen, mark, [
+                (x, fill.top), (x + px(9), fill.top), (x + px(9) + lean, fill.top + h // 2),
+                (x + px(9), fill.bottom), (x, fill.bottom), (x + lean, fill.top + h // 2),
+            ])  # fmt: skip
+        screen.set_clip(prev)
 
     def _bar_number(self, t: float) -> int:
         return min(max(bisect_right(self.bar_times, t), 1), max(len(self.bar_times), 1))
 
     def _section(self, y: int, height: int, accent: ui.Color | None = None) -> pygame.Rect:
-        """One steel panel of the right-hand column, `height` tall from `y`. Returns its inset."""
+        """One panel of the score column, `height` tall from `y`. Returns its content area."""
         rect = pygame.Rect(self.panel.left, y, self.panel.width, height)
         inner = art.panel(
-            self.screen, rect, self.text.scale, frame=HUD_FRAME, cut=14, accent=accent, rivets=False
+            self.screen, rect, self.text.scale, frame=HUD_FRAME, cut=14, accent=accent
         )
         return inner.inflate(-self.px(8), -self.px(8))
 
     def _panel_plan(self) -> list[tuple[int, Callable[[int, int, float, Stats], None]]]:
-        """The right-hand panels that fit, top to bottom, with their heights.
-        On a short window the tally goes first, then the timing meter, then the
-        accuracy tiles; the song, the score and the input status always stay."""
+        """The score column's panels that fit, top to bottom, with their heights.
+        On a short window the timing meter goes first, then the tally."""
         px = self.px
-        practice = bool(self.practice.describe())
         warn = (self.config.metronome or self.has_music) and self.audio is None
         plan = [
-            ("song", px(146 + (60 if practice else 0)), self._draw_song),
-            ("score", px(100), self._draw_score),
-            ("tiles", px(80), self._draw_tiles),
-            ("tally", px(76), self._draw_tally),
-            ("timing", px(96), self._draw_timing),
-            ("status", px(88 + (26 if warn else 0)), self._draw_status),
+            ("score", px(112), self._draw_score),
+            ("tiles", px(158), self._draw_tiles),
+            ("tally", px(166), self._draw_tally),
+            ("timing", px(104), self._draw_timing),
+            ("status", px(48 + (48 if warn else 0)), self._draw_status),
         ]
-        min_gap = px(4)
-        for optional in ("tally", "timing", "tiles"):
+        min_gap = px(6)
+        for optional in ("timing", "tally"):
             if sum(h for _, h, _ in plan) + (len(plan) - 1) * min_gap <= self.panel.height:
                 break
             plan = [p for p in plan if p[0] != optional]
@@ -680,147 +687,191 @@ class PlayScreen(Screen):
         stats, px = self.judge.stats, self.px
         plan = self._panel_plan()
         spare = self.panel.height - sum(h for h, _ in plan)
-        gap = max(px(2), min(px(8), spare // max(1, len(plan) - 1)))
+        gap = max(px(2), min(px(24), spare // max(1, len(plan) - 1)))
         y = self.panel.top
         for height, draw in plan:
             draw(y, height, now, stats)
             y += height + gap
 
-    def _draw_song(self, y: int, height: int, now: float, stats: Stats) -> None:
-        """What the song is, where its busy parts are, where we are in it."""
-        screen, text, px = self.screen, self.text, self.px
-        inner = self._section(y, height, art.GOLD)
-        x, top = inner.left, inner.top
-        tx, tw = x, inner.width
-        banner = self._banner
-        if banner is not None:
-            screen.blit(banner, (x, top))
-            tx, tw = x + banner.get_width() + px(12), inner.width - banner.get_width() - px(12)
-        text.draw(screen, text.fit(self.chart.title, ui.TITLE, tw, True), ui.TITLE, (tx, top),
-                  theme.TEXT_GLOW, display=True)  # fmt: skip
-        if self.chart.artist:
-            text.draw(screen, text.fit(self.chart.artist, ui.CAPTION, tw), ui.CAPTION,
-                      (tx, top + px(36)), ui.TEXT_DIM)  # fmt: skip
-        my = top + max(px(66), (banner.get_height() + px(6)) if banner else 0)
-        t = max(now, 0.0)
-        progress = min(t / self.last_note_time, 1.0) if self.last_note_time > 0 else 1.0
-        map_w, map_h = self._map_ahead.get_size()
-        head = round(progress * (map_w - px(2)))
-        screen.blit(self._map_ahead, (x, my))
-        screen.blit(self._map_played, (x, my), pygame.Rect(0, 0, head, map_h))
-        pygame.draw.rect(screen, ui.TEXT, pygame.Rect(x + head, my - px(2), px(2), map_h + px(4)))
-        ry = my + map_h + px(6)
-        bpm = self.tempo_bpms[max(bisect_right(self.tempo_times, t) - 1, 0)]
-        w = text.tabular(screen, f"Bar {self._bar_number(t)}", ui.CAPTION, (x, ry))
-        bw = text.tabular(
-            screen, f"{bpm:.0f} BPM", ui.CAPTION, (inner.right, ry), ui.TEXT_DIM, "right"
-        )
-        si = bisect_right(self.section_times, t) - 1
-        if si >= 0:
-            room = inner.width - w - bw - px(32)
-            name = text.fit(self.chart.sections[si].name, ui.CAPTION, room)
-            text.draw(screen, name, ui.CAPTION, (x + w + px(16), ry), ui.ACCENT)
-        practice = self.practice.describe()
-        if practice:
-            text.draw(screen, text.fit(practice, ui.CAPTION, inner.width), ui.CAPTION,
-                      (x, ry + px(24)), ui.ACCENT)  # fmt: skip
-            if self.notice:
-                text.draw(screen, text.fit(self.notice, ui.CAPTION, inner.width), ui.CAPTION,
-                          (x, ry + px(46)), ui.OK)  # fmt: skip
-
     def _draw_score(self, y: int, height: int, now: float, stats: Stats) -> None:
-        """The score in big gold digits; the unused leading places in dim steel."""
-        inner = self._section(y, height)
-        chrome.label(self.screen, self.text, "SCORE", inner.topleft)
+        """The score in a black box; the unused leading places stay dim."""
+        px, inner = self.px, self._section(y, height, art.GOLD)
+        chrome.label(self.screen, self.text, "SCORE", (inner.left, inner.top))
+        well = pygame.Rect(
+            inner.left, inner.top + px(30), inner.width, inner.bottom - inner.top - px(30)
+        )
+        art.well(self.screen, well, self.text.scale)
         score = str(stats.score).rjust(SCORE_DIGITS, "0")
         lead = len(score) - len(str(stats.score)) if stats.score else len(score) - 1
-        ui.fancy(self.text, self.screen, score, ui.SCORE, (inner.right, inner.bottom + self.px(6)),
-                 anchor="bottomright", tabular=True, faint=lead)  # fmt: skip
+        ui.fancy(self.text, self.screen, score, 66, (well.centerx, well.centery), ui.CHROME_FILL,
+                 anchor="center", tabular=True, faint=lead, outline=ui.WELL)  # fmt: skip
 
     def _draw_tiles(self, y: int, height: int, now: float, stats: Stats) -> None:
-        """Accuracy and the best combo so far, side by side."""
-        px = self.px
-        half = (self.panel.width - px(8)) // 2
+        """Accuracy, then the best combo so far, each a big number in a black box."""
+        px, inner = self.px, self._section(y, height)
         judged = stats.perfect + stats.good + stats.miss
         accuracy = f"{stats.accuracy * 100:.1f}%" if judged else "--"
-        tiles = (
-            ("ACCURACY", accuracy, ui.CHROME_FILL),
-            ("MAX COMBO", str(stats.max_combo), ui.GOLD_FILL),
+        rows = (
+            ("ACCURACY", accuracy, ui.GOLD_FILL),
+            ("MAX COMBO", str(stats.max_combo), ui.CHROME_FILL),
         )
-        for i, (name, value, fill) in enumerate(tiles):
-            rect = pygame.Rect(self.panel.left + i * (half + px(8)), y, half, height)
-            inner = art.panel(
-                self.screen, rect, self.text.scale, frame=HUD_FRAME, cut=12, rivets=False
+        row_h = inner.height // 2
+        for i, (name, value, fill) in enumerate(rows):
+            top = inner.top + i * row_h
+            chrome.label(
+                self.screen, self.text, name, (inner.left, top + row_h // 2), anchor="midleft"
             )
-            inner = inner.inflate(-px(8), -px(8))
-            chrome.label(self.screen, self.text, name, inner.topleft)
-            ui.fancy(
-                self.text,
-                self.screen,
-                value,
-                ui.VALUE,
-                (inner.left, inner.bottom + px(4)),
-                fill,
-                "bottomleft",
-                outline=(8, 10, 24),
-                tabular=True,
-            )
+            well = pygame.Rect(inner.right - px(124), top + px(5), px(124), row_h - px(10))
+            art.well(self.screen, well, self.text.scale)
+            ui.fancy(self.text, self.screen, value, ui.VALUE, (well.right - px(10), well.centery),
+                     fill, "midright", outline=ui.WELL, tabular=True)  # fmt: skip
 
     def _draw_tally(self, y: int, height: int, now: float, stats: Stats) -> None:
-        """Judgement counts, two by two: the count sits right beside its name."""
+        """Judgement counts, a row each."""
         screen, text, px = self.screen, self.text, self.px
         inner = self._section(y, height)
-        rows = [
-            ("PERFECT", stats.perfect, Judgement.PERFECT),
-            ("GOOD", stats.good, Judgement.GOOD),
-            ("MISS", stats.miss, Judgement.MISS),
-            ("STRAY", stats.stray, Judgement.STRAY),
-        ]
-        col = inner.width // 2
+        rows = (
+            ("PERFECT", stats.perfect, Judgement.PERFECT), ("GOOD", stats.good, Judgement.GOOD),
+            ("MISS", stats.miss, Judgement.MISS), ("STRAY", stats.stray, Judgement.STRAY),
+        )  # fmt: skip
+        row_h = inner.height // len(rows)
         for i, (name, count, judgement) in enumerate(rows):
-            x = inner.left + (i % 2) * col
-            cy = inner.top + px(14) + (i // 2) * px(32)
-            text.draw(
-                screen,
-                name,
-                ui.CAPTION,
-                (x, cy),
-                ui.JUDGE_COLORS[judgement],
-                "midleft",
-                display=True,
-            )
-            text.tabular(
-                screen, str(count), ui.BODY, (x + col - px(16), cy - px(13)), align="right"
-            )
+            cy = inner.top + i * row_h + row_h // 2
+            color = ui.JUDGE_COLORS[judgement]
+            if i:
+                pygame.draw.line(screen, (84, 74, 236), (inner.left, cy - row_h // 2),
+                                 (inner.right, cy - row_h // 2), max(1, px(1)))  # fmt: skip
+            text.draw(screen, name, ui.BODY, (inner.left, cy), color, "midleft", display=True)
+            text.draw(screen, str(count), ui.BODY + 4, (inner.right, cy), ui.TEXT, "midright",
+                      display=True)  # fmt: skip
 
     def _draw_timing(self, y: int, height: int, now: float, stats: Stats) -> None:
         inner = self._section(y, height)
         ui.timing_meter(
-            self.screen, self.text, pygame.Rect(inner.left, inner.top, inner.width, inner.height),
-            tuple(self.deltas), self.config.windows.perfect_s, self.config.windows.good_s,
-            TIMING_HISTORY,
+            self.screen, self.text, inner, tuple(self.deltas), self.config.windows.perfect_s,
+            self.config.windows.good_s, TIMING_HISTORY, empty_caption="Timing shows here",
         )  # fmt: skip
 
     def _draw_status(self, y: int, height: int, now: float, stats: Stats) -> None:
-        """Input status and the controls that apply right now."""
+        """Whether the drums are connected, and a warning when there is no sound."""
         screen, text, px = self.screen, self.text, self.px
         inner = self._section(y, height)
-        x, cy = inner.left, inner.top + px(12)
+        cy = inner.top + px(13)
+        chrome.led(screen, text, (inner.left + px(8), cy), self.midi_connected)
+        status = text.fit(self.midi_status, ui.CAPTION, inner.width - px(26))
+        text.draw(screen, status, ui.CAPTION, (inner.left + px(24), cy), ui.TEXT, "midleft")
         if (self.config.metronome or self.has_music) and self.audio is None:
-            warning = text.fit("No audio device found, so there is no click or music", ui.CAPTION,
-                               inner.width)  # fmt: skip
-            text.draw(screen, warning, ui.CAPTION, (x, cy), ui.WARN, "midleft")
-            cy += px(28)
-        chrome.led(screen, text, (x + px(8), cy), self.midi_connected)
-        status = text.fit(self.midi_status, ui.CAPTION + 2, inner.width - px(26))
-        text.draw(screen, status, ui.CAPTION + 2, (x + px(24), cy), ui.TEXT, "midleft")
+            for line in chrome.wrap("No audio device, so no click or music", text.font(ui.CAPTION),
+                                    inner.width)[:2]:  # fmt: skip
+                cy += px(24)
+                text.draw(screen, line, ui.CAPTION, (inner.left, cy), ui.WARN, "midleft")
+
+    # the song: its map beside the lanes, what it is on the right
+
+    def _draw_song_map(self, now: float) -> None:
+        screen, text, px = self.screen, self.text, self.px
+        art.panel(screen, self.map_rect, text.scale, cut=8)
+        track = self._map_track()
+        art.well(screen, track.inflate(px(4), px(4)), text.scale)
+        cx = self.map_rect.centerx
+        text.draw(
+            screen, "END", ui.CAPTION, (cx, self.map_rect.top + px(18)), ui.TEXT_DIM, "center"
+        )
+        text.draw(screen, "START", ui.CAPTION, (cx, self.map_rect.bottom - px(17)), ui.TEXT_DIM,
+                  "center")  # fmt: skip
+        t = max(now, 0.0)
+        progress = min(t / self.last_note_time, 1.0) if self.last_note_time > 0 else 1.0
+        head = round((1 - progress) * track.h)  # rows from here down have been played
+        screen.blit(self._map_ahead, track)
+        screen.blit(self._map_played, (track.left, track.top + head),
+                    pygame.Rect(0, head, track.w, track.h - head))  # fmt: skip
+        y, a = track.top + head, px(8)
+        pygame.draw.rect(screen, ui.TEXT, pygame.Rect(track.left, y - px(1), track.w, px(3)))
+        left = self.map_rect.left
+        pygame.draw.polygon(screen, theme.YELLOW, [(left - px(4), y - a), (left + px(8), y),
+                                                   (left - px(4), y + a)])  # fmt: skip
+
+    def _draw_side(self, now: float) -> None:
+        """The song on a white card, practice notes, the mascot and the keys."""
+        px, r = self.px, self.side
+        y = self._draw_song(r.top, now) + px(12)
+        practice = self.practice.describe()
+        if practice:
+            box = pygame.Rect(r.left, y, r.w, px(72 if self.notice else 44))
+            inner = art.panel(self.screen, box, self.text.scale, HUD_FRAME, accent=art.GREEN)
+            self.text.draw(self.screen, self.text.fit(practice, ui.CAPTION, inner.w), ui.CAPTION,
+                           (inner.left, inner.top + px(4)), ui.TEXT)  # fmt: skip
+            if self.notice:
+                self.text.draw(self.screen, self.text.fit(self.notice, ui.CAPTION, inner.w),
+                               ui.CAPTION, (inner.left, inner.top + px(30)), ui.OK)  # fmt: skip
+            y = box.bottom + px(12)
+        foot = self._draw_keys()
+        window = art.mascot_window(r.w, foot - px(12) - y, round(self.text.scale, 3), 44)
+        if window is not None and foot - y > px(160):
+            self.screen.blit(window, (r.left, y))
+
+    def _draw_keys(self) -> int:
+        """The controls that apply right now, at the foot of the column. Returns their top."""
+        text, px, r = self.text, self.px, self.side
         if self.finished:
             hints = "Backspace retry    Esc quit"
         elif self.clock.paused:
             hints = "Enter resume    Backspace restart    Esc quit"
         else:
             hints = "Esc pause    Backspace restart    F11 fullscreen"
-        chrome.key_hints_block(screen, text, hints, (x, cy + px(32)), inner.width, px(32))
+        lines = len(chrome.hint_lines(text, hints, r.w - px(24))) if chrome.hints_visible() else 1
+        box = pygame.Rect(r.left, r.bottom - lines * px(32) - px(14), r.w, lines * px(32) + px(14))
+        art.plate(self.screen, box, text.scale)
+        chrome.key_hints_block(self.screen, text, hints, (box.left + px(12), box.top + px(23)),
+                               box.w - px(24), px(32))  # fmt: skip
+        return box.top
+
+    def _draw_song(self, y: int, now: float) -> int:
+        """What is playing: jacket, title, artist, then the bar, the section and
+        the tempo. Returns the card's bottom."""
+        screen, text, px = self.screen, self.text, self.px
+        card = pygame.Rect(self.side.left, y, self.side.w, px(BANNER_SIDE + 20))
+        art.card(screen, card, text.scale)
+        slot = pygame.Rect(card.left + px(10), card.top + px(10), px(BANNER_SIDE), px(BANNER_SIDE))
+        if self._banner is not None:
+            screen.blit(self._banner, self._banner.get_rect(center=slot.center))
+        else:  # no jacket: a tile with the title's first letter
+            pygame.draw.rect(screen, art.ORANGE, slot)
+            pygame.draw.rect(screen, theme.COBALT, (slot.left, slot.centery, slot.w, slot.h // 2))
+            initial = (self.chart.title.strip()[:1] or "?").upper()
+            ui.fancy(text, screen, initial, 110, slot.center, ui.CHROME_FILL, "center")
+        x = slot.right + px(12)
+        room = card.right - px(12) - x
+        size = ui.BODY + 2
+        lines = chrome.wrap(self.chart.title, text.font_for(self.chart.title, size, True), room)
+        if len(lines) > 2:
+            lines = [lines[0], " ".join(lines[1:])]
+        ty = card.top + px(24)
+        for line in lines:
+            text.draw(screen, text.fit(line, size, room, True), size, (x, ty), ui.INK, "midleft",
+                      display=True)  # fmt: skip
+            ty += px(26)
+        if self.chart.artist:
+            text.draw(screen, text.fit(self.chart.artist, ui.CAPTION, room), ui.CAPTION, (x, ty),
+                      ui.INK_DIM, "midleft")  # fmt: skip
+        strip = pygame.Rect(card.left, card.bottom + px(6), card.w, px(34))
+        art.plate(screen, strip, text.scale)
+        t = max(now, 0.0)
+        bpm = self.tempo_bpms[max(bisect_right(self.tempo_times, t) - 1, 0)]
+        ry = strip.top + px(6)
+        w = text.tabular(
+            screen, f"Bar {self._bar_number(t)}", ui.CAPTION, (strip.left + px(12), ry)
+        )
+        tempo = f"{bpm:.0f} BPM"
+        bw = text.tabular(screen, tempo, ui.CAPTION, (strip.right - px(12), ry), ui.LABEL,
+                          "right")  # fmt: skip
+        si = bisect_right(self.section_times, t) - 1
+        if si >= 0:
+            space = strip.w - w - bw - px(48)
+            if space > px(30):
+                name = text.fit(self.chart.sections[si].name, ui.CAPTION, space)
+                text.draw(screen, name, ui.CAPTION, (strip.left + px(24) + w, ry), ui.ACCENT)
+        return strip.bottom
 
     def _highway_point(self, fraction: float) -> tuple[int, int]:
         hw = self.highway
@@ -830,26 +881,25 @@ class PlayScreen(Screen):
         """Count the clicks as they sound: 1, 2, 3, 4."""
         counted = sum(1 for t in self.count_in if t <= now + 0.02)
         center = self._highway_point(0.42)
-        if counted:
-            self.screen.blit(self._count_disc, self._count_disc.get_rect(center=center))
-            ui.fancy(
-                self.text,
-                self.screen,
-                str(counted),
-                ui.DISPLAY,
-                (center[0], center[1] + self.px(4)),
-                anchor="center",
-            )
-        else:
-            ui.fancy(self.text, self.screen, "GET READY", ui.VALUE + 12, center, anchor="center",
-                     glow=(255, 150, 40))  # fmt: skip
+        words = str(counted) if counted else "READY"
+        band = pygame.Rect(0, 0, self.highway.rect.width - self.px(16), self.px(150))
+        band.center = center
+        art.button(
+            self.screen, band, art.ORANGE if counted else art.BLUE, self.text.scale, True, 40
+        )
+        size = ui.DISPLAY + 40 if counted else 110
+        ui.fancy(self.text, self.screen, words, size, center, ui.CHROME_FILL, "center")
+
+    def _overlay_w(self) -> int:
+        return min(self.px(720), self.screen.get_width() - self.px(60))
 
     def _overlay_card(self, height: int) -> pygame.Rect:
-        """Dim the highway and put a steel card over it. Returns the card's inset."""
-        self.screen.blit(self._shade, self.highway.rect.topleft)
+        """Dim everything and put a panel over the lanes. Returns its content area."""
+        self.screen.blit(self._shade, (0, 0))
         cx, cy = self._highway_point(0.42)
-        card = pygame.Rect(0, 0, self.highway.rect.width - self.px(16), height)
+        card = pygame.Rect(0, 0, self._overlay_w(), height)
         card.center = (cx, cy)
+        card.clamp_ip(self.screen.get_rect())
         return art.panel(self.screen, card, self.text.scale, accent=art.GOLD)
 
     def _draw_preparing(self) -> None:
@@ -878,7 +928,7 @@ class PlayScreen(Screen):
             "[ ] speed    1 2 loop start and end    3 clear loop    T speed trainer"
             + ("    W weak spot" if self._weak else ""),
         )
-        width = self.highway.rect.width - px(80)
+        width = self._overlay_w() - px(60)
         count = sum(len(chrome.hint_lines(text, line, width)) for line in lines)
         inner = self._overlay_card(px(150) + count * px(36))
         ui.fancy(
@@ -888,7 +938,6 @@ class PlayScreen(Screen):
             ui.SCORE,
             (inner.centerx, inner.top + px(60)),
             anchor="center",
-            glow=(255, 150, 40),
         )
         y = inner.top + px(128)
         for line in lines:

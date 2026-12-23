@@ -165,16 +165,14 @@ def test_cards_tabs_and_buttons_draw_in_every_state(pg):
         thumb=thumb,
         diff_label="Hard",
         diff_index=2,
-        stars_lit=7,
         cleared=True,
-        now=1.0,
     )
-    for lit in (0.0, 0.5, 1.0):
-        song_view_kwargs = {**base, "lit": lit}
+    for chosen in (False, True):
+        song_view_kwargs = {**base, "chosen": chosen}
         song_view.draw_card(
             surf, text, pg.Rect(20, 20, 700, 72), title="A title", **song_view_kwargs
         )
-    # no stars, no artist, no art, a very long title, CJK
+    # no artist, no art, a very long title, CJK
     song_view.draw_card(
         surf,
         text,
@@ -184,10 +182,8 @@ def test_cards_tabs_and_buttons_draw_in_every_state(pg):
         thumb=None,
         diff_label="Demo",
         diff_index=0,
-        stars_lit=None,
         cleared=False,
-        lit=1.0,
-        now=0.0,
+        chosen=True,
     )
     song_view.draw_card(
         surf,
@@ -198,15 +194,14 @@ def test_cards_tabs_and_buttons_draw_in_every_state(pg):
         thumb=None,
         diff_label="Extreme",
         diff_index=7,
-        stars_lit=0,
         cleared=False,
-        lit=0.2,
-        now=0.5,
+        chosen=False,
     )
     for active in (True, False):
-        song_view.draw_tab(
-            surf, text, pg.Rect(20, 300, 120, 40), "Extreme", song_view.diff_color(3), active
-        )
+        song_view.draw_difficulty(
+            surf, text, pg.Rect(40, 300, 420, 46), "Extreme", song_view.diff_color(3), active, 90,
+            "S  98.1%" if active else "",
+        )  # fmt: skip
     for query in ("", "a long search that has to be shortened to fit " * 3):
         song_view.draw_search(
             surf,
@@ -217,7 +212,9 @@ def test_cards_tabs_and_buttons_draw_in_every_state(pg):
             "3 / 9",
             0.1 if query else 0.6,
         )
-    song_view.draw_sort(surf, text, pg.Rect(440, 360, 220, 44), "Artist")
+    tabs = song_view.draw_sort(surf, text, pg.Rect(440, 360, 420, 36), "Artist")
+    assert set(tabs) == {"Title", "Artist", "BPM", "Best", "Tab"}
+    assert tabs["Title"].left < tabs["Artist"].left < tabs["BPM"].left < tabs["Tab"].left
     song_view.draw_start(surf, text, pg.Rect(600, 420, 250, 70), 0.3)
     assert song_view.diff_color(0) == song_view.diff_color(
         len(song_view.DIFF_COLORS)
@@ -229,8 +226,7 @@ def test_cards_tabs_and_buttons_draw_in_every_state(pg):
     assert song_view.diff_color(1, "Something else") == song_view.diff_color(1)
     assert song_view.level_text(71) == "7.1" and song_view.level_text(None) == "--"
     song_view.draw_card(surf, text, pg.Rect(20, 20, 260, 40), title="Tiny", artist="A",
-                        thumb=None, diff_label="Easy", diff_index=0, stars_lit=4, cleared=True,
-                        lit=1.0, now=0.0, level=30)  # fmt: skip
-    song_view.draw_tab(surf, text, pg.Rect(20, 300, 120, 56), "Normal", art.BLUE, True, 48)
+                        thumb=None, diff_label="Easy", diff_index=0, cleared=True, chosen=True, level=30)  # fmt: skip
+    song_view.level_box(surf, text, pg.Rect(20, 300, 120, 70), 48, art.BLUE, 60, "NORMAL")
     for letter in ("S", "A", "-"):
         song_view.draw_medal(surf, text, (100, 100), 90, letter)

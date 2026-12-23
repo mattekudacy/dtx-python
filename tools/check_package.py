@@ -10,6 +10,7 @@ from importlib import resources
 REQUIRED = [
     "data/default.toml",
     "data/fonts/BarlowSemiCondensed-Bold.ttf",
+    "data/fonts/Kanit-BlackItalic.ttf",
     "assets/mascot.webp",
     "assets/music/beyond_the_high_score.mp3",
     "assets/voice/drumfreaks.mp3",

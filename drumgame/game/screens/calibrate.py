@@ -156,7 +156,7 @@ class CalibrateScreen(Screen):
         return median * 1000, len(deltas)
 
     def arrange(self) -> None:
-        self.backdrop = theme.Backdrop(self.screen.get_size(), dim=0.3)
+        self.backdrop = theme.Backdrop(self.screen.get_size(), calm=True)
 
     def _hints(self) -> str:
         if self.result is None:
@@ -187,7 +187,7 @@ class CalibrateScreen(Screen):
         panel = pygame.Rect(0, center[1] + d // 2 + px(12), min(px(720), content.width), px(118))
         panel.centerx = w // 2
         panel.bottom = min(panel.bottom, content.bottom)
-        inner = art.panel(screen, panel, text.scale, frame=9, cut=14, rivets=False)
+        inner = art.panel(screen, panel, text.scale, accent=art.GOLD)
         if self.result is None:
             self._draw_progress(now, center, inner)
         else:
@@ -202,14 +202,14 @@ class CalibrateScreen(Screen):
                            anchor="midbottom")  # fmt: skip
 
     def _draw_pulse(self, now: float, center: tuple[int, int], d: int) -> None:
-        """A steel drum head that flashes on every click."""
+        """A cymbal that flashes on every click."""
         i = bisect_right(self.click_times, now) - 1
         k = 0.0
         if i >= 0 and self.result is None:
             k = 1.0 - ui.ease_out((now - self.click_times[i]) / PULSE_S)
         rim = art.medal_surface(d, art.STEEL, round(self.text.scale, 3))
         self.screen.blit(rim, rim.get_rect(center=center))
-        head = round(d * 0.4)
+        head = round(d * 0.32)
         pygame.draw.circle(self.screen, ui.mix(ui.LANE_BASE, theme.CYAN, 0.85 * k), center, head)
         if k > 0:
             glow = art.glow_surface(d, theme.CYAN, 1.0)

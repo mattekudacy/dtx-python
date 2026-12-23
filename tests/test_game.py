@@ -1,3 +1,4 @@
+import itertools
 from array import array
 
 import pytest
@@ -222,10 +223,12 @@ def test_layout_scales_and_stays_on_screen(monkeypatch, tmp_path, size):
         w, h = size
         screen_rect = pygame.Rect(0, 0, w, h)
         assert play.text.scale == pytest.approx(min(w / 1280, h / 720))
-        for rect in (play.gauge_rect, play.highway.rect, play.panel):
+        for rect in (play.gauge_rect, play.highway.rect, play.panel, play.map_rect, play.side):
             assert screen_rect.contains(rect), rect
-        assert play.gauge_rect.right <= play.highway.rect.left <= play.highway.rect.right
-        assert play.highway.rect.right <= play.panel.left
+        # score column, lanes, song map, song column, left to right without touching
+        columns = (play.panel, play.highway.rect, play.map_rect, play.side)
+        assert all(a.right < b.left for a, b in itertools.pairwise(columns))
+        assert play.gauge_rect.top > play.highway.hit_y  # the gauge lies under the lanes
         play.start()
         play.draw(1.0, 0.0)  # every drawing path runs without error at this size
         play.finished = True
@@ -351,7 +354,7 @@ def test_play_screen_draws_a_banner_and_ignores_a_broken_one(monkeypatch, tmp_pa
             if expect_banner:
                 side = screen._banner.get_height()
                 assert screen._banner.get_width() <= side + 2  # square-ish source stays in its box
-                x, y = screen.panel.left + 4, screen.panel.top + screen.px(60 + 74) + 4
-                assert screen.screen.get_at((x, y))[:3] != (10, 11, 16)  # painted, not background
+                x, y = screen.side.left + screen.px(40), screen.side.top + screen.px(40)
+                assert screen.screen.get_at((x, y))[:3] == pytest.approx((200, 30, 60), abs=3)
     finally:
         pygame.quit()

@@ -13,9 +13,9 @@ the maths.
 | | |
 |---|---|
 | ![Song selection](docs/img/songs.png) | ![Results](docs/img/results.png) |
-| Song select: jacket art, difficulty tabs with levels, stars, CLEAR badges, best scores, search and sort | Results: grade medal, score, tally, timing histogram, each drum with its icon, where you missed |
+| Song select: jacket art, the difficulty stack with levels, CLEAR flags, best scores, search and sort tabs | Results: grade cymbal, score, tally, timing histogram, each drum with its icon, where you missed |
 | ![Main menu](docs/img/menu.png) | ![Training](docs/img/training.png) |
-| The main menu on the concert stage | Training: practise, speed trainer, weak spots, warm-ups |
+| The main menu | Training: practise, speed trainer, weak spots, warm-ups |
 | ![Paused](docs/img/pause.png) | ![Settings](docs/img/settings.png) |
 | Paused, with every practice key | Settings, with help for the chosen row |
 
@@ -35,10 +35,11 @@ copyrighted charts are in the repository.)
 - A results screen that shows how early or late you play, per drum and per bar.
 - Hit sounds for keyboard players, volumes, a settings screen, and a diagnostics
   overlay (`F3`) that shows frame times, input delay and clock error.
-- An anime arcade look: a concert stage with sweeping spotlights and a crowd,
-  brushed-steel panels, glossy buttons, gold display type, and a perspective
-  highway with drum icons under the hit line. The art is hand-written SVG,
-  drawn by pygame.
+- An arcade look in the spirit of GITADORA and DTXMania: a flowing marbled
+  backdrop in cobalt, orange and yellow, white song cards, heavy italic type,
+  and a flat highway where notes fall straight down onto a yellow line, with
+  footprints on the pedal notes, cymbal shapes on the cymbal notes and the kit
+  glowing underneath. All of it is drawn by the game (SVG and numpy).
 
 Not built yet: see [ROADMAP.md](ROADMAP.md).
 
@@ -103,14 +104,16 @@ crash, `;` ride. `Esc` or `Enter` pauses, `Esc` again quits, `Backspace`
 restarts, `F11` switches fullscreen, `F3` shows the diagnostics overlay.
 
 The window can be resized and the whole screen scales to fit it. The gauge
-beside the highway fills on hits and drains on misses; it is a display of
-recent form, and the song always plays to the end.
+along the foot of the highway fills on hits and drains on misses; it is a
+display of recent form, and the song always plays to the end.
 
-On screen, left to right: a gauge of recent form, the highway, and an info
-panel. Judgements appear in the lane you hit (with EARLY or LATE on a "good"),
-the combo counter sits behind the notes, the song map shows where the busy
-parts and section starts are, and the timing meter in the panel shows your recent hits on an early-to-late scale with their average, which is
-the number to watch when calibrating.
+On screen, left to right: the score column (score, accuracy, best combo, the
+judgement counts and the timing meter), the highway, the song map, and the
+song itself. Judgements appear in the lane you hit (with EARLY or LATE on a
+"good"), and the combo counter sits behind the notes. The song map stands on
+end, start at the bottom: longer rows are busier moments, and the ticks are
+section starts. The timing meter shows your recent hits on an early-to-late
+scale with their average, which is the number to watch when calibrating.
 
 Keyboard hits are timestamped once per frame, so they are less precise than
 MIDI hits, which are stamped on arrival in the rtmidi callback thread. Do not
@@ -154,7 +157,7 @@ python tools/send_test_notes.py --port drumgame
 
 ## The menus
 
-`drumgame` with no chart opens the main menu, on a concert stage. Up and
+`drumgame` with no chart opens the main menu. Up and
 Down choose, Enter opens, Esc goes back (and quits from the main menu).
 
 **The mouse works everywhere.** The cursor is a pair of drumsticks that sheds
@@ -218,14 +221,14 @@ or a click starts at once, Esc or right-click goes back to the list.
 
 `drumgame` with no chart opens a menu of everything under `songs/` (or the folder
 given with `--songs DIR`), with the built-in rock beat always at the top. The
-chosen song's jacket picture stands on the left with its title, artist, BPM and
-your best score on each difficulty. On the right is a fan of song cards; the chosen
-one slides out and glows, and START is Enter.
+chosen song's jacket stands on the left with its BPM and your best score, and
+its difficulties stacked below, hardest on top. On the right is the list on
+white cards; the chosen one slides out in an orange frame, and START is Enter.
 
 | Key | Does |
 |---|---|
 | Up, Down | choose a song (Page Up and Page Down jump six, Home and End the ends) |
-| Left, Right | choose its difficulty (the tabs above the list) |
+| Left, Right | choose its difficulty (the stack under the jacket) |
 | letters | search titles and artists; every word you type must match |
 | Backspace | delete a letter of the search |
 | Tab | change the sort: title, artist, BPM, or best score |
@@ -233,9 +236,10 @@ one slides out and glows, and START is Enter.
 | F11 | fullscreen |
 | Esc | clear the search, and with none, go back to the main menu |
 
-Each card shows the difficulty you have chosen for that song with up to ten stars,
+Each card shows the level of the difficulty you have chosen for that song. The
+details screen before a song adds up to ten stars,
 read from the chart's `#DLEVEL`, which runs 0 to 100: 54 shows five stars,
-and halves round up, so 25 shows three. A yellow CLEAR badge marks a song you
+and halves round up, so 25 shows three. A green CLEAR flag marks a song you
 have finished on any difficulty. Charts with no `#DLEVEL` show no stars.
 
 The library is read from the files' headers, so a large collection opens quickly.
@@ -529,11 +533,13 @@ MIDI and audio for the whole session.
 
 ## Art
 
-Everything you see is drawn from hand-written SVG in `drumgame/assets/svg/`
-(the stage's truss and crowd, the drum, cymbal, hi-hat and pedal icons, the
-emblem and the drummer) plus SVG built in code from templates in
-`drumgame/game/art.py` (steel panels, glossy buttons, medals, badges, stars,
-key caps) and `drumgame/game/theme.py` (the sky and the spotlight beams).
+Apart from the mascot picture, everything you see is drawn by the game: SVG
+files in `drumgame/assets/svg/` (the drum, cymbal, hi-hat and pedal icons, the
+emblem, the drumsticks), SVG built in code from templates in
+`drumgame/game/art.py` (panels, cards, slanted buttons, cymbal medals, stars,
+key caps) and `drumgame/game/highway.py` (lanes, notes, footprints, pads).
+The marbled backdrop in `drumgame/game/theme.py` is one numpy field in an 8-bit
+picture; rotating its palette makes the paint flow for the cost of one blit.
 pygame's own SVG loader (`pygame.image.load_sized_svg`) renders each at the
 exact size it is needed; `drumgame/game/svg.py` caches the results, so a frame
 is only blits.
@@ -546,14 +552,15 @@ Icons are painted in key colours (`#ff00ff`, with `#ff80ff` for highlights and
 `#800080` for shadows) that the game swaps for each lane's colour. `uv run
 pytest tests/test_art.py` checks that every asset still loads.
 
-The play screen keeps its timing maths flat (`Highway.y_at`): the perspective
-is a projection on top, so a note still reaches the hit line exactly at its
-time.
+Notes move at a steady speed (`Highway.y_at`), and the middle of a note's bar
+reaches the hit line exactly at its time.
 
 ## Credits
 
-The interface is set in Barlow Semi Condensed by Jeremy Tribby, bundled under
-the SIL Open Font License (see `drumgame/data/fonts/OFL.txt`).
+The interface is set in Barlow Semi Condensed by Jeremy Tribby and, for titles
+and big numbers, Kanit by Cadson Demak. Both are bundled under the SIL Open
+Font License (`OFL.txt` and `OFL-Kanit.txt` in `drumgame/data/fonts/`). The look
+takes after Konami's GITADORA and DTXManiaNX; none of their artwork is used.
 
 ## Development
 

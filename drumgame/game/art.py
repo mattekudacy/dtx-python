@@ -1,8 +1,11 @@
 """The art kit: SVG templates for the pieces that come in many sizes or colours
-(steel panels, glossy buttons, medals, stars, level tiles, key caps), and blit
-helpers that rasterise each at the exact size drawn, once.
+(indigo panels, white cards, slanted buttons, cymbal medals, stars, key caps),
+and blit helpers that rasterise each at the exact size drawn, once.
 
-Fixed artwork (drum icons, the crowd, the truss) lives as plain SVG files in
+The style is screen-printed pop art: flat colour, hard edges, thin bright
+lines and a contour-line motif, over the marbled backdrop in theme.py.
+
+Fixed artwork (drum icons, the emblem) lives as plain SVG files in
 drumgame/assets/svg/. Everything here is ordinary SVG text, so a template's
 output can be saved and opened in any SVG editor (see `tools/` in the README).
 All coordinates are screen pixels: a template is built for one size.
@@ -27,14 +30,13 @@ Point = tuple[float, float]
 WHITE: Color = (255, 255, 255)
 BLACK: Color = (0, 0, 0)
 
-# Glossy button colours, as on the arcade references.
-GOLD: Color = (255, 190, 40)
-BLUE: Color = (40, 140, 255)
-ORANGE: Color = (255, 120, 30)
-RED: Color = (235, 45, 60)
-GREEN: Color = (50, 200, 80)
-PURPLE: Color = (170, 70, 245)
-STEEL: Color = (120, 130, 148)
+GOLD: Color = (255, 210, 0)
+BLUE: Color = (20, 128, 255)
+ORANGE: Color = (255, 84, 24)
+RED: Color = (236, 22, 76)
+GREEN: Color = (0, 178, 92)
+PURPLE: Color = (168, 40, 232)
+STEEL: Color = (104, 110, 168)
 BUTTON_COLORS: dict[str, Color] = {
     "gold": GOLD,
     "blue": BLUE,
@@ -45,9 +47,11 @@ BUTTON_COLORS: dict[str, Color] = {
     "steel": STEEL,
 }
 
-FRAME = 13  # steel panel frame width, design pixels
-INSET: Color = (9, 13, 26)  # the dark glass that text sits on
-INSET_EDGE: Color = (70, 110, 170)
+FRAME = 8  # room between a panel's edge and its content, design pixels
+INDIGO: Color = (46, 30, 206)  # the panels, top and bottom
+INDIGO_DEEP: Color = (26, 14, 134)
+EDGE: Color = (140, 150, 255)  # their thin bright outline
+INK: Color = (20, 14, 92)  # lines and text on white
 
 
 # -- colour helpers -------------------------------------------------------------
@@ -197,108 +201,48 @@ def inset_points(points: list[Point], d: float) -> list[Point]:
     return out
 
 
-def steel_stops(light: float = 0.0) -> list[tuple[float, Color, float]]:
-    """Brushed steel along a diagonal: bands of light and dark."""
-    base = [
-        (0.00, (226, 231, 238)),
-        (0.18, (150, 158, 170)),
-        (0.34, (205, 211, 220)),
-        (0.52, (118, 126, 139)),
-        (0.70, (178, 185, 196)),
-        (1.00, (104, 112, 125)),
-    ]
-    return [(o, shade(c, light), 1.0) for o, c in base]
-
-
-def rivet(cx: float, cy: float, r: float, gid: str) -> tuple[str, str]:
-    """A domed rivet: (defs, body)."""
-    defs = radial(
-        gid,
-        cx - r * 0.35,
-        cy - r * 0.35,
-        r * 1.6,
-        [(0, (255, 255, 255), 1), (0.35, (190, 196, 206), 1), (1, (70, 76, 88), 1)],
-    )
-    body = (
-        f'<circle cx="{cx:.2f}" cy="{cy + r * 0.25:.2f}" r="{r:.2f}" fill="#000" opacity="0.45"/>'
-        f'<circle cx="{cx:.2f}" cy="{cy:.2f}" r="{r:.2f}" fill="url(#{gid})" stroke="#2a2e38" '
-        f'stroke-width="{max(0.6, r * 0.18):.2f}"/>'
-    )
-    return defs, body
+def ink_on(color: Color) -> Color:
+    """White or dark ink, whichever reads better on `color`."""
+    return WHITE if contrast(WHITE, color) >= 2.4 else INK
 
 
 # -- templates ------------------------------------------------------------------
 
 
-def steel_panel_svg(
-    w: int,
-    h: int,
-    s: float = 1.0,
-    frame: float = FRAME,
-    cut: float = 18,
-    accent: Color | None = None,
-    inset_alpha: float = 0.9,
-    rivets: bool = True,
-) -> str:
-    """A brushed-steel frame with chamfered corners, rivets and a dark glass
-    inset for text. `frame`, `cut` are design pixels; `s` scales them."""
-    f, c, lw = max(3.0, frame * s), max(4.0, cut * s), max(1.0, 1.4 * s)
-    outer = chamfer(0.5, 0.5, w - 0.5, h - 0.5, c, c * 0.45)
-    inner = inset_points(outer, f)
-    defs = linear("steel", 0, 0, w * 0.6 + h * 0.4, h, steel_stops())
-    defs += linear(
-        "glass",
-        0,
-        0,
-        0,
-        h,
-        [(0, (20, 28, 50), inset_alpha), (0.5, INSET, inset_alpha), (1, (6, 9, 20), inset_alpha)],
+def contour_lines(w: float, h: float, lw: float, color: Color, opacity: float) -> str:
+    """The kit's motif: a few nested curves in the bottom-right corner, like the
+    edges of the marbling carried on over a flat surface."""
+    out = ""
+    reach = min(w, h * 2.4)
+    for i in range(4):
+        d = reach * (0.86 - 0.19 * i)
+        x0, y1 = w - d, h - d * h / reach
+        out += (
+            f'<path d="M {x0:.1f} {h - lw:.1f} C {x0 + d * 0.45:.1f} {h - lw:.1f} '
+            f"{x0 + d * 0.3:.1f} {y1 + h * 0.08:.1f} {w - lw:.1f} {y1:.1f}" + '"/>'
+        )
+    return (
+        f'<g fill="none" stroke="{hexc(color)}" stroke-width="{lw * 2.2:.2f}" '
+        f'opacity="{opacity:.3f}">{out}</g>'
     )
-    body = poly(outer, "url(#steel)", "#15181f", lw)
-    # bevel: a bright line just inside the top-left edges, a dark one bottom-right
-    bev = inset_points(outer, lw * 1.2)
-    body += (
-        f'<polyline points="{pts([bev[6], bev[7], bev[0], bev[1]])}" fill="none" '
-        f'stroke="#ffffff" stroke-width="{lw:.2f}" opacity="0.75"/>'
-    )
-    body += (
-        f'<polyline points="{pts([bev[2], bev[3], bev[4], bev[5]])}" fill="none" '
-        f'stroke="#3a404c" stroke-width="{lw:.2f}" opacity="0.8"/>'
-    )
-    # a groove running round the middle of the frame
-    body += poly(inset_points(outer, f * 0.42), "none", "#4a515e", lw * 0.9, 0.7)
-    body += poly(inset_points(outer, f * 0.42 + lw), "none", "#f4f7fb", lw * 0.7, 0.45)
-    # the inset: a dark rim (the frame's inner wall) and the glass
-    body += poly(inset_points(outer, f - lw * 1.5), "#1b1f29", "#59606e", lw * 0.8)
-    body += poly(inner, "url(#glass)", "#03050a", lw * 1.2)
-    glass_hi = inset_points(inner, lw * 1.4)
-    body += (
-        f'<polyline points="{pts([glass_hi[7], glass_hi[0], glass_hi[1]])}" fill="none" '
-        f'stroke="{hexc(INSET_EDGE)}" stroke-width="{lw * 0.8:.2f}" opacity="0.55"/>'
-    )
+
+
+def panel_svg(w: int, h: int, s: float = 1.0, cut: float = 14, accent: Color | None = None) -> str:
+    """An indigo panel for white text: a cut top-left corner, contour lines, a
+    thin bright edge and, with `accent`, a solid stripe along the top."""
+    lw, c = max(1.0, 1.6 * s), max(3.0, cut * s)
+    e = lw / 2
+    outer: list[Point] = [(e + c, e), (w - e, e), (w - e, h - e), (e, h - e), (e, e + c)]
+    defs = linear("p", 0, 0, 0, h, [(0, INDIGO, 1), (1, INDIGO_DEEP, 1)])
+    body = poly(outer, "url(#p)")
+    body += contour_lines(w, h, lw, (104, 88, 255), 0.28)
     if accent is not None:
-        a0, a1 = inner[0], inner[1]
-        y = a0[1] + lw * 1.8
-        for width, op in ((lw * 5, 0.18), (lw * 2.6, 0.35), (lw * 1.3, 1.0)):
-            body += (
-                f'<line x1="{a0[0] + lw * 2:.2f}" y1="{y:.2f}" x2="{a1[0] - lw * 2:.2f}" '
-                f'y2="{y:.2f}" stroke="{hexc(accent)}" stroke-width="{width:.2f}" '
-                f'stroke-linecap="round" opacity="{op}"/>'
-            )
-    if rivets and w > 6 * f and h > 4 * f:
-        r = max(1.6, f * 0.22)
-        spots = [
-            (c * 0.55 + f * 0.9, f * 0.5),
-            (w - f * 0.5, c * 0.45 + f * 0.6),
-            (f * 0.5, h - c * 0.45 - f * 0.6),
-            (w - c * 0.55 - f * 0.9, h - f * 0.5),
-        ]
-        if w > 30 * f:
-            spots += [(w / 2, f * 0.5), (w / 2, h - f * 0.5)]
-        for i, (x, y) in enumerate(spots):
-            d, b = rivet(x, y, r, f"rv{i}")
-            defs += d
-            body += b
+        t = max(3.0, 6 * s)
+        body += poly([(e + c, e), (w - e, e), (w - e, e + t), (e + c - t, e + t)], hexc(accent))
+    body += poly(outer, "none", hexc(EDGE), lw)
+    # a white tick in the cut corner
+    k = c * 0.62
+    body += poly([(0, 0), (k, 0), (0, k)], "#ffffff")
     return doc(w, h, body, defs)
 
 
@@ -306,29 +250,53 @@ def plate_svg(
     w: int,
     h: int,
     s: float = 1.0,
-    edge: Color = INSET_EDGE,
-    alpha: float = 0.88,
-    cut: float = 10,
+    edge: Color = EDGE,
+    alpha: float = 0.94,
+    cut: float = 8,
     lit: float = 0.0,
 ) -> str:
-    """A small dark glass plate with a thin steel edge, for fields and tiles that
-    sit inside panels or on the stage (search box, timing tiles)."""
-    lw = max(1.0, 1.5 * s)
-    c = max(2.0, cut * s)
-    outer = chamfer(lw, lw, w - lw, h - lw, c, c * 0.5)
-    defs = linear("g", 0, 0, 0, h, [(0, (24, 32, 56), alpha), (1, (6, 9, 20), alpha)])
-    defs += linear("e", 0, 0, w, h, steel_stops(-0.1))
-    body = ""
-    if lit > 0:
-        for width, op in ((lw * 6, 0.12), (lw * 3.5, 0.22)):
-            body += poly(outer, "none", hexc(edge), width, op * lit, "round")
-    body += poly(outer, "url(#g)", "url(#e)", lw * 1.6)
-    hi = inset_points(outer, lw * 1.6)
-    body += (
-        f'<polyline points="{pts([hi[7], hi[0], hi[1]])}" fill="none" stroke="{hexc(edge)}"'
-        f' stroke-width="{lw:.2f}" opacity="{0.45 + 0.5 * lit:.2f}"/>'
+    """A small near-black plate with a coloured edge, for fields and notices
+    (search box, messages, the F3 overlay)."""
+    lw = max(1.0, 1.6 * s) * (1 + 0.6 * lit)
+    c, e = max(2.0, cut * s), lw / 2
+    outer: list[Point] = [(e + c, e), (w - e, e), (w - e, h - e - c), (w - e - c, h - e),
+                          (e, h - e), (e, e + c)]  # fmt: skip
+    defs = linear("g", 0, 0, 0, h, [(0, (20, 14, 78), alpha), (1, (8, 6, 40), alpha)])
+    return doc(w, h, poly(outer, "url(#g)", hexc(edge), lw), defs)
+
+
+def card_svg(w: int, h: int, s: float = 1.0, lit: bool = False, pad: int = 0) -> str:
+    """A white card for dark text: a song, a setting. When `lit`, a thick orange
+    frame with a yellow rim outside it, in a margin of `pad` pixels."""
+    W, H = w + 2 * pad, h + 2 * pad
+    lw = max(1.0, 1.4 * s)
+    r = max(2.0, 5 * s)
+
+    def box(d: float, fill: str, extra: str = "") -> str:
+        return (
+            f'<rect x="{pad - d:.2f}" y="{pad - d:.2f}" width="{w + 2 * d:.2f}" '
+            f'height="{h + 2 * d:.2f}" rx="{r + max(0.0, d):.2f}" fill="{fill}" {extra}/>'
+        )
+
+    defs = linear(
+        "w", 0, pad, 0, pad + h, [(0, WHITE, 1), (0.6, WHITE, 1), (1, (218, 226, 252), 1)]
     )
-    return doc(w, h, body, defs)
+    body = ""
+    if lit and pad:
+        body += box(pad * 0.95, "#ffd200") + box(pad * 0.55, "#ff5418")
+        body += box(0, "url(#w)")
+    else:
+        body += box(-lw / 2, "url(#w)", f'stroke="#2a1ea8" stroke-width="{lw:.2f}"')
+    # contour lines at the right end, very faint
+    lines = "".join(
+        f'<path d="M {pad + w - h * (1.9 - i * 0.42):.1f} {pad + h - lw:.1f} '
+        f"C {pad + w - h * (1.0 - i * 0.3):.1f} {pad + h - lw:.1f} "
+        f"{pad + w - h * (1.2 - i * 0.3):.1f} {pad + h * 0.3:.1f} "
+        f"{pad + w - h * (0.5 - i * 0.12):.1f} {pad + lw:.1f}" + '"/>'
+        for i in range(3)
+    )
+    body += f'<g fill="none" stroke="#5a50e8" stroke-width="{lw:.2f}" opacity="0.2">{lines}</g>'
+    return doc(W, H, body, defs)
 
 
 def button_svg(
@@ -339,150 +307,66 @@ def button_svg(
     lit: bool = False,
     pad: int = 0,
     skew: float = 18,
-    cut: float = 12,
-    rim: float = 4,
 ) -> str:
-    """A glossy arcade button: steel rim, a saturated gradient body with a glass
-    highlight over its top half, and when `lit` a glow in its colour. The
-    shape fills `w` x `h` inside a margin of `pad` pixels kept for the glow."""
+    """A slanted block of flat colour with a deeper foot and a white edge. When
+    `lit`, a solid yellow and white offset frame stands out round it, in a
+    margin of `pad` pixels."""
     W, H = w + 2 * pad, h + 2 * pad
-    sk, ct, rm = skew * s, cut * s, max(2.0, rim * s)
-    lw = max(1.0, 1.2 * s)
+    sk, lw = skew * s, max(1.0, 1.8 * s)
     x0, y0, x1, y1 = pad, pad, pad + w, pad + h
-    outer = blade(x0, y0, x1, y1, sk, ct)
-    body_pts = inset_points(outer, rm)
-    vivid = color if lit else mix(color, (60, 66, 84), 0.3)
-    defs = linear("rim", x0, y0, x1 * 0.5 + x0 * 0.5, y1, steel_stops(0.05 if lit else -0.1))
-    defs += linear(
-        "body",
-        0,
-        y0 + rm,
-        0,
-        y1 - rm,
-        [
-            (0.00, shade(vivid, 0.55), 1),
-            (0.46, shade(vivid, 0.08), 1),
-            (0.50, shade(vivid, -0.22), 1),
-            (0.85, shade(vivid, -0.42), 1),
-            (1.00, shade(vivid, -0.05), 1),
-        ],
-    )
-    gy1 = y0 + rm + (h - 2 * rm) * 0.48
-    defs += linear(
-        "gloss", 0, y0 + rm, 0, gy1, [(0, WHITE, 0.55 if lit else 0.3), (1, WHITE, 0.04)]
-    )
-    out = ""
+
+    def slab(d: float) -> list[Point]:
+        return [(x0 + sk - d, y0 - d), (x1 + d, y0 - d), (x1 - sk + d, y1 + d), (x0 - d, y1 + d)]
+
+    body = ""
     if lit and pad:
-        glow = shade(color, 0.25)
-        for width, op in (
-            (pad * 1.9, 0.06),
-            (pad * 1.35, 0.1),
-            (pad * 0.85, 0.18),
-            (pad * 0.4, 0.3),
-        ):
-            out += poly(outer, "none", hexc(glow), width, op, "round")
-    out += poly(outer, "url(#rim)", "#14161c", lw)
-    out += poly(body_pts, "url(#body)", hexc(shade(vivid, -0.6)), lw)
-    # the glass highlight: the top half of the body, inset a little
-    g = inset_points(body_pts, rm * 0.5)
-    top = [(x, min(y, gy1)) for x, y in g]
-    out += poly(top, "url(#gloss)")
-    # diagonal hatching, faint, like the reference buttons' texture
-    step = max(6.0, 9 * s)
-    x: float = x0 - h
-    lines = []
-    while x < x1:
-        lines.append(
-            f'<line x1="{x:.1f}" y1="{y1 - rm:.1f}" x2="{x + h * 0.6:.1f}" y2="{y0 + rm:.1f}"/>'
-        )
-        x += step
-    out += f'<g stroke="#ffffff" stroke-width="{lw * 0.7:.2f}" opacity="0.045">{"".join(lines)}</g>'
-    hi = inset_points(body_pts, lw)
-    out += (
-        f'<polyline points="{pts([hi[5], hi[0], hi[1]])}" fill="none" '
-        f'stroke="{hexc(shade(vivid, 0.75))}" stroke-width="{lw * 1.3:.2f}" opacity="0.9"/>'
-    )
-    return doc(W, H, out, defs)
+        body += poly(slab(pad * 0.9), hexc(INK)) + poly(slab(pad * 0.62), "#ffffff")
+    body += poly(slab(0), hexc(color))
+    k = 0.62  # where the deeper foot starts
+    foot = [(x0 + sk * (1 - k), y0 + h * k), (x1 - sk * k, y0 + h * k), (x1 - sk, y1), (x0, y1)]
+    body += poly(foot, "#dfe6ff" if color == WHITE else hexc(shade(color, -0.14)))
+    # a white slash near the right end
+    a, b = x1 - sk - h * 0.42, h * 0.16
+    if w > 2 * h:
+        slash: list[Point] = [(a + sk, y0), (a + sk + b, y0), (a + b, y1), (a, y1)]
+        body += poly(slash, "#5a50e8" if color == WHITE else "#ffffff", opacity=0.2)
+    inner = [(x0 + sk + lw, y0 + lw / 2), (x1 - lw, y0 + lw / 2), (x1 - sk - lw, y1 - lw / 2),
+             (x0 + lw, y1 - lw / 2)]  # fmt: skip
+    body += poly(inner, "none", "#ffffff", lw, 1.0 if lit else 0.55)
+    return doc(W, H, body)
 
 
 def medal_svg(d: int, color: Color = GOLD, s: float = 1.0) -> str:
-    """A round medal: a scalloped rim, a domed coin and an inner ring. The
-    letter or word goes on top as text."""
+    """The grade medal is a cymbal seen from above: a disc in the medal's
+    colour with lathe grooves, two light sweeps and a dark middle for the letter."""
     r = d / 2
-    teeth = 28
-    edge = []
-    for i in range(teeth * 2):
-        a = math.pi * i / teeth
-        rr = r * (0.995 if i % 2 == 0 else 0.93)
-        edge.append((r + rr * math.cos(a), r + rr * math.sin(a)))
-    defs = radial(
-        "coin",
-        r * 0.7,
-        r * 0.6,
-        r * 1.2,
-        [(0, shade(color, 0.75), 1), (0.45, shade(color, 0.15), 1), (1, shade(color, -0.45), 1)],
-    )
-    defs += linear(
-        "rim",
-        0,
-        0,
-        d,
-        d,
-        [(0, shade(color, 0.5), 1), (0.5, shade(color, -0.35), 1), (1, shade(color, 0.2), 1)],
-    )
     lw = max(1.0, 1.4 * s)
-    body = poly(edge, "url(#rim)", hexc(shade(color, -0.7)), lw)
+    body = f'<circle cx="{r}" cy="{r}" r="{r - lw:.2f}" fill="{hexc(INK)}"/>'
+    body += f'<circle cx="{r}" cy="{r}" r="{r * 0.93:.2f}" fill="{hexc(color)}"/>'
+    for a in (-0.9, 2.24):  # light sweeping across the metal
+        p = [(r + r * 0.92 * math.cos(a + k), r + r * 0.92 * math.sin(a + k)) for k in
+             (-0.34, -0.17, 0.0, 0.17, 0.34)]  # fmt: skip
+        body += poly([(r, r), *p], hexc(shade(color, 0.6)), opacity=0.75)
+    for k in (0.86, 0.78, 0.7):
+        body += (
+            f'<circle cx="{r}" cy="{r}" r="{r * k:.2f}" fill="none" '
+            f'stroke="{hexc(shade(color, -0.35))}" stroke-width="{lw * 0.8:.2f}" opacity="0.7"/>'
+        )
     body += (
-        f'<circle cx="{r:.2f}" cy="{r:.2f}" r="{r * 0.8:.2f}" fill="url(#coin)" '
-        f'stroke="{hexc(shade(color, -0.55))}" stroke-width="{lw * 1.4:.2f}"/>'
+        f'<circle cx="{r}" cy="{r}" r="{r * 0.6:.2f}" fill="{hexc(INDIGO_DEEP)}" stroke="#ffffff" '
+        f'stroke-width="{lw * 1.4:.2f}"/>'
     )
-    body += (
-        f'<circle cx="{r:.2f}" cy="{r:.2f}" r="{r * 0.68:.2f}" fill="none" '
-        f'stroke="{hexc(shade(color, 0.6))}" stroke-width="{lw:.2f}" opacity="0.8"/>'
-    )
-    body += (
-        f'<ellipse cx="{r * 0.82:.2f}" cy="{r * 0.55:.2f}" rx="{r * 0.42:.2f}" '
-        f'ry="{r * 0.2:.2f}" fill="#ffffff" opacity="0.35"/>'
-    )
-    return doc(d, d, body, defs)
+    return doc(d, d, body)
 
 
 def badge_svg(w: int, h: int, color: Color = GOLD, s: float = 1.0) -> str:
-    """An oval coin badge, such as CLEAR on a song card."""
-    rx, ry = w / 2, h / 2
-    lw = max(1.0, 1.3 * s)
-    defs = radial(
-        "coin",
-        rx * 0.75,
-        ry * 0.5,
-        max(rx, ry) * 1.2,
-        [(0, shade(color, 0.7), 1), (0.5, shade(color, 0.1), 1), (1, shade(color, -0.45), 1)],
-    )
-    defs += linear(
-        "rim",
-        0,
-        0,
-        w,
-        h,
-        [(0, shade(color, 0.55), 1), (0.5, shade(color, -0.4), 1), (1, shade(color, 0.25), 1)],
-    )
-    body = (
-        f'<ellipse cx="{rx:.2f}" cy="{ry:.2f}" rx="{rx - lw:.2f}" ry="{ry - lw:.2f}" '
-        f'fill="url(#rim)" stroke="{hexc(shade(color, -0.7))}" stroke-width="{lw:.2f}"/>'
-    )
-    body += (
-        f'<ellipse cx="{rx:.2f}" cy="{ry:.2f}" rx="{rx * 0.86:.2f}" ry="{ry * 0.76:.2f}" '
-        f'fill="url(#coin)" stroke="{hexc(shade(color, 0.6))}" stroke-width="{lw:.2f}"/>'
-    )
-    body += (
-        f'<ellipse cx="{rx * 0.8:.2f}" cy="{ry * 0.5:.2f}" rx="{rx * 0.5:.2f}" '
-        f'ry="{ry * 0.2:.2f}" fill="#ffffff" opacity="0.35"/>'
-    )
-    return doc(w, h, body, defs)
+    """A small slanted flag, such as CLEAR on a song."""
+    k = h * 0.3
+    return doc(w, h, poly([(k, 0), (w, 0), (w - k, h), (0, h)], hexc(color)))
 
 
 def star_svg(d: int, lit: bool, s: float = 1.0) -> str:
-    """A five-point star: gold when lit, dark steel when not."""
+    """A five-point star: yellow when lit, dark when not."""
     r = d / 2
     star = []
     for i in range(10):
@@ -491,62 +375,19 @@ def star_svg(d: int, lit: bool, s: float = 1.0) -> str:
         star.append((r + rr * math.cos(a), r * 1.04 + rr * math.sin(a)))
     lw = max(0.8, 0.9 * s)
     if lit:
-        defs = linear(
-            "st",
-            0,
-            0,
-            0,
-            d,
-            [(0, (255, 250, 200), 1), (0.5, (255, 205, 50), 1), (1, (215, 130, 10), 1)],
-        )
-        body = poly(star, "url(#st)", "#6a3c00", lw, join="round")
-    else:
-        defs = ""
-        body = poly(star, "#2a2f40", "#5a6278", lw, join="round")
-    return doc(d, d, body, defs)
+        return doc(d, d, poly(star, hexc(GOLD), hexc(shade(ORANGE, -0.2)), lw, join="round"))
+    return doc(d, d, poly(star, "#170c60", "#5a50c8", lw, join="round"))
 
 
-def tile_svg(w: int, h: int, color: Color, s: float = 1.0) -> str:
-    """A chamfered, glossy level tile in a difficulty's colour."""
-    lw = max(1.0, 1.3 * s)
-    c = max(3.0, 8 * s)
-    outer = chamfer(lw, lw, w - lw, h - lw, c, c * 0.4)
-    inner = inset_points(outer, max(2.0, 3 * s))
-    defs = linear("rim", 0, 0, w, h, steel_stops())
-    defs += linear(
-        "b",
-        0,
-        0,
-        0,
+def keycap_svg(w: int, h: int, s: float = 1.0) -> str:
+    """A small white key cap with a deeper lip."""
+    r, lip = max(2.0, 4 * s), max(1.5, 3 * s)
+    return doc(
+        w,
         h,
-        [(0, shade(color, 0.35), 1), (0.5, shade(color, -0.1), 1), (1, shade(color, -0.5), 1)],
+        f'<rect x="0" y="0" width="{w}" height="{h}" rx="{r:.2f}" fill="#9aa2ea"/>'
+        f'<rect x="0" y="0" width="{w}" height="{h - lip:.2f}" rx="{r:.2f}" fill="#ffffff"/>',
     )
-    body = poly(outer, "url(#rim)", "#15181f", lw)
-    body += poly(inner, "url(#b)", hexc(shade(color, -0.65)), lw)
-    hi = inset_points(inner, lw)
-    body += (
-        f'<polyline points="{pts([hi[7], hi[0], hi[1]])}" fill="none" '
-        f'stroke="#ffffff" stroke-width="{lw:.2f}" opacity="0.6"/>'
-    )
-    return doc(w, h, body, defs)
-
-
-def keycap_svg(w: int, h: int, s: float = 1.0, color: Color = (150, 160, 180)) -> str:
-    """A small key cap: dark top, lighter lip at the bottom."""
-    lw = max(1.0, 1.0 * s)
-    r = max(2.0, 4 * s)
-    defs = linear(
-        "k", 0, 0, 0, h, [(0, (58, 64, 82), 1), (0.8, (28, 32, 44), 1), (1, (14, 16, 22), 1)]
-    )
-    body = (
-        f'<rect x="{lw / 2:.2f}" y="{lw / 2:.2f}" width="{w - lw:.2f}" height="{h - lw:.2f}" '
-        f'rx="{r:.2f}" fill="url(#k)" stroke="{hexc(color)}" stroke-width="{lw:.2f}"/>'
-    )
-    body += (
-        f'<line x1="{r:.2f}" y1="{lw * 1.8:.2f}" x2="{w - r:.2f}" y2="{lw * 1.8:.2f}" '
-        f'stroke="#ffffff" stroke-width="{lw:.2f}" opacity="0.35"/>'
-    )
-    return doc(w, h, body, defs)
 
 
 def glow_svg(d: int, color: Color, strength: float = 1.0) -> str:
@@ -572,27 +413,27 @@ def _q(s: float) -> float:
 
 @lru_cache(maxsize=256)
 def panel_surface(
-    w: int,
-    h: int,
+    w: int, h: int, s: float, cut: float = 14, accent: Color | None = None
+) -> pygame.Surface:
+    return svg.render(panel_svg(w, h, s, cut, accent), (w, h))
+
+
+def panel(
+    target: pygame.Surface,
+    rect: pygame.Rect,
     s: float,
     frame: float = FRAME,
-    cut: float = 18,
+    cut: float = 14,
     accent: Color | None = None,
-    inset_alpha: float = 0.9,
-    rivets: bool = True,
-) -> pygame.Surface:
-    return svg.render(steel_panel_svg(w, h, s, frame, cut, accent, inset_alpha, rivets), (w, h))
-
-
-def panel(target: pygame.Surface, rect: pygame.Rect, s: float, **kw) -> pygame.Rect:
-    """A steel panel filling `rect`. Returns the rect of its dark inset, where
-    text goes."""
-    target.blit(panel_surface(rect.w, rect.h, _q(s), **kw), rect)
-    return inset_of(rect, s, kw.get("frame", FRAME))
+) -> pygame.Rect:
+    """An indigo panel filling `rect`. Returns the rect for its content, `frame`
+    design pixels inside the edge."""
+    target.blit(panel_surface(rect.w, rect.h, _q(s), cut, accent), rect)
+    return inset_of(rect, s, frame)
 
 
 def inset_of(rect: pygame.Rect, s: float, frame: float = FRAME) -> pygame.Rect:
-    """The dark glass area inside a panel of this rect."""
+    """The content area of a panel filling `rect`."""
     f = round(max(3.0, frame * s)) + 2
     return rect.inflate(-2 * f, -2 * f)
 
@@ -602,9 +443,9 @@ def plate_surface(
     w: int,
     h: int,
     s: float,
-    edge: Color = INSET_EDGE,
-    alpha: float = 0.88,
-    cut: float = 10,
+    edge: Color = EDGE,
+    alpha: float = 0.94,
+    cut: float = 8,
     lit: float = 0.0,
 ) -> pygame.Surface:
     return svg.render(plate_svg(w, h, s, edge, alpha, cut, lit), (w, h))
@@ -614,16 +455,37 @@ def plate(target: pygame.Surface, rect: pygame.Rect, s: float, **kw) -> None:
     target.blit(plate_surface(rect.w, rect.h, _q(s), **kw), rect)
 
 
+def card_pad(s: float) -> int:
+    """How far a chosen card's frame stands out round it."""
+    return max(3, round(6 * s))
+
+
+@lru_cache(maxsize=128)
+def card_surface(w: int, h: int, s: float, lit: bool, pad: int) -> pygame.Surface:
+    return svg.render(card_svg(w, h, s, lit, pad), (w + 2 * pad, h + 2 * pad))
+
+
+def card(target: pygame.Surface, rect: pygame.Rect, s: float, lit: bool = False) -> None:
+    """A white card filling `rect`; when `lit` its frame stands a little outside."""
+    pad = card_pad(s) if lit else 0
+    target.blit(card_surface(rect.w, rect.h, _q(s), lit, pad), (rect.x - pad, rect.y - pad))
+
+
+def well(target: pygame.Surface, rect: pygame.Rect, s: float) -> None:
+    """The black box a big number sits in."""
+    pygame.draw.rect(target, (6, 6, 16), rect, border_radius=max(2, round(5 * s)))
+
+
 def button_pad(rect: pygame.Rect, s: float) -> int:
-    """The glow margin a button of this size keeps around itself."""
-    return max(4, round(min(rect.h * 0.28, 16 * s)))
+    """The margin a chosen button's frame needs round it."""
+    return max(4, round(min(rect.h * 0.2, 9 * s)))
 
 
 @lru_cache(maxsize=256)
 def button_surface(
-    w: int, h: int, color: Color, s: float, lit: bool, pad: int, skew: float = 18, cut: float = 12
+    w: int, h: int, color: Color, s: float, lit: bool, pad: int, skew: float = 18
 ) -> pygame.Surface:
-    return svg.render(button_svg(w, h, color, s, lit, pad, skew, cut), (w + 2 * pad, h + 2 * pad))
+    return svg.render(button_svg(w, h, color, s, lit, pad, skew), (w + 2 * pad, h + 2 * pad))
 
 
 def button(
@@ -633,11 +495,10 @@ def button(
     s: float,
     lit: bool = False,
     skew: float = 18,
-    cut: float = 12,
 ) -> None:
-    """A glossy button filling `rect`; its glow spills a little outside."""
+    """A slanted button filling `rect`; chosen, its frame stands a little outside."""
     pad = button_pad(rect, s)
-    surf = button_surface(rect.w, rect.h, color, _q(s), lit, pad, skew, cut)
+    surf = button_surface(rect.w, rect.h, color, _q(s), lit, pad, skew)
     target.blit(surf, (rect.x - pad, rect.y - pad))
 
 
@@ -654,11 +515,6 @@ def badge_surface(w: int, h: int, color: Color, s: float) -> pygame.Surface:
 @lru_cache(maxsize=64)
 def star_surface(d: int, lit: bool, s: float) -> pygame.Surface:
     return svg.render(star_svg(d, lit, s), (d, d))
-
-
-@lru_cache(maxsize=128)
-def tile_surface(w: int, h: int, color: Color, s: float) -> pygame.Surface:
-    return svg.render(tile_svg(w, h, color, s), (w, h))
 
 
 @lru_cache(maxsize=128)
@@ -694,12 +550,13 @@ def clear_caches() -> None:
         medal_surface,
         badge_surface,
         star_surface,
-        tile_surface,
+        card_surface,
         keycap_surface,
         glow_surface,
         icon_surface,
         asset_surface,
         mascot_surface,
+        mascot_window,
     ):
         fn.cache_clear()
 
@@ -708,26 +565,6 @@ def clear_caches() -> None:
 def asset_surface(name: str, w: int, h: int) -> pygame.Surface:
     """An asset file drawn as it is, at `w` x `h`."""
     return svg.load(name, (w, h))
-
-
-def glow_frame_svg(w: int, h: int, color: Color, s: float, pad: int) -> str:
-    """A soft halo round a chamfered panel of `w` x `h`, inside a `pad` margin."""
-    outer = chamfer(pad, pad, pad + w, pad + h, 18 * s, 18 * s * 0.45)
-    body = ""
-    for width, op in ((pad * 1.9, 0.07), (pad * 1.3, 0.12), (pad * 0.8, 0.2), (pad * 0.35, 0.4)):
-        body += poly(outer, "none", hexc(shade(color, 0.2)), width, op, "round")
-    return doc(w + 2 * pad, h + 2 * pad, body)
-
-
-@lru_cache(maxsize=64)
-def glow_frame_surface(w: int, h: int, color: Color, s: float, pad: int) -> pygame.Surface:
-    return svg.render(glow_frame_svg(w, h, color, s, pad), (w + 2 * pad, h + 2 * pad))
-
-
-def glow_frame(target: pygame.Surface, rect: pygame.Rect, color: Color, s: float) -> None:
-    """A glow in `color` round a panel filling `rect` (draw it before the panel)."""
-    pad = max(4, round(14 * s))
-    target.blit(glow_frame_surface(rect.w, rect.h, color, _q(s), pad), (rect.x - pad, rect.y - pad))
 
 
 MASCOT_NAMES = ("mascot.png", "mascot.webp", "mascot.jpg")
@@ -770,3 +607,47 @@ def mascot_surface(w: int, h: int) -> pygame.Surface | None:
     sw, sh = src.get_size()
     k = min(w / sw, h / sh)
     return pygame.transform.smoothscale(src, (max(1, round(sw * k)), max(1, round(sh * k))))
+
+
+def sunburst_svg(w: int, h: int) -> str:
+    """Rays from the lower middle, behind the mascot when its picture is see-through."""
+    cx, cy, far = w / 2, h * 0.7, (w + h) * 1.2
+    body = f'<rect x="0" y="0" width="{w}" height="{h}" fill="#1626e2"/>'
+    for i in range(0, 24, 2):
+        a, b = math.tau * i / 24, math.tau * (i + 1) / 24
+        body += poly([(cx, cy), (cx + far * math.cos(a), cy + far * math.sin(a)),
+                      (cx + far * math.cos(b), cy + far * math.sin(b))], "#54b2ff")  # fmt: skip
+    return doc(w, h, body)
+
+
+@lru_cache(maxsize=16)
+def mascot_window(w: int, h: int, s: float, skew: float = 60) -> pygame.Surface | None:
+    """The mascot in a slanted comic panel of `w` x `h`: the picture fills it
+    edge to edge, with a white border and an orange and yellow slab behind."""
+    src = mascot_source()
+    if src is None or w < 40 or h < 40:
+        return None
+    off, sk, lw = max(3, round(12 * s)), min(skew * s, w / 3), max(2.0, 5 * s)
+    iw, ih = w - 2 * off, h - off
+    shape: list[Point] = [(sk, 0), (iw, 0), (iw - sk, ih), (0, ih)]
+    sw, sh = src.get_size()
+    # The bundled picture fades out at its edges: crop past the fade.
+    crop = pygame.Rect(0, 0, sw, sh).inflate(-round(sw * 0.1), -round(sh * 0.09))
+    k = max(iw / crop.w, ih / crop.h)
+    part = pygame.Rect(0, 0, min(crop.w, round(iw / k)), min(crop.h, round(ih / k)))
+    part.midtop = crop.midtop
+    window = svg.render(sunburst_svg(iw, ih), (iw, ih)).copy()
+    picture = pygame.transform.smoothscale(src.subsurface(part), (iw, ih))
+    for _ in range(5):  # drawn over itself, what is left of the fade turns solid
+        window.blit(picture, (0, 0))
+    mask = svg.render(doc(iw, ih, poly(shape, "#ffffff")), (iw, ih))
+    window.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+    out = pygame.Surface((w, h), pygame.SRCALPHA)
+    slabs = poly([(x + 2 * off, y + off) for x, y in shape], hexc(GOLD))
+    slabs += poly([(x + off, y + off * 0.5) for x, y in shape], hexc(ORANGE))
+    out.blit(svg.render(doc(w, h, slabs), (w, h)), (0, 0))
+    out.blit(window, (0, 0))
+    d = lw / 2
+    rim: list[Point] = [(sk + d, d), (iw - d * 1.5, d), (iw - sk - d, ih - d), (d * 1.5, ih - d)]
+    out.blit(svg.render(doc(iw, ih, poly(rim, "none", "#ffffff", lw)), (iw, ih)), (0, 0))
+    return out
