@@ -192,3 +192,17 @@ def test_video_off_never_opens_it(tmp_path, monkeypatch):
     screen = stage(tmp_path, "off", monkeypatch)
     screen.draw(3.0, 0.0)
     assert not Player.made
+
+
+@pytest.mark.parametrize(("platform", "found"), [("darwin", True), ("linux", False)])
+def test_a_mac_app_looks_where_homebrew_puts_ffmpeg(monkeypatch, tmp_path, platform, found):
+    program = tmp_path / "ffmpeg"
+    program.write_text("")
+    program.chmod(0o755)
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.setenv("PATH", str(empty))  # what Finder gives lacks Homebrew
+    monkeypatch.setattr(video, "MAC_DIRS", (str(tmp_path),))
+    monkeypatch.setattr(video.sys, "platform", platform)
+    monkeypatch.setitem(sys.modules, "imageio_ffmpeg", None)  # as in the installed app
+    assert video.ffmpeg_path.__wrapped__() == (str(program) if found else None)

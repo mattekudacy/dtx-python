@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import contextlib
 import functools
+import os
 import queue
 import shutil
 import subprocess
+import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -23,6 +25,8 @@ FPS = 24
 QUEUE = 6  # frames read ahead
 BACK_S = 0.25  # a step back bigger than this (a retry, a loop) starts over
 BEHIND_S = 5.0  # so does falling this far behind
+# Where Homebrew (Apple silicon, then Intel) and MacPorts put programs.
+MAC_DIRS = ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin")
 
 Command = Callable[[Path, tuple[int, int], float, float, bool], list[str]]
 
@@ -31,6 +35,9 @@ Command = Callable[[Path, tuple[int, int], float, float, bool], list[str]]
 def ffmpeg_path() -> str | None:
     """The FFmpeg to use: the system's, else the one `imageio-ffmpeg` carries."""
     found = shutil.which("ffmpeg")
+    if not found and sys.platform == "darwin":
+        # An app opened from Finder does not get the terminal's PATH.
+        found = shutil.which("ffmpeg", path=os.pathsep.join(MAC_DIRS))
     if found:
         return found
     try:
