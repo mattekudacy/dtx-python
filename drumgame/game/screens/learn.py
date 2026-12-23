@@ -109,7 +109,7 @@ class LearnScreen(Screen):
                 "Enter next pad    Backspace previous pad    Delete clear this pad    Esc cancel"
             )
         plate, content = chrome.screen_frame(screen, text, "LEARN MY PADS", hints,
-                                             (self.device, True))  # fmt: skip
+                                             (self.device, True), always=True)  # fmt: skip
         self.zones.add(plate, "back")
         list_w = min(px(LIST_W), content.width * 2 // 5)
         main = pygame.Rect(

@@ -59,7 +59,9 @@ class HubScreen(Screen):
         super().__init__(screen, config)
 
     def arrange(self) -> None:
-        self.backdrop = theme.Backdrop(self.screen.get_size())
+        # the lights come from behind the mascot on the main menu
+        stage = (0.26, 0.5) if self.page.id == "main" else theme.STAGE
+        self.backdrop = theme.Backdrop(self.screen.get_size(), stage=stage)
         self._logo: tuple[int, pygame.Surface] | None = None  # made when first drawn
 
     # -- state ---------------------------------------------------------------
@@ -206,12 +208,13 @@ class HubScreen(Screen):
     def _draw_main(self, now: float, still: bool) -> None:
         screen, px = self.screen, self.px
         w, h = screen.get_size()
-        # the mascot in a comic panel, the logo across its top corner
-        area = pygame.Rect(px(30), px(150), w // 2 - px(40), h - px(STATUS_H) - px(180))
-        window = art.mascot_window(area.w, area.h, round(self.text.scale, 3))
-        if window is not None:
-            screen.blit(window, area)
-        self._draw_logo(px(28), px(12))
+        # the mascot on stage, standing behind the status bar, the logo across her
+        hop = 0 if still else round(px(5) * math.sin(now * 2.2))
+        foot = h - px(STATUS_H)
+        mascot = art.mascot_surface(w // 2 - px(10), foot - px(24))
+        if mascot is not None:
+            screen.blit(mascot, mascot.get_rect(midbottom=(w // 4 + px(14), foot + px(8) + hop)))
+        self._draw_logo(px(24), foot - px(18))
         bw = min(px(MAIN_W), w // 2 - px(20))
         n = len(self.page.items)
         room = h - px(STATUS_H) - px(40) - px(36)
@@ -231,11 +234,11 @@ class HubScreen(Screen):
             self.zones.add(rect, ("item", i))
 
     def _draw_logo(self, x: int, y: int) -> None:
-        """The game's name, set in two steps and tilted, over its emblem."""
+        """The game's name, set in two steps and tilted, its foot at `y`."""
         size = min(self.px(1000), self.screen.get_width())
         if self._logo is None or self._logo[0] != size:
             self._logo = (size, self._make_logo())
-        self.screen.blit(self._logo[1], (x, y))
+        self.screen.blit(self._logo[1], (x, y - self._logo[1].get_height()))
 
     def _make_logo(self) -> pygame.Surface:
         text, px = self.text, self.px
@@ -245,8 +248,6 @@ class HubScreen(Screen):
         first, second = brand.TITLE[:4], brand.TITLE[4:]  # Drum / Freaks
         w1, w2 = text.width(first, big, True), text.width(second, big, True)
         canvas = pygame.Surface((w1 + w2 + px(110), px(230)), pygame.SRCALPHA)
-        emblem = px(130)
-        canvas.blit(art.asset_surface("emblem", emblem, emblem), (w1 - px(28), px(2)))
         spots = ((first, (px(30), px(118)), ui.CHROME_FILL),
                  (second, (px(40) + w1, px(130)), ui.GOLD_FILL))  # fmt: skip
         # Outside in: an orange keyline, then the letters with their own dark rim.

@@ -29,7 +29,6 @@ KEY_NAMES = (
     "Del",
 )
 SINGLE_KEYS = frozenset("RWT3")
-REMINDER = "F1 keys"  # what stays on screen when the hints are hidden
 
 
 def split_hint(segment: str) -> tuple[str, str]:
@@ -51,8 +50,8 @@ def hints_visible() -> bool:
 
 
 def set_hints(visible: bool) -> None:
-    """Show or hide every key-hint line (F1). Hidden, only a small "F1 keys"
-    reminder stays so the way back is never lost."""
+    """Show or hide every key hint (F1). The pause menu and the screens whose
+    keys are the instructions (`always`) keep theirs."""
     _hints["visible"] = bool(visible)
 
 
@@ -92,14 +91,15 @@ def key_hints(
     width: int,
     align: str = "left",
     color: ui.Color = ui.TEXT_DIM,
+    always: bool = False,
 ) -> None:
     """Draw a hint line as key caps and labels, vertically centred on pos[1],
     starting at pos[0] (or ending there with align="right"). Hints that do not
     fit in `width` are dropped from the end; if even the first does not fit,
     the line is drawn as plain text, shortened."""
     px = text.px
-    if not _hints["visible"]:
-        hints = REMINDER
+    if not (always or _hints["visible"]):
+        return
     segments = hint_segments(hints)
     while segments and hints_width(text, "    ".join(_join(s) for s in segments)) > width:
         segments.pop()
@@ -301,18 +301,20 @@ def hint_lines(text: ui.Text, hints: str, width: int) -> list[str]:
 
 def key_hints_block(screen: pygame.Surface, text: ui.Text, hints: str, pos: tuple[int, int],
                     width: int, line_h: int, align: str = "left",
-                    color: ui.Color = ui.TEXT_DIM) -> int:  # fmt: skip
+                    color: ui.Color = ui.TEXT_DIM, always: bool = False) -> int:  # fmt: skip
     """Key hints over as many lines as they need, the first centred on pos[1].
     Returns how many lines were drawn."""
-    if not _hints["visible"]:
-        hints = REMINDER
+    if not (always or _hints["visible"]):
+        return 0
     lines = hint_lines(text, hints, width)
     for i, line in enumerate(lines):
         if align == "center":
             x = pos[0] - hints_width(text, line) // 2
-            key_hints(screen, text, line, (x, pos[1] + i * line_h), width, "left", color)
+            key_hints(screen, text, line, (x, pos[1] + i * line_h), width, "left", color, always)
         else:
-            key_hints(screen, text, line, (pos[0], pos[1] + i * line_h), width, align, color)
+            key_hints(
+                screen, text, line, (pos[0], pos[1] + i * line_h), width, align, color, always
+            )
     return len(lines)
 
 
@@ -353,10 +355,12 @@ def screen_frame(
     back: bool = True,
     status_h: int = 56,
     notice: tuple[str, ui.Color] | None = None,
+    always: bool = False,
 ) -> tuple[pygame.Rect, pygame.Rect]:
     """The title plate top left and the status bar along the bottom, with the
     key hints on the right and, given (words, ok), a status light on the left.
     Returns the plate and the room left between them for the screen's content.
+    `always` keeps the hints up when F1 has the others hidden.
     Pass `notice` (words, colour) to show a short message on the bar's left."""
     px = text.px
     w, h = screen.get_size()
@@ -381,7 +385,9 @@ def screen_frame(
         if room > px(160):
             box = message(screen, text, notice[0], (bar.left + px(8), bar.centery), room, notice[1])
             hint_room = bar.right - box.right - px(40)
-    key_hints(screen, text, hints, (bar.right - px(16), bar.centery), hint_room, "right", ui.TEXT)
+    key_hints(
+        screen, text, hints, (bar.right - px(16), bar.centery), hint_room, "right", ui.TEXT, always
+    )
     top = plate.bottom + px(20)
     content = pygame.Rect(px(36), top, w - 2 * px(36), h - px(status_h) - px(16) - top)
     return plate, content

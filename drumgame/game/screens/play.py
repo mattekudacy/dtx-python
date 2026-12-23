@@ -806,20 +806,24 @@ class PlayScreen(Screen):
                                ui.CAPTION, (inner.left, inner.top + px(30)), ui.OK)  # fmt: skip
             y = box.bottom + px(12)
         foot = self._draw_keys()
-        window = art.mascot_window(r.w, foot - px(12) - y, round(self.text.scale, 3), 44)
-        if window is not None and foot - y > px(160):
-            self.screen.blit(window, (r.left, y))
+        room = foot - px(12) - y
+        poster = art.mascot_poster(r.w, min(room, r.w), round(self.text.scale, 3))
+        if poster is not None and room > px(160):
+            self.screen.blit(poster, (r.left, y + room - poster.get_height()))
 
     def _draw_keys(self) -> int:
-        """The controls that apply right now, at the foot of the column. Returns their top."""
+        """The controls that apply right now, at the foot of the column, unless
+        F1 has them hidden. Returns their top."""
         text, px, r = self.text, self.px, self.side
+        if not chrome.hints_visible():
+            return r.bottom + px(12)
         if self.finished:
             hints = "Backspace retry    Esc quit"
         elif self.clock.paused:
             hints = "Enter resume    Backspace restart    Esc quit"
         else:
             hints = "Esc pause    Backspace restart    F11 fullscreen"
-        lines = len(chrome.hint_lines(text, hints, r.w - px(24))) if chrome.hints_visible() else 1
+        lines = len(chrome.hint_lines(text, hints, r.w - px(24)))
         box = pygame.Rect(r.left, r.bottom - lines * px(32) - px(14), r.w, lines * px(32) + px(14))
         art.plate(self.screen, box, text.scale)
         chrome.key_hints_block(self.screen, text, hints, (box.left + px(12), box.top + px(23)),
@@ -942,7 +946,7 @@ class PlayScreen(Screen):
         y = inner.top + px(128)
         for line in lines:
             n = chrome.key_hints_block(self.screen, text, line, (inner.centerx, y), width, px(36),
-                                       "center", ui.TEXT)  # fmt: skip
+                                       "center", ui.TEXT, always=True)  # fmt: skip
             y += n * px(36)
 
     def _results_hints(self) -> str:

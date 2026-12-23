@@ -73,6 +73,7 @@ def _tone(lane: str, rate: int, seed: int) -> np.ndarray:
 
 UI_SOUNDS = ("move", "select", "back", "deny")
 UI_PEAK = 0.5
+LOCK_PEAK = 0.8  # choosing a song is the big moment of the menus
 
 
 def _blip(rate: int, seconds: float, f_start: float, f_end: float, decay: float) -> np.ndarray:
@@ -117,6 +118,45 @@ def _lock_in(rate: int) -> np.ndarray:
     return out
 
 
+def _echo(rate: int, seconds: float, seed: int) -> np.ndarray:
+    """How a big hall answers a click: noise that fades over `seconds`, starting
+    a moment late and losing its top end, as a room does."""
+    t = _t(rate, seconds)
+    hall = _noise(len(t), seed) * np.exp(-t * 5.2 / seconds)
+    width = max(1, rate // 9000)
+    hall = np.convolve(hall, np.ones(width) / width, mode="same")
+    hall[: int(rate * 0.018)] = 0.0
+    return hall / float(np.sqrt((hall**2).sum()))
+
+
+def lock_on(rate: int) -> np.ndarray:
+    """A song locked in: a bolt slams home, a low boom and a rising chord land on
+    it, and the hall rings on. Stereo floats, the two sides echoing differently."""
+    n, tail = int(rate * 0.5), 1.6
+    dry = np.zeros(n)
+
+    def put(wave: np.ndarray, at_s: float, gain: float) -> None:
+        i = int(rate * at_s)
+        dry[i : i + len(wave)] += wave[: n - i] * gain
+
+    put(_latch(rate, 0.014, 7, 420), 0.0, 0.7)  # the bolt slides...
+    put(_latch(rate, 0.024, 11, 220), 0.07, 1.0)  # ...and slams
+    put(_blip(rate, 0.36, 150, 44, 11), 0.07, 1.1)  # boom
+    for i, freq in enumerate((659, 988, 1319, 1976)):  # E5 B5 E6 B6
+        put(_blip(rate, 0.32, freq, freq, 9), 0.075 + i * 0.012, 0.26)
+    size = n + int(rate * tail)
+    wave = np.fft.rfft(dry, size)
+    sides = []
+    for seed in (3, 4):
+        wet = np.fft.irfft(wave * np.fft.rfft(_echo(rate, tail, seed), size), size)
+        mixed = 0.75 * wet
+        mixed[:n] += dry
+        fade = int(rate * 0.25)
+        mixed[-fade:] *= np.linspace(1.0, 0.0, fade)
+        sides.append(mixed)
+    return np.stack(sides, axis=1)
+
+
 def _ui_tone(name: str, rate: int) -> np.ndarray:
     if name == "move":
         return _blip(rate, 0.035, 1500, 1300, 90)
@@ -132,12 +172,15 @@ def _ui_tone(name: str, rate: int) -> np.ndarray:
 
 def synth(lane: str, rate: int) -> np.ndarray:
     """The sound for `lane` (or a menu sound name) as (frames, 2) int16 at `rate`."""
+    if lane == "lock":
+        both = lock_on(rate)
+        both = both * (LOCK_PEAK / float(np.abs(both).max()))
+        return np.round(both * 32767).astype(np.int16)
     if lane in UI_SOUNDS:
         mono = _ui_tone(lane, rate)
         mono = mono * (UI_PEAK / max(1e-9, float(np.abs(mono).max())))
         pcm = np.round(mono * 32767).astype(np.int16)
         return np.repeat(pcm[:, None], 2, axis=1)
-    """The sound for `lane` as (frames, 2) int16 at `rate`."""
     if lane not in LANES:
         raise KeyError(lane)
     seed = LANES.index(lane) + 1

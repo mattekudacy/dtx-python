@@ -35,11 +35,11 @@ copyrighted charts are in the repository.)
 - A results screen that shows how early or late you play, per drum and per bar.
 - Hit sounds for keyboard players, volumes, a settings screen, and a diagnostics
   overlay (`F3`) that shows frame times, input delay and clock error.
-- An arcade look in the spirit of GITADORA and DTXMania: a flowing marbled
-  backdrop in cobalt, orange and yellow, white song cards, heavy italic type,
-  and a flat highway where notes fall straight down onto a yellow line, with
-  footprints on the pedal notes, cymbal shapes on the cymbal notes and the kit
-  glowing underneath. All of it is drawn by the game (SVG and numpy).
+- A live-show look: stage lights fan out behind the drummer over a cheering
+  crowd, drawn like a pop-art poster in cobalt, orange and yellow, with white
+  song cards and heavy italic type. Notes fall straight down a flat highway
+  onto a yellow line, with footprints on the pedal notes, cymbal shapes on the
+  cymbal notes and the kit glowing underneath.
 
 Not built yet: see [ROADMAP.md](ROADMAP.md).
 
@@ -160,12 +160,15 @@ python tools/send_test_notes.py --port drumgame
 `drumgame` with no chart opens the main menu. Up and
 Down choose, Enter opens, Esc goes back (and quits from the main menu).
 
-**The mouse works everywhere.** The cursor is a pair of drumsticks that sheds
-fairy dust as it moves (the dust is off with `reduce_motion`). Hover chooses,
-click opens, the wheel scrolls, right-click goes back, and every key hint along
-the bottom is a button: click "Esc back" and it presses Esc. In a song, right-click
-pauses. Press **F1** to hide the key hints once you know them (only an "F1 keys"
-reminder stays); the choice is remembered.
+**The mouse works everywhere.** The cursor is a drumstick: its tip
+points, it strikes when you click, and it sheds fairy dust as it moves (the
+dust is off with `reduce_motion`). Hover chooses, click opens, the wheel
+scrolls, right-click goes back. In a song, right-click pauses.
+
+**The controls are hidden until you press F1**, on every screen, and F1 hides
+them again; the choice is remembered. While they show, each one is a button:
+click "Esc back" and it presses Esc. The pause menu, Learn my pads and
+Calibrate always show theirs.
 
 **Voices.** The first time the menus open each run, a voice says the game's name
 over the music, which dips while it speaks and eases back. When a song ends, a
@@ -173,6 +176,12 @@ second and a half after the last note, a STAGE CLEAR window opens with its own
 voice (about three seconds; Enter, Space, Esc or a click skips it) and then the
 results screen shows the score. The clips are in `drumgame/assets/voice/`; the
 volume follows the music volume.
+
+In the song list, changing difficulty says its name: Basic, Advanced, Extreme or
+Master. Other names charts use go to the nearest one (Easy and Novice are Basic,
+Normal and Regular are Advanced, Hard and Expert are Extreme), and a name the
+game does not know goes by its place in the song. Choosing a song plays a heavy
+lock-in sound that rings out like a hall. Both follow the menu sound volume.
 
 ![Stage clear](docs/img/stageclear.png)
 
@@ -535,11 +544,11 @@ MIDI and audio for the whole session.
 
 Apart from the mascot picture, everything you see is drawn by the game: SVG
 files in `drumgame/assets/svg/` (the drum, cymbal, hi-hat and pedal icons, the
-emblem, the drumsticks), SVG built in code from templates in
-`drumgame/game/art.py` (panels, cards, slanted buttons, cymbal medals, stars,
+emblem, the crowd), SVG built in code from templates in
+`drumgame/game/art.py` (panels, cards, slanted buttons, cymbal medals, the drumstick, stars,
 key caps) and `drumgame/game/highway.py` (lanes, notes, footprints, pads).
-The marbled backdrop in `drumgame/game/theme.py` is one numpy field in an 8-bit
-picture; rotating its palette makes the paint flow for the cost of one blit.
+The stage lights in `drumgame/game/theme.py` are one numpy field in an 8-bit
+picture; rotating its palette sweeps them for the cost of one blit.
 pygame's own SVG loader (`pygame.image.load_sized_svg`) renders each at the
 exact size it is needed; `drumgame/game/svg.py` caches the results, so a frame
 is only blits.

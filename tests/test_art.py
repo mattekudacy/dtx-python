@@ -88,7 +88,7 @@ def test_every_asset_file_loads_and_draws_something(pg):
 
     folder = resources.files("drumgame").joinpath("assets/svg")
     names = sorted(p.name[:-4] for p in folder.iterdir() if p.name.endswith(".svg"))
-    for name in ("drum", "cymbal", "hihat", "kick", "pedal", "emblem", "sparkle", "sticks"):
+    for name in ("drum", "cymbal", "hihat", "kick", "pedal", "emblem", "sparkle", "crowd"):
         assert name in names
     for name in names:
         w, h = svg.viewbox(svg.text_of(name))
@@ -156,7 +156,7 @@ def test_panels_are_dark_enough_for_white_text_from_top_to_bottom(pg):
     from drumgame.game import art, ui
 
     surf = pg.Surface((400, 300))
-    surf.fill((255, 255, 255))  # the marbling's brightest band behind it
+    surf.fill((255, 255, 255))  # the brightest thing that could be behind it
     rect = pg.Rect(20, 20, 300, 200)
     inner = art.panel(surf, rect, 1.0)
     assert rect.contains(inner) and inner.width < rect.width
@@ -343,7 +343,7 @@ def test_key_hints_drop_what_does_not_fit(pg):
 # -- the stage ------------------------------------------------------------------------
 
 
-def test_the_backdrop_still_frame_never_changes_and_the_bands_flow(pg):
+def test_the_backdrop_still_frame_never_changes_and_the_lights_sweep(pg):
     from drumgame.game import theme
 
     size = (480, 270)
@@ -354,12 +354,12 @@ def test_the_backdrop_still_frame_never_changes_and_the_bands_flow(pg):
         bd.draw(surf, t)
         frames.append(pg.image.tobytes(surf, "RGB"))
     assert frames[0] == frames[3]  # the still frame (reduced motion, play) is still
-    assert len({frames[0], frames[1], frames[2]}) == 3  # the paint moves
-    # one whole turn later the bands are back where they were
-    assert theme.band_palette(0.0) == theme.band_palette(1.0)
+    assert len({frames[0], frames[1], frames[2]}) == 3  # the lights sweep
+    # one whole turn later the lights are back where they were
+    assert theme.beam_palette(0.0) == theme.beam_palette(1.0)
 
 
-def test_the_calm_backdrop_keeps_clear_of_white(pg):
+def test_the_calm_backdrop_turns_the_lights_down(pg):
     from drumgame.game import theme
 
     size = (480, 270)
@@ -367,32 +367,59 @@ def test_the_calm_backdrop_keeps_clear_of_white(pg):
     theme.Backdrop(size).draw(loud, 0.0)
     theme.Backdrop(size, calm=True).draw(calm, 0.0)
 
-    def whites(surf) -> int:
-        return sum(
-            min(surf.get_at((x, y))[:3]) > 200 for x in range(0, 480, 6) for y in range(0, 270, 6)
-        )
+    def brightness(surf) -> float:
+        return sum(pg.transform.average_color(surf)[:3])
 
-    assert whites(loud) > 50 and whites(calm) == 0
-    assert len(theme.CALM) == len(theme.BANDS)
+    assert brightness(calm) < 0.8 * brightness(loud)
+    assert len(theme.CALM) == len(theme.BEAMS)
 
 
 @pytest.mark.parametrize("size", [(800, 450), (333, 101), (64, 64)])
-def test_the_marbling_fills_any_size(pg, size):
+def test_the_lights_fill_any_size(pg, size):
     from drumgame.game import theme
 
-    index = theme.marble_index(*size)
+    index = theme.beam_index(*size)
     assert index.shape == size and index.dtype == "uint8"
     assert index.max() - index.min() > 60
 
 
-def test_the_mascot_window_is_slanted_and_solid_inside(pg):
+def test_the_bundled_mascot_is_cut_out_of_its_background(pg):
     from drumgame.game import art
 
-    window = art.mascot_window(400, 300, 1.0)
-    assert window.get_size() == (400, 300)
-    assert window.get_at((2, 2)).a == 0  # the slant leaves the corner open
-    # the bundled picture fades out at its edges; none of the fade is left
-    assert all(
-        window.get_at((x, y)).a == 255 for x in range(80, 300, 20) for y in range(10, 280, 20)
-    )
-    assert art.mascot_window(10, 10, 1.0) is None  # no room, no picture
+    pg.display.set_mode((100, 100))
+    picture = art.mascot_surface(500, 460)
+    assert picture is not None
+    w, h = picture.get_size()
+    # open air in the corners, beside the head and under the arms; solid on her
+    for x, y in ((0.01, 0.01), (0.99, 0.01), (0.5, 0.03), (0.05, 0.9), (0.95, 0.9)):
+        assert picture.get_at((int(w * x), int(h * y))).a == 0, (x, y)
+    for x, y in ((0.55, 0.3), (0.56, 0.75)):
+        assert picture.get_at((int(w * x), int(h * y))).a > 250, (x, y)
+
+
+def test_the_mascot_steps_out_of_the_poster(pg):
+    from drumgame.game import art
+
+    pg.display.set_mode((100, 100))
+    poster = art.mascot_poster(300, 300, 1.0)
+    assert poster.get_size() == (300, 300)
+    assert poster.get_at((2, 2)).a == 0
+    r, _g, b = poster.get_at((60, 240))[:3]
+    assert r > 200 and b < 90  # the orange slab beside her
+    assert art.mascot_poster(10, 10, 1.0) is None  # no room, no picture
+
+
+def test_the_drumstick_has_its_tip_where_the_mouse_points(pg):
+    from drumgame.game import art, pointer
+
+    pg.display.set_mode((100, 100))
+    side = art.STICK_BOX * 2
+    tip = [round(v * 2) for v in art.STICK_TIP]
+    for angle in (pointer.REST_DEG, pointer.STRIKE_DEG):
+        stick = art.stick_surface(side, angle)
+        r, g, b, a = stick.get_at((tip[0] + 8, tip[1] + 8))
+        assert a == 255 and r > g > b  # wood right at the point
+        # nothing is cut off at the picture's edge
+        assert stick.get_bounding_rect().right < side and stick.get_bounding_rect().bottom < side
+    rest, strike = (art.stick_surface(side, a) for a in (pointer.REST_DEG, pointer.STRIKE_DEG))
+    assert pg.image.tobytes(rest, "RGBA") != pg.image.tobytes(strike, "RGBA")

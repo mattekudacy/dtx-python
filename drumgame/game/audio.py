@@ -30,6 +30,7 @@ CHANNELS = 2
 CALLBACKS_KEPT = 512
 LATE_FACTOR = 1.5  # a callback this many buffers after the last one was late
 MAX_VOICES = 24  # drum sounds playing at once; a flam of 24 is plenty
+CUT_S = 0.015  # how fast a clip fades when another takes its channel
 DUCK_LEVEL = 0.3  # the music's level while a voice speaks over it
 DUCK_ATTACK_S = 0.12  # time constant of dipping the music...
 DUCK_RELEASE_S = 0.7  # ...and of letting it back up
@@ -117,7 +118,7 @@ class AudioEngine:
         # of recent callbacks, and how many arrived late.
         self._callbacks: deque[tuple[float, float, int]] = deque(maxlen=CALLBACKS_KEPT)
         self.late_callbacks = 0
-        self._voices: list[list] = []  # [samples, next frame, gain, ducks]: sounds playing now
+        self._voices: list[list] = []  # [samples, next frame, gain, ducks, channel]: playing now
         self._duck = 1.0  # what the program is turned down to while an announcement speaks
         self._sounds = SoundBank(sample_rate)
 
@@ -194,16 +195,31 @@ class AudioEngine:
         with self._lock:
             if len(self._voices) >= MAX_VOICES:
                 del self._voices[0]  # the oldest is the quietest by now
-            self._voices.append([samples, 0, gain, False])
+            self._voices.append([samples, 0, gain, False, None])
 
-    def play_pcm(self, samples: np.ndarray, gain: float = 1.0, duck: bool = False) -> None:
+    def play_pcm(
+        self,
+        samples: np.ndarray,
+        gain: float = 1.0,
+        duck: bool = False,
+        channel: str | None = None,
+    ) -> None:
         """Play a clip of (frames, 2) int16 at the engine's rate over everything else.
         With `duck` the program (music) is turned down while it speaks and eases
-        back afterwards, so a voice sits on top of the music instead of fighting it."""
+        back afterwards, so a voice sits on top of the music instead of fighting it.
+        A clip on a named `channel` cuts off the one already playing there."""
         if gain <= 0 or not len(samples):
             return
         with self._lock:
-            self._voices.append([samples, 0, gain, duck])
+            if channel is not None:
+                for voice in self._voices:
+                    if voice[4] == channel:  # a quick fade, so the cut makes no click
+                        n = int(self.sample_rate * CUT_S)
+                        rest = voice[0][voice[1] : voice[1] + n]
+                        ramp = np.linspace(1.0, 0.0, len(rest))[:, None]
+                        voice[0], voice[1] = (rest * ramp).astype(np.int16), 0
+                        voice[4] = None
+            self._voices.append([samples, 0, gain, duck, channel])
 
     def pause(self) -> None:
         with self._lock:

@@ -185,12 +185,15 @@ def draw_sort(
     screen: pygame.Surface, text: ui.Text, rect: pygame.Rect, mode: str
 ) -> dict[str, pygame.Rect]:
     """The sort orders as a row of tabs, the current one lit, with the key that
-    moves along them. Returns each order's tab, and the key's rect as "Tab"."""
+    moves along them while the hints show. Returns each order's tab, and that
+    key's rect as "Tab"."""
     px = text.px
-    cap = chrome.keycap(screen, text, "Tab", (rect.right, rect.centery), "midright")
-    room = cap.left - px(12) - rect.left
+    out: dict[str, pygame.Rect] = {}
+    room = rect.w
+    if chrome.hints_visible():
+        out["Tab"] = chrome.keycap(screen, text, "Tab", (rect.right, rect.centery), "midright")
+        room = out["Tab"].left - px(12) - rect.left
     step = room // len(SORT_MODES)
-    out = {"Tab": cap}
     for i, name in enumerate(SORT_MODES):
         tab = pygame.Rect(rect.left + i * step, rect.top, step + px(4), rect.h)
         on = name == mode

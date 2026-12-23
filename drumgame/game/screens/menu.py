@@ -80,7 +80,7 @@ class MenuScreen(Screen):
         super().__init__(screen, config)
 
     def arrange(self) -> None:
-        self.backdrop = theme.Backdrop(self.screen.get_size())
+        self.backdrop = theme.Backdrop(self.screen.get_size(), stage=(0.15, 0.36))
         self._cache = {}
 
     # -- state ---------------------------------------------------------------
@@ -119,7 +119,7 @@ class MenuScreen(Screen):
         if song is not None:
             self.chart_index[song] = (self.chart + delta) % len(song.charts)
             if len(song.charts) > 1:
-                self.sounds.move()
+                self.sounds.difficulty(song.charts[self.chart].label, self.chart)
 
     def type_char(self, ch: str) -> None:
         """Add a typed character to the search."""
@@ -172,6 +172,7 @@ class MenuScreen(Screen):
         frame_clock = pygame.time.Clock()
         started = time.perf_counter()
         self._born = None  # the cards slide in again each time the list is shown
+        self.sounds.prepare_difficulties()
         pygame.key.set_repeat(350, 45)  # holding up or down scrolls
         result = None
         try:
@@ -193,7 +194,7 @@ class MenuScreen(Screen):
                             result = self.choice()
                             running = result is None
                             if result is not None:
-                                self.sounds.select()
+                                self.sounds.lock()
                         elif key == pygame.K_UP:
                             self.move(-1)
                         elif key == pygame.K_DOWN:
@@ -228,7 +229,7 @@ class MenuScreen(Screen):
                         elif picked is not None:
                             result = picked
                             running = False
-                            self.sounds.select()
+                            self.sounds.lock()
                 self._update_preview(wall)
                 self.draw(wall)
                 self.present()
@@ -267,7 +268,7 @@ class MenuScreen(Screen):
             song = self.song
             if song is not None and self.chart_index.get(song, 0) != tag[1]:
                 self.chart_index[song] = tag[1]
-                self.sounds.move()
+                self.sounds.difficulty(song.charts[self.chart].label, self.chart)
         elif isinstance(tag, tuple) and tag[0] == "song":
             if tag[1] == self.selected:
                 return self.choice()  # a click on the chosen song plays it
@@ -502,7 +503,8 @@ class MenuScreen(Screen):
         )
         for name in SORT_MODES:
             self.zones.add(tabs[name], ("sort", name))
-        self.zones.add(tabs["Tab"], "sort")
+        if "Tab" in tabs:
+            self.zones.add(tabs["Tab"], "sort")
         count = (
             f"{len(self.songs)} / {len(self.library)}"
             if self.query

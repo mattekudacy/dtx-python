@@ -3,7 +3,7 @@
 and blit helpers that rasterise each at the exact size drawn, once.
 
 The style is screen-printed pop art: flat colour, hard edges, thin bright
-lines and a contour-line motif, over the marbled backdrop in theme.py.
+lines and a contour-line motif, over the live-show backdrop in theme.py.
 
 Fixed artwork (drum icons, the emblem) lives as plain SVG files in
 drumgame/assets/svg/. Everything here is ordinary SVG text, so a template's
@@ -211,7 +211,7 @@ def ink_on(color: Color) -> Color:
 
 def contour_lines(w: float, h: float, lw: float, color: Color, opacity: float) -> str:
     """The kit's motif: a few nested curves in the bottom-right corner, like the
-    edges of the marbling carried on over a flat surface."""
+    lines of a poster carried on over a flat surface."""
     out = ""
     reach = min(w, h * 2.4)
     for i in range(4):
@@ -556,7 +556,8 @@ def clear_caches() -> None:
         icon_surface,
         asset_surface,
         mascot_surface,
-        mascot_window,
+        mascot_poster,
+        stick_surface,
     ):
         fn.cache_clear()
 
@@ -609,45 +610,60 @@ def mascot_surface(w: int, h: int) -> pygame.Surface | None:
     return pygame.transform.smoothscale(src, (max(1, round(sw * k)), max(1, round(sh * k))))
 
 
-def sunburst_svg(w: int, h: int) -> str:
-    """Rays from the lower middle, behind the mascot when its picture is see-through."""
-    cx, cy, far = w / 2, h * 0.7, (w + h) * 1.2
-    body = f'<rect x="0" y="0" width="{w}" height="{h}" fill="#1626e2"/>'
-    for i in range(0, 24, 2):
-        a, b = math.tau * i / 24, math.tau * (i + 1) / 24
-        body += poly([(cx, cy), (cx + far * math.cos(a), cy + far * math.sin(a)),
-                      (cx + far * math.cos(b), cy + far * math.sin(b))], "#54b2ff")  # fmt: skip
-    return doc(w, h, body)
+@lru_cache(maxsize=16)
+def mascot_poster(w: int, h: int, s: float, skew: float = 40) -> pygame.Surface | None:
+    """The mascot stepping out of a slanted poster, `w` x `h` in all: the slab
+    stops short of the top, so the head and the sticks stand clear of it."""
+    picture = mascot_surface(w, h) if w >= 40 and h >= 40 else None
+    if picture is None:
+        return None
+    out = pygame.Surface((w, h), pygame.SRCALPHA)
+    off, sk = max(3, round(10 * s)), min(skew * s, w / 4)
+    top = h - picture.get_height() * 0.72
+    slab: list[Point] = [(sk, top), (w - off, top), (w - off - sk, h - off), (0, h - off)]
+    body = poly([(x + off, y + off) for x, y in slab], hexc(GOLD))
+    body += poly(slab, hexc(ORANGE), "#ffffff", max(2.0, 4 * s))
+    out.blit(svg.render(doc(w, h, body), (w, h)), (0, 0))
+    out.blit(picture, picture.get_rect(midbottom=(w // 2, h - off)))
+    return out
+
+
+STICK_BOX = 126  # the drumstick's picture is drawn in a square this size
+STICK_TIP = (9.0, 9.0)  # where in it the end of the tip is
+
+
+def stick_svg(angle: float) -> str:
+    """A drumstick lying at `angle` degrees below level, its tip at STICK_TIP:
+    an oval bead, a thin neck widening over the shoulder, a round butt end."""
+    shaft = (
+        "M13,-2 C28,-2.4 42,-5.2 60,-5.2 L123,-5.2 Q129,-5.2 129,0 Q129,5.2 123,5.2 "
+        "L60,5.2 C42,5.2 28,2.4 13,2 Z"
+    )
+    bead = 'cx="8" cy="0" rx="8.6" ry="5.4"'
+
+    def layer(fill: str, stroke: str, width: float) -> str:
+        paint = f'fill="{fill}" stroke="{stroke}" stroke-width="{width}" stroke-linejoin="round"'
+        return f'<path d="{shaft}" {paint}/><ellipse {bead} {paint}/>'
+
+    x, y = STICK_TIP
+    body = (
+        '<defs><linearGradient id="wood" gradientUnits="userSpaceOnUse" x1="0" y1="-7" x2="0" '
+        'y2="7"><stop offset="0" stop-color="#ffe9b8"/><stop offset="0.45" stop-color="#f0c078"/>'
+        '<stop offset="1" stop-color="#b9762f"/></linearGradient></defs>'
+        f'<g transform="translate({x} {y}) rotate({angle})">'
+        + layer("#ffffff", "#ffffff", 7.0)
+        + layer(hexc(INK), hexc(INK), 3.2)
+        + layer("url(#wood)", "none", 0.0)
+        + '<line x1="54" y1="-2.8" x2="92" y2="-2.8" stroke="#fff6dc" stroke-width="1.5" '
+        'stroke-linecap="round"/>'
+        '<ellipse cx="6" cy="-1.8" rx="3.4" ry="1.5" fill="#fff6dc"/>'
+        f'<path d="M100,-5.2 L104,-5.2 L104,5.2 L100,5.2 Z" fill="{hexc(ORANGE)}"/>'
+        f'<path d="M107,-5.2 L109,-5.2 L109,5.2 L107,5.2 Z" fill="{hexc(ORANGE)}"/>'
+        "</g>"
+    )
+    return doc(STICK_BOX, STICK_BOX, body)
 
 
 @lru_cache(maxsize=16)
-def mascot_window(w: int, h: int, s: float, skew: float = 60) -> pygame.Surface | None:
-    """The mascot in a slanted comic panel of `w` x `h`: the picture fills it
-    edge to edge, with a white border and an orange and yellow slab behind."""
-    src = mascot_source()
-    if src is None or w < 40 or h < 40:
-        return None
-    off, sk, lw = max(3, round(12 * s)), min(skew * s, w / 3), max(2.0, 5 * s)
-    iw, ih = w - 2 * off, h - off
-    shape: list[Point] = [(sk, 0), (iw, 0), (iw - sk, ih), (0, ih)]
-    sw, sh = src.get_size()
-    # The bundled picture fades out at its edges: crop past the fade.
-    crop = pygame.Rect(0, 0, sw, sh).inflate(-round(sw * 0.1), -round(sh * 0.09))
-    k = max(iw / crop.w, ih / crop.h)
-    part = pygame.Rect(0, 0, min(crop.w, round(iw / k)), min(crop.h, round(ih / k)))
-    part.midtop = crop.midtop
-    window = svg.render(sunburst_svg(iw, ih), (iw, ih)).copy()
-    picture = pygame.transform.smoothscale(src.subsurface(part), (iw, ih))
-    for _ in range(5):  # drawn over itself, what is left of the fade turns solid
-        window.blit(picture, (0, 0))
-    mask = svg.render(doc(iw, ih, poly(shape, "#ffffff")), (iw, ih))
-    window.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
-    out = pygame.Surface((w, h), pygame.SRCALPHA)
-    slabs = poly([(x + 2 * off, y + off) for x, y in shape], hexc(GOLD))
-    slabs += poly([(x + off, y + off * 0.5) for x, y in shape], hexc(ORANGE))
-    out.blit(svg.render(doc(w, h, slabs), (w, h)), (0, 0))
-    out.blit(window, (0, 0))
-    d = lw / 2
-    rim: list[Point] = [(sk + d, d), (iw - d * 1.5, d), (iw - sk - d, ih - d), (d * 1.5, ih - d)]
-    out.blit(svg.render(doc(iw, ih, poly(rim, "none", "#ffffff", lw)), (iw, ih)), (0, 0))
-    return out
+def stick_surface(side: int, angle: float) -> pygame.Surface:
+    return svg.render(stick_svg(angle), (side, side)).copy()

@@ -1,8 +1,9 @@
-"""The spoken clips: the name at start-up and "stage clear". They are decoded
-once, on a thread, and levelled so both come out at the same loudness."""
+"""The spoken clips: the name at start-up, "stage clear" and the difficulties.
+They are decoded once, on a thread, and levelled so all peak at the same height."""
 
 from __future__ import annotations
 
+import re
 import threading
 from importlib import resources
 
@@ -12,11 +13,38 @@ from drumgame.game.audio import load_music
 
 NAME = "drumfreaks.mp3"
 STAGE_CLEAR = "stage_clear.mp3"
+TIERS = ("basic", "advanced", "extreme", "master")  # each has a clip, easiest first
 PEAK = 0.9  # of full scale
 
 
 def voice_path(name: str) -> str:
     return str(resources.files("drumgame").joinpath("assets", "voice", name))
+
+
+# What charts call their difficulties, down to the short forms in file names
+# (xg_nov_d.dtx, mstr.dtx), against the four the game can say.
+TIER_WORDS: dict[str, tuple[str, ...]] = {
+    "basic": ("basic", "bas", "bsc", "easy", "novice", "nov", "beginner", "light"),
+    "advanced": ("advanced", "adv", "normal", "regular", "reg", "medium", "standard"),
+    "extreme": ("extreme", "ext", "hard", "expert", "exp", "heavy"),
+    "master": ("master", "mas", "mst", "mstr", "ultimate"),
+}
+
+
+def tier(label: str, index: int) -> str | None:
+    """Which of TIERS a difficulty is: by a word in its name if it is a known
+    one, else by its place in the song. None for an unknown fifth or later."""
+    for word in re.findall(r"[a-z]+", label.casefold()):
+        for name, words in TIER_WORDS.items():
+            if word in words:
+                return name
+    return TIERS[index] if 0 <= index < len(TIERS) else None
+
+
+def trimmed(pcm: np.ndarray, floor: float = 0.01) -> np.ndarray:
+    """`pcm` without the silence before it, so it answers a key press at once."""
+    loud = np.flatnonzero(np.abs(pcm.astype(np.int32)).max(axis=1) > floor * 32767)
+    return pcm[loud[0] :] if len(loud) else pcm
 
 
 def levelled(pcm: np.ndarray, peak: float = PEAK) -> np.ndarray:
@@ -38,8 +66,9 @@ def load_voice(path: str, rate: int) -> np.ndarray:
 class Voice:
     """One clip, decoded in the background the first time `start_loading` is called."""
 
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, trim: bool = False) -> None:
         self.path = path
+        self.trim = trim
         self.pcm: np.ndarray | None = None
         self.rate = 44100
         self._loading = False
@@ -51,7 +80,8 @@ class Voice:
             threading.Thread(target=self._load, args=(rate,), daemon=True).start()
 
     def _load(self, rate: int) -> None:
-        self.pcm = load_voice(self.path, rate)
+        pcm = load_voice(self.path, rate)
+        self.pcm = trimmed(pcm) if self.trim else pcm
         self._loading = False
 
     @property
@@ -71,3 +101,11 @@ def shared(name: str) -> Voice:
     if name not in _shared:
         _shared[name] = Voice(voice_path(name))
     return _shared[name]
+
+
+def difficulty(name: str) -> Voice:
+    """The clip for one of TIERS, cut to start on the word."""
+    file = f"{name}.mp3"
+    if file not in _shared:
+        _shared[file] = Voice(voice_path(file), trim=True)
+    return _shared[file]

@@ -171,7 +171,8 @@ class CalibrateScreen(Screen):
         self.zones.clear()
         self.backdrop.draw(screen, 0.0)  # still: the click is what to follow
         plate, content = chrome.screen_frame(screen, text, "CALIBRATE", self._hints(),
-                                             (self.midi_status, self.midi_connected))  # fmt: skip
+                                             (self.midi_status, self.midi_connected),
+                                             always=True)  # fmt: skip
         self.zones.add(plate, "back")
         words = text.fit("Hit any pad on every click. Stay with the sound.", ui.BODY,
                          content.width - px(80))  # fmt: skip
