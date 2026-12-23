@@ -21,6 +21,8 @@ KEY_NAMES = (
     "Space",
     "[ ]",
     "1 2",
+    "PgUp PgDn",
+    "Home End",
     "Esc",
     "Tab",
     "F11",

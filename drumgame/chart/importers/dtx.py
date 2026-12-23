@@ -45,6 +45,9 @@ DRUM_CHANNELS: dict[str, str] = {
 }
 
 BGM_CHANNEL = "01"
+# Sound-effect channels. Many older charts put the whole song on one of these.
+SE_CHANNELS = frozenset(f"{n:02d}" for n in (*range(61, 70), *range(70, 93)))
+SONG_BYTES = 500_000  # a sample this big on such a channel is the song, not an effect
 MEASURE_LENGTH_CHANNEL = "02"
 BPM_CHANNEL = "03"  # value is hex, added to #BASEBPM
 BPM_TABLE_CHANNEL = "08"  # value names a #BPMzz header, which is added to #BASEBPM
@@ -200,6 +203,7 @@ def import_dtx(path: str | Path) -> DtxImport:
     notes: set[tuple[int, str]] = set()
     tempos: dict[int, float] = {0: start_bpm}
     bgm: list[tuple[int, str]] = []
+    effects: list[tuple[int, str]] = []
     ignored = 0
     bad_data = 0
     for measure, channel, data in chips:
@@ -236,6 +240,8 @@ def import_dtx(path: str | Path) -> DtxImport:
                     warnings.append(f"measure {measure}: tempo #BPM{slot} is not defined")
             else:
                 ignored += 1
+                if channel in SE_CHANNELS:
+                    effects.append((at, slot))
     if bad_data:
         warnings.append(f"skipped {bad_data} malformed chip lines")
 
@@ -249,7 +255,8 @@ def import_dtx(path: str | Path) -> DtxImport:
     )
     if not chart.notes:
         warnings.append("no drum notes found in this file")
-    chart.audio = _backing_track(path, chart, headers, bgm, warnings)
+    chart.audio = _backing_track(path, chart, headers, bgm or _song_on_effects(
+        path, headers, effects), warnings)  # fmt: skip
     if headers.get("PREIMAGE"):  # the banner; a missing file just means no banner
         chart.image = find_file(path.parent, headers["PREIMAGE"])
     return DtxImport(chart, warnings, ignored)
@@ -263,6 +270,23 @@ def _number(text: str | None, default: float, what: str, warnings: list[str]) ->
     except (ValueError, IndexError):
         warnings.append(f"{what}: could not read {text!r}; using {default:g}")
         return default
+
+
+def _song_on_effects(
+    path: Path, headers: dict[str, str], effects: list[tuple[int, str]]
+) -> list[tuple[int, str]]:
+    """For a chart with no backing chip: the chips of the biggest sound-effect
+    sample, if it is big enough to be the song."""
+    sizes: dict[str, int] = {}
+    for slot in {slot for _tick, slot in effects}:
+        name = headers.get(f"WAV{slot}")
+        on_disk = find_file(path.parent, name) if name else None
+        if on_disk:
+            sizes[slot] = (path.parent / on_disk).stat().st_size
+    if not sizes or max(sizes.values()) < SONG_BYTES:
+        return []
+    song = max(sizes, key=lambda slot: sizes[slot])
+    return [(tick, slot) for tick, slot in effects if slot == song]
 
 
 def _backing_track(

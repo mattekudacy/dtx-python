@@ -587,6 +587,19 @@ def run_import(session, root: Path) -> str:
     )
 
 
+def run_download(session, root: Path) -> tuple[str, int]:
+    """The Get songs screen. Returns a line for the menu and how many were added."""
+    from drumgame.game.screens.download import DownloadScreen
+
+    screen = DownloadScreen(session.surface, session.config, root, session.audio)
+    screen.sounds = session.sounds
+    added = screen.run()
+    if screen.quit_requested:
+        session.quit_requested = True
+    words = f"Added {added} song{'' if added == 1 else 's'}. Press Play to find them."
+    return (words if added else ""), added
+
+
 def menu(config: Config, args) -> int:
     """The main menu: pages of choices, songs to play, setup and training."""
     from drumgame import saved
@@ -692,6 +705,12 @@ def menu(config: Config, args) -> int:
                 session.caption(brand.TITLE)
             elif item.action == "warmups":
                 message = run_warmups(session, state)
+                if session.quit_requested:
+                    break
+            elif item.action == "download":
+                message, added = run_download(session, root)
+                if added:
+                    state["songs"] = None  # rescan: there are new songs
                 if session.quit_requested:
                     break
             elif item.action == "import":

@@ -29,6 +29,9 @@ copyrighted charts are in the repository.)
 - Judges your hits against a song clock locked to the sound card's sample
   counter, so the music and the judging cannot drift apart over a long song.
 - Calibrates latency from your own hits, and learns which MIDI note each pad sends.
+- Downloads songs from inside the game: search the
+  [Furukon Simfiles Repository](https://dtx.furukon.com/), hear a preview, press
+  Enter, play.
 - Practice tools: slow a song down (time-stretched, not just slowed), loop bars,
   a speed trainer that climbs as you play cleanly, weak-spot practice from your
   last run, and chart-free warm-ups (rolls, paradiddles, a pad check).
@@ -203,6 +206,27 @@ save a picture with a transparent background as `mascot.png` in your config fold
 | Play | the song list, below |
 | Training | **Practise a song** (the song list, but each song opens paused on the screen that lists the practice keys); speed trainer and warm-ups are listed as coming soon |
 | Setup | **Import songs**, **Calibrate latency**, **Learn my pads**, **Settings**, **Reset saved settings** (asks first) |
+
+### Getting songs
+
+**Get songs** on the main menu lists the charts shared on the
+[Furukon Simfiles Repository](https://dtx.furukon.com/), newest first. Type to
+search by title, artist or number, press **Tab** to sort (newest, title, artist,
+or level by the hardest chart), jump with **Page Up**, **Page Down**, **Home**
+and **End** or the mouse wheel and slider, and rest on a song to see its cover, size and
+difficulties and to hear its preview, and press **Enter** to download it into
+your songs folder. **Esc** cancels a download. Some songs are several hundred MB.
+
+The charts are made by fans, and many come with songs that belong to their
+artists, so download only what you have the right to use; the game says so before
+the first download. Nothing from the repository is included with this project.
+The game is not run by or affiliated with the site, and if the site changes how
+it publishes its list or files, this screen can stop working until it is updated.
+
+It connects to the site (covers, previews), to Google Sheets (the song list) and
+to Google Drive (the song itself), only while you are on that screen. A copy of
+the list and a note of what you downloaded are kept next to your scores, in
+`~/.local/share/drumgame/`.
 
 ### Importing songs from a zip
 
@@ -497,7 +521,8 @@ read: use File > Export > Guitar Pro 5 (or MIDI) in Guitar Pro.
 
 `drumgame song.dtx` reads the drum channels, tempo changes (`#BPM`,
 `#BASEBPM`, channels 03 and 08), measure lengths and the first backing track
-(channel 01), and prints how many notes landed on each lane so you can check it
+(channel 01; a chart without one but with a large sample on a sound-effect
+channel uses that), and prints how many notes landed on each lane so you can check it
 looks right. The banner named by `#PREIMAGE` is shown beside the title. Guitar and bass channels and drum samples are ignored, as are any
 backing samples after the first. File names are matched ignoring case, since
 charts made on Windows often get the case wrong.

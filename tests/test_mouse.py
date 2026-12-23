@@ -149,10 +149,10 @@ def center_of(screen, tag):
 def test_hovering_a_button_chooses_it_and_clicking_opens_it(pg):
     hub = make_hub()
     hub.draw(3.0)
-    move(pg, center_of(hub, ("item", 2)))
-    click(pg, center_of(hub, ("item", 2)))
+    move(pg, center_of(hub, ("item", 3)))
+    click(pg, center_of(hub, ("item", 3)))
     assert hub.run(max_seconds=5).label == "Setup"
-    assert hub.selected == 2
+    assert hub.selected == 3
 
 
 def test_the_wheel_moves_and_right_click_goes_back(pg):

@@ -182,7 +182,11 @@ def draw_search(
 
 
 def draw_sort(
-    screen: pygame.Surface, text: ui.Text, rect: pygame.Rect, mode: str
+    screen: pygame.Surface,
+    text: ui.Text,
+    rect: pygame.Rect,
+    mode: str,
+    modes: tuple[str, ...] = SORT_MODES,
 ) -> dict[str, pygame.Rect]:
     """The sort orders as a row of tabs, the current one lit, with the key that
     moves along them while the hints show. Returns each order's tab, and that
@@ -193,8 +197,8 @@ def draw_sort(
     if chrome.hints_visible():
         out["Tab"] = chrome.keycap(screen, text, "Tab", (rect.right, rect.centery), "midright")
         room = out["Tab"].left - px(12) - rect.left
-    step = room // len(SORT_MODES)
-    for i, name in enumerate(SORT_MODES):
+    step = room // len(modes)
+    for i, name in enumerate(modes):
         tab = pygame.Rect(rect.left + i * step, rect.top, step + px(4), rect.h)
         on = name == mode
         if not on:
@@ -202,7 +206,7 @@ def draw_sort(
         out[name] = tab
     on_tab = out[mode]
     art.button(screen, on_tab, art.GOLD, text.scale, lit=True, skew=12)
-    for name in SORT_MODES:
+    for name in modes:
         words = text.fit(name.upper(), ui.CAPTION, step - px(18), True)
         color = ui.INK if name == mode else ui.TEXT
         text.draw(screen, words, ui.CAPTION, out[name].center, color, "center", display=True)

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">
+<!-- An arrow into a tray: the Get songs icon. Key colours: #ff00ff base, #ff80ff light,
+     #800080 dark; the game swaps them for a lane or button colour. -->
+<polygon points="38,8 62,8 62,40 80,40 50,72 20,40 38,40" fill="#ff80ff" stroke="#800080" stroke-width="5" stroke-linejoin="round"/>
+<path d="M14,66 L14,88 L86,88 L86,66" fill="none" stroke="#800080" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M14,66 L14,88 L86,88 L86,66" fill="none" stroke="#ff80ff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

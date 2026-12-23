@@ -21,6 +21,7 @@ REQUIRED = [
     "assets/voice/extreme.mp3",
     "assets/voice/master.mp3",
     "assets/svg/crowd.svg",
+    "assets/svg/download.svg",
     "assets/svg/emblem.svg",
     "assets/svg/drum.svg",
 ]
