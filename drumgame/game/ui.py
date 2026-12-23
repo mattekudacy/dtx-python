@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from importlib import resources
 from itertools import pairwise
 
@@ -367,11 +368,13 @@ def fancy(
     tabular: bool = False,
     faint: int = 0,
     glow: Color | None = None,
+    lifts: Sequence[int] = (),
 ) -> pygame.Rect:
     """Big display text: the italic face with a gradient `fill`, a dark outline
     and, with `glow`, a soft halo. With `tabular` every digit sits in a
     fixed-width cell (scores and combos that change do not jiggle) and the
-    first `faint` characters are drawn in dim steel. Returns the rect of the
+    first `faint` characters are drawn in dim steel. `lifts` raises each
+    character (of a tabular string) by that many pixels. Returns the rect of the
     text itself (without the outline). Every piece is cached."""
     cache = text._fancy
     if len(cache) > 400:
@@ -398,10 +401,11 @@ def fancy(
     setattr(box, anchor, (round(pos[0]), round(pos[1])))
     for layer in (0, 1):
         x = box.left
-        for (edge, face, margin), adv in parts:
+        for i, ((edge, face, margin), adv) in enumerate(parts):
+            lift = lifts[i] if i < len(lifts) else 0
             surf = edge if layer == 0 else face
             ox = x + (adv - (surf.get_width() - 2 * margin)) // 2 - margin
-            target.blit(surf, (ox, box.top - margin))
+            target.blit(surf, (ox, box.top - margin - lift))
             x += adv
     return box
 

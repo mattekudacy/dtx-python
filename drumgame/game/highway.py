@@ -35,6 +35,11 @@ COMBO_SIZE = 150
 GLASS = 190  # how solid the lanes stay over a video, of 255
 COMBO_Y = 0.2  # where the combo sits, as a share of the way down to the line
 NOTE_H = 11
+# The combo jumps the way it does in Drummania: each digit hops in turn, left to
+# right, then the word. A new hit starts the wave again from the left.
+HOP_H = 17  # how high each one goes
+HOP_CURVE = (0.0, 0.6, 0.92, 1.0, 0.8, 0.3, 0.0)  # its height, every 60th of a second
+HOP_STAGGER_S = 2 / 60  # how long after its left neighbour each one starts
 
 # How wide each lane is against the others: crashes, snare and kick get more.
 LANE_WEIGHTS = {
@@ -157,6 +162,8 @@ class Highway:
             lane: (edges[i], max(1, edges[i + 1] - edges[i])) for i, lane in enumerate(layout.lanes)
         }
         self.hits: dict[str, Hit] = {}
+        self._combo = 0
+        self._hop: float | None = None  # when the latest wave started
         self._key_labels = key_labels or {}
         # Largest judgement word that stays within about a lane and a half.
         room = self.road.width / len(layout.lanes) * 1.5
@@ -437,6 +444,18 @@ class Highway:
 
     # -- drawing -------------------------------------------------------------
 
+    def _hop_height(self, wall_time: float, slot: int) -> float:
+        """How far above its resting place the `slot`th part of the combo is,
+        counting digits from the left and then the word. Before scaling."""
+        if self._hop is None:
+            return 0.0
+        step = (wall_time - self._hop - slot * HOP_STAGGER_S) * 60
+        i = math.floor(step)
+        if not 0 <= i < len(HOP_CURVE) - 1:
+            return 0.0
+        low, high = HOP_CURVE[i], HOP_CURVE[i + 1]
+        return HOP_H * (low + (high - low) * (step - i))
+
     def draw(
         self,
         surface: pygame.Surface,
@@ -448,6 +467,9 @@ class Highway:
     ) -> None:
         """`grid` is (time, is_bar_line) per beat, sorted by time."""
         r, px, road = self.rect, self.text.px, self.road
+        if combo > self._combo and not self.reduce_motion:
+            self._hop = wall_time
+        self._combo = combo
         prev_clip = surface.get_clip()
         surface.set_clip(r)
         background = self._background
@@ -476,18 +498,22 @@ class Highway:
 
         if combo >= 4:  # behind the notes, so it never hides one
             y = r.top + round((self.hit_y - r.top) * COMBO_Y)
+            digits = str(combo)
+            hops = [round(px(self._hop_height(wall_time, i))) for i in range(len(digits) + 1)]
             box = ui.fancy(
                 self.text,
                 surface,
-                str(combo),
+                digits,
                 COMBO_SIZE,
                 (road.centerx, y),
                 ui.CHROME_FILL,
                 "center",
                 outline=(24, 40, 226),
                 tabular=True,
+                lifts=hops[:-1],
             )
-            ui.fancy(self.text, surface, "COMBO", ui.TITLE, (road.centerx, box.bottom - px(34)),
+            label_top = box.bottom - px(26) - hops[-1]
+            ui.fancy(self.text, surface, "COMBO", ui.TITLE, (road.centerx, label_top),
                      anchor="midtop")  # fmt: skip
 
         if not self.reduce_motion:
