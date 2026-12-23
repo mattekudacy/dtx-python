@@ -32,7 +32,7 @@ def test_every_clip_ships_and_starts_on_the_word(name):
     assert np.abs(pcm[: int(RATE * 0.01)]).max() > 0.01 * 32767  # no silence first
 
 
-def test_a_new_difficulty_cuts_off_the_last_and_dips_the_music(monkeypatch):
+def test_a_new_difficulty_cuts_off_the_last_and_leaves_the_music_alone(monkeypatch):
     clip = np.full((RATE, 2), 8000, dtype=np.int16)
 
     class Ready:
@@ -40,13 +40,14 @@ def test_a_new_difficulty_cuts_off_the_last_and_dips_the_music(monkeypatch):
 
     monkeypatch.setattr(voices, "difficulty", lambda name: Ready())
     eng = AudioEngine(RATE, 512)
-    sounds = UiSounds(eng, lambda: 100)
+    sounds = UiSounds(eng, lambda: 50)  # the menu volume does not turn the voice down
     sounds.difficulty("Basic", 0)
     eng.render(512)
     sounds.difficulty("Master", 3)
     assert len(eng._voices) == 2
     eng.render(1024)  # the first has faded out by now
-    assert len(eng._voices) == 1 and eng._voices[0][3]
+    assert len(eng._voices) == 1
+    assert eng._voices[0][2] == 1.0 and not eng._voices[0][3]  # full level, no ducking
     assert np.abs(eng.render(512)).max() == 8000  # one voice, not two on top of each other
 
 
