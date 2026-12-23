@@ -13,6 +13,7 @@ from drumgame.game.audio import load_music
 
 NAME = "drumfreaks.mp3"
 STAGE_CLEAR = "stage_clear.mp3"
+RESULTS_TRACK = "ready_for_the_next_run.mp3"  # in assets/music
 TIERS = ("basic", "advanced", "extreme", "master")  # each has a clip, easiest first
 PEAK = 0.9  # of full scale
 
@@ -41,10 +42,13 @@ def tier(label: str, index: int) -> str | None:
     return TIERS[index] if 0 <= index < len(TIERS) else None
 
 
-def trimmed(pcm: np.ndarray, floor: float = 0.01) -> np.ndarray:
-    """`pcm` without the silence before it, so it answers a key press at once."""
+def trimmed(pcm: np.ndarray, floor: float = 0.01, tail: bool = False) -> np.ndarray:
+    """`pcm` without the silence before it, so it answers a key press at once,
+    and with `tail` without the silence after it, so it loops without a gap."""
     loud = np.flatnonzero(np.abs(pcm.astype(np.int32)).max(axis=1) > floor * 32767)
-    return pcm[loud[0] :] if len(loud) else pcm
+    if not len(loud):
+        return pcm
+    return pcm[loud[0] : loud[-1] + 1] if tail else pcm[loud[0] :]
 
 
 def levelled(pcm: np.ndarray, peak: float = PEAK) -> np.ndarray:
@@ -66,9 +70,10 @@ def load_voice(path: str, rate: int) -> np.ndarray:
 class Voice:
     """One clip, decoded in the background the first time `start_loading` is called."""
 
-    def __init__(self, path: str, trim: bool = False) -> None:
+    def __init__(self, path: str, trim: bool = False, loop: bool = False) -> None:
         self.path = path
         self.trim = trim
+        self.loop = loop  # played round and round: trimmed at both ends
         self.pcm: np.ndarray | None = None
         self.rate = 44100
         self._loading = False
@@ -81,7 +86,7 @@ class Voice:
 
     def _load(self, rate: int) -> None:
         pcm = load_voice(self.path, rate)
-        self.pcm = trimmed(pcm) if self.trim else pcm
+        self.pcm = trimmed(pcm, tail=self.loop) if self.trim or self.loop else pcm
         self._loading = False
 
     @property
@@ -101,6 +106,14 @@ def shared(name: str) -> Voice:
     if name not in _shared:
         _shared[name] = Voice(voice_path(name))
     return _shared[name]
+
+
+def results_music() -> Voice:
+    """The track behind the results screen, decoded like a clip."""
+    if RESULTS_TRACK not in _shared:
+        path = resources.files("drumgame").joinpath("assets", "music", RESULTS_TRACK)
+        _shared[RESULTS_TRACK] = Voice(str(path), loop=True)
+    return _shared[RESULTS_TRACK]
 
 
 def difficulty(name: str) -> Voice:

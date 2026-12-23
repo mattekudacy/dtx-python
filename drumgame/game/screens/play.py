@@ -20,7 +20,7 @@ from drumgame.chart.model import Chart
 from drumgame.chart.simplify import collapse_lanes
 from drumgame.chart.timing import beat_grid, chart_tempo_map, resolve_notes
 from drumgame.config import Config
-from drumgame.game import art, chrome, theme, ui, voices
+from drumgame.game import art, chrome, menu_music, theme, ui, voices
 from drumgame.game.audio import AudioEngine, build_program
 from drumgame.game.clock import SongClock
 from drumgame.game.diagnostics import Diagnostics
@@ -29,7 +29,7 @@ from drumgame.game.judge import Judge, Judgement, Stats, grade
 from drumgame.game.metronome import click_schedule
 from drumgame.game.practice import Practice, SpeedTrainer
 from drumgame.game.report import Report, build_report
-from drumgame.game.results_view import draw_results, draw_stage_clear
+from drumgame.game.results_view import REVEAL_END, draw_results, draw_stage_clear
 from drumgame.game.screens.base import Screen
 from drumgame.game.stretch import stretch
 from drumgame.input.events import HitEvent
@@ -37,6 +37,7 @@ from drumgame.input.keyboard_in import KeyboardInput
 
 END_PAD_S = 1.5  # after the last note: the stage clear window opens then
 CLEAR_S = 3.0  # how long the STAGE CLEAR window stays before the score
+RESULTS_LEVEL = 0.7  # of the music volume: the results track is mastered loud
 MARGIN = 16
 GAP = 12  # between the panels, the highway and the song map
 PANEL_W = 262  # the score column on the left
@@ -139,12 +140,14 @@ class PlayScreen(Screen):
         self.diagnostics = Diagnostics()
         self.diagnostics.visible = config.diagnostics
         self._report: Report | None = None
+        self._results_still: dict = {}  # the page under the score's big moment
         self._weak: list[tuple[int, int]] = []  # bars to practise, from the last report
         self._weak_i = 0
         self.finished = False
         self._finish_wall: float | None = (
             None  # when the song ended: the clear window runs from here
         )
+        self._results_playing = False  # the engine holds the results music, not the song
         super().__init__(screen, config)
 
     # -- layout --------------------------------------------------------------
@@ -290,7 +293,10 @@ class PlayScreen(Screen):
         """Pull the clock onto the sound card's clock."""
         if self.audio is None:
             return
-        for song_time, perf_time in self.audio.drain_observations():
+        observations = self.audio.drain_observations()
+        if self._results_playing:
+            return  # the results music says nothing about the song clock
+        for song_time, perf_time in observations:
             self.clock.observe(song_time, perf_time)
             self.diagnostics.clock_error(self.clock.last_error_s)
 
@@ -313,8 +319,14 @@ class PlayScreen(Screen):
         self.finished = False
         self._finish_wall = None
         self._report = None
+        self._results_still.clear()
         if self.audio is not None:
             voices.shared(voices.STAGE_CLEAR).start_loading(self.audio.sample_rate)
+            voices.results_music().start_loading(self.audio.sample_rate)
+            if self._results_playing:  # a retry: the song goes back in the engine
+                self.audio.stop()
+                self._load_audio()
+                self._results_playing = False
         # Anchor immediately after starting audio; the first audio callback
         # then pins the clock exactly (see _sync_audio).
         if self.audio is not None:
@@ -452,7 +464,40 @@ class PlayScreen(Screen):
         """The "stage clear" voice, at the volume of the music."""
         voice = voices.shared(voices.STAGE_CLEAR)
         if self.audio is not None and voice.pcm is not None and len(voice.pcm):
-            self.audio.play_pcm(voice.pcm, self.config.music_volume / 100)
+            # ducking: skipped to the score, the voice still sits above the music
+            self.audio.play_pcm(voice.pcm, self.config.music_volume / 100, duck=True)
+
+    def _results_audio(self, wall: float) -> None:
+        """Start the results music when the score screen appears, and loop it."""
+        if self.audio is None or not self.finished or self._clearing(wall):
+            return
+        if self._results_playing:
+            if self.audio.at_end:
+                self.audio.play()
+            return
+        track = voices.results_music()
+        gain = self.config.music_volume / 100 * RESULTS_LEVEL
+        if track.pcm is None or not len(track.pcm) or gain <= 0:
+            return
+        music = menu_music.fade_in(track.pcm, self.audio.sample_rate)
+        program = build_program(self.audio.sample_rate, 0.0, music=music, music_gain=gain)
+        self.audio.load(program, 0.0)
+        self.audio.play()
+        self._results_playing = True
+
+    def _reveal_time(self, wall: float) -> float | None:
+        """Seconds into the results reveal; None to show them finished at once."""
+        if self.config.reduce_motion or self._finish_wall is None:
+            return None
+        return max(0.0, wall - self._finish_wall - CLEAR_S)
+
+    def skip_reveal(self, wall: float) -> bool:
+        """Jump to the finished score. False if nothing was still being revealed."""
+        t = self._reveal_time(wall) if self.finished else None
+        if t is None or t >= REVEAL_END or self._finish_wall is None:
+            return False
+        self._finish_wall = wall - CLEAR_S - REVEAL_END - 0.001
+        return True
 
     def _clearing(self, wall: float) -> bool:
         """True while the STAGE CLEAR window is up (the score comes after it)."""
@@ -501,6 +546,14 @@ class PlayScreen(Screen):
                     or (event.type == pygame.MOUSEBUTTONDOWN and event.button in (1, 3))
                 ) and self.skip_clear(time.perf_counter()):
                     pass  # the window gave way to the score; nothing else happens
+                elif (
+                    (
+                        event.type == pygame.KEYDOWN
+                        and event.key in (pygame.K_RETURN, pygame.K_SPACE)
+                    )
+                    or (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1)
+                ) and self.skip_reveal(time.perf_counter()):
+                    pass  # the reveal jumped to its end
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                     # Esc never throws a run away in one press: it pauses first.
                     if self.finished or self.clock.paused:
@@ -542,6 +595,7 @@ class PlayScreen(Screen):
                     self._finish_wall = wall
                     self._say_stage_clear()
 
+            self._results_audio(wall)
             self.draw(now, wall)
             self.present(idle_hide=True)
             frame_clock.tick(self.config.fps)
@@ -581,6 +635,11 @@ class PlayScreen(Screen):
 
     def draw(self, now: float, wall: float) -> None:
         screen, hw = self.screen, self.highway
+        if self.finished and self._prep is None and not self._clearing(wall):
+            self._draw_results(self._reveal_time(wall))  # it covers the whole screen
+            if self.diagnostics.visible:
+                self._draw_diagnostics()
+            return
         self.backdrop.draw(screen, 0.0)  # still while playing: the notes are what moves
         # The combo number would sit right under the pause and results overlays.
         combo = 0 if self.finished or self.clock.paused else self.judge.stats.combo
@@ -596,8 +655,6 @@ class PlayScreen(Screen):
                 screen, self.text, self.chart.title, wall - (self._finish_wall or wall),
                 self.config.reduce_motion,
             )  # fmt: skip
-        elif self.finished:
-            self._draw_results(now)
         elif self.clock.paused:
             self._draw_paused()
         elif now < 0:
@@ -955,7 +1012,7 @@ class PlayScreen(Screen):
             hints = f"W practise {self._spot_name(self._weak[0])}    " + hints
         return hints
 
-    def _draw_results(self, now: float) -> None:
+    def _draw_results(self, t: float | None) -> None:
         if self._report is None:
             self._report = build_report(self.judge, self.bar_times)
             self._weak = self._report.weak_spots()
@@ -964,5 +1021,5 @@ class PlayScreen(Screen):
         draw_results(
             self.screen, self.text, self._report, self.judge.stats, letter,
             GRADE_COLORS[letter], self.config.windows, self._results_hints(),
-            self.chart.title, self.backdrop,
+            self.chart.title, self.backdrop, t, self._results_still,
         )  # fmt: skip

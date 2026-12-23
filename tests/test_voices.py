@@ -268,7 +268,7 @@ def test_finishing_the_song_plays_the_voice_and_restarting_clears_the_window(mak
         screen.start()
         before = len(eng._voices)
         screen._say_stage_clear()
-        assert len(eng._voices) == before + 1 and not eng._voices[-1][3]  # no ducking
+        assert len(eng._voices) == before + 1 and eng._voices[-1][3]  # over the results music
         screen.finished = True
         screen._finish_wall = 5.0
         screen.start()

@@ -13,6 +13,7 @@ REQUIRED = [
     "data/fonts/Kanit-BlackItalic.ttf",
     "assets/mascot.webp",
     "assets/music/beyond_the_high_score.mp3",
+    "assets/music/ready_for_the_next_run.mp3",
     "assets/voice/drumfreaks.mp3",
     "assets/voice/stage_clear.mp3",
     "assets/voice/basic.mp3",

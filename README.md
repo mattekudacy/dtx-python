@@ -267,6 +267,12 @@ Esc returns to the song list.
 
 When a song ends you get a full-screen breakdown of the run:
 
+The page arrives in motion: the panels fly in and their bars fill, then the score
+counts up across the middle of the screen, the grade is stamped beside it, and
+both fly home. Enter, Space or a click jumps to the end. "Ready for the Next
+Run" loops behind it, at the music volume, until you retry or leave. With
+`reduce_motion` the finished page is shown at once.
+
 - **How early or late you hit:** a histogram from 100 ms early to 100 ms late,
   with a marker at your average. Yellow bars are perfects, green are goods.
 - **Each drum:** the share of its notes you hit, and what went wrong. A drum
