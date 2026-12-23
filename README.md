@@ -247,6 +247,17 @@ offset, or tells you to calibrate if you never have. Calibrating or learning pad
 inside the menu takes effect straight away; the command-line flags
 (`--calibrate`, `--learn`) still work as before.
 
+### Drum sounds
+
+Many DTX charts come with their own drum samples. Keyboard hits play them: each
+hit takes the sample of the nearest note in that lane, so open hi-hats and
+second snares land where the chart puts them. **Settings > Drum sounds** switches
+back to the built-in kit. Pads stay silent unless **Hit sounds** is **Always**,
+since an e-kit makes its own sound. The old `.xa` samples in some packs cannot be
+decoded and fall back to the built-in kit.
+
+The stage is cleared when the backing song ends, not at the last note.
+
 ### Song videos
 
 A chart with a video plays it on the stage: behind the lanes (the default), or

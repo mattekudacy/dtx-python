@@ -85,6 +85,9 @@ menu_volume = 50
 # Which hits make a drum sound: "keyboard" (a pad on an e-kit already makes
 # its own), "always", or "off".
 hit_sounds = "keyboard"
+# What a hit sounds like: "song" (the drum samples that came with the chart, where
+# it has them) or "built-in".
+drum_kit = "song"
 
 [video]
 # Window size when not fullscreen. The window can be resized, and the whole

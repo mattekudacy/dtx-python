@@ -6,7 +6,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from drumgame.config import HIT_SOUND_MODES, SONG_VIDEO_MODES, VIDEO_BRIGHTNESS, Config
+from drumgame.config import DRUM_KITS, HIT_SOUND_MODES, SONG_VIDEO_MODES, VIDEO_BRIGHTNESS, Config
 from drumgame.lanes import LANES, LAYOUTS
 
 OFFSET_RANGE = (-500, 500)
@@ -32,6 +32,7 @@ class Settings:
     hit_volume: int = 80
     hit_sounds: str = "keyboard"
     menu_volume: int = 50
+    drum_kit: str = "song"
     song_video: str = "background"
     video_brightness: int = 55
 
@@ -49,6 +50,7 @@ class Settings:
             config.hit_volume,
             config.hit_sounds,
             config.menu_volume,
+            config.drum_kit,
             config.song_video,
             config.video_brightness,
         )
@@ -66,6 +68,7 @@ class Settings:
             self.hit_volume,
             self.hit_sounds,
             self.menu_volume,
+            self.drum_kit,
             self.song_video,
             self.video_brightness,
         )
@@ -94,6 +97,9 @@ class Settings:
         self.hit_sounds = HIT_SOUND_MODES[
             (HIT_SOUND_MODES.index(self.hit_sounds) + direction) % len(HIT_SOUND_MODES)
         ]
+
+    def step_drum_kit(self, direction: int) -> None:
+        self.drum_kit = DRUM_KITS[(DRUM_KITS.index(self.drum_kit) + direction) % len(DRUM_KITS)]
 
     def step_song_video(self, direction: int) -> None:
         at = SONG_VIDEO_MODES.index(self.song_video)
@@ -142,7 +148,7 @@ class Settings:
         audio: dict[str, Any] = {}
         if self.offset_ms != original.offset_ms:
             audio["offset_ms"] = self.offset_ms
-        for key in (*VOLUMES, "hit_sounds"):
+        for key in (*VOLUMES, "hit_sounds", "drum_kit"):
             if getattr(self, key) != getattr(original, key):
                 audio[key] = getattr(self, key)
         if audio:

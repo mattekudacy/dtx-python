@@ -20,7 +20,7 @@ ROW_W = 720
 SLIDE = 18  # how far the chosen row moves in
 ROWS = (
     "offset", "scroll", "layout", "motion", "video", "bright", "diag",
-    "music", "click", "hits", "hitmode", "menu", "keys",
+    "music", "click", "hits", "hitmode", "kit", "menu", "keys",
 )  # fmt: skip
 VOLUME_ROWS = {
     "music": "music_volume",
@@ -40,6 +40,7 @@ LABELS = {
     "click": "Click volume",
     "hits": "Hit sound volume",
     "hitmode": "Hit sounds",
+    "kit": "Drum sounds",
     "menu": "Menu sound volume",
     "keys": "Keyboard keys",
 }
@@ -61,6 +62,8 @@ HELP = {
     "hits": "How loud the drum sounds are when you hit a key, 0 to 100.",
     "hitmode": "Keyboard: only keys make a sound, since an e-kit already makes its own. "
     "Always: pads too. Off: silence.",
+    "kit": "Song: the drum samples that came with the chart, where it has them. Built-in: the "
+    "same simple kit for every song. Pads only sound when Hit sounds is Always.",
     "menu": "How loud the small sounds are when you move around the menus. 0 is silent.",
     "keys": "Which keyboard key plays which lane, for playing without a kit. Enter to change.",
 }
@@ -115,6 +118,8 @@ class SettingsScreen(Screen):
             self.values.step_volume(VOLUME_ROWS[name], direction, big)
         elif name == "hitmode":
             self.values.step_hit_sounds(direction)
+        elif name == "kit":
+            self.values.step_drum_kit(direction)
 
     def bind(self, key: int) -> None:
         """The key pressed while waiting for a lane's new key."""
@@ -286,6 +291,7 @@ class SettingsScreen(Screen):
             "click": f"{v.click_volume}%",
             "hits": f"{v.hit_volume}%",
             "hitmode": v.hit_sounds.title(),
+            "kit": v.drum_kit.title(),
             "menu": f"{v.menu_volume}%",
             "keys": f"{len(v.keyboard)} keys",
         }[name]
@@ -333,7 +339,7 @@ class SettingsScreen(Screen):
 
     def _draw_rows(self, area: pygame.Rect, now: float) -> None:
         screen, text, px = self.screen, self.text, self.px
-        # Thirteen rows have to fit: shrink them (and their text) on a short window.
+        # Fourteen rows have to fit: shrink them (and their text) on a short window.
         step = min(px(ROW_H + ROW_GAP), area.height // len(ROWS))
         row_h = max(px(26), step - px(6))
         size = ui.BODY if row_h >= px(40) else ui.CAPTION + 2

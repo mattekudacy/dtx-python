@@ -17,6 +17,16 @@ class Note:
     tick: int
     lane: str
     ghost: bool = False
+    sample: str = ""  # which of the chart's samples it plays; "" for none
+
+
+@dataclass(frozen=True, slots=True)
+class SampleRef:
+    """A drum sound that came with the chart."""
+
+    file: str
+    volume: int = 100  # 0 to 100
+    pan: int = 0  # -100 (left) to 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +52,7 @@ class Section:
 class AudioRef:
     file: str
     offset_ms: float = 0.0
+    volume: int = 100  # 0 to 100
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +68,7 @@ class TimedNote:
     time: float
     lane: str
     ghost: bool = False
+    sample: str = ""
 
 
 @dataclass
@@ -69,8 +81,10 @@ class Chart:
     notes: list[Note] = field(default_factory=list)
     sections: list[Section] = field(default_factory=list)
     audio: AudioRef | None = None
+    layers: list[AudioRef] = field(default_factory=list)  # more tracks played with it
     image: str | None = None  # banner or cover art, relative to the chart file
     video: VideoRef | None = None  # shown on the stage while the song plays
+    samples: dict[str, SampleRef] = field(default_factory=dict)  # by Note.sample
 
     def __post_init__(self) -> None:
         self.validate()
@@ -102,6 +116,10 @@ class Chart:
         }
         if self.audio is not None:
             d["audio"] = {"file": self.audio.file, "offset_ms": self.audio.offset_ms}
+        if self.layers:
+            d["layers"] = [
+                {"file": a.file, "offset_ms": a.offset_ms, "volume": a.volume} for a in self.layers
+            ]
         if self.image:
             d["image"] = self.image
         if self.video is not None:
@@ -111,8 +129,18 @@ class Chart:
             {"tick": t.tick, "numerator": t.numerator, "denominator": t.denominator}
             for t in self.time_signatures
         ]
+        if self.samples:
+            d["samples"] = {
+                k: {"file": s.file, "volume": s.volume, "pan": s.pan}
+                for k, s in self.samples.items()
+            }
         d["notes"] = [
-            {"tick": n.tick, "lane": n.lane, **({"ghost": True} if n.ghost else {})}
+            {
+                "tick": n.tick,
+                "lane": n.lane,
+                **({"ghost": True} if n.ghost else {}),
+                **({"sample": n.sample} if n.sample else {}),
+            }
             for n in self.notes
         ]
         d["sections"] = [{"tick": s.tick, "name": s.name} for s in self.sections]
@@ -134,13 +162,26 @@ class Chart:
             ]
             or [TimeSigEvent(0, 4, 4)],
             notes=[
-                Note(int(n["tick"]), n["lane"], bool(n.get("ghost", False)))
+                Note(
+                    int(n["tick"]),
+                    n["lane"],
+                    bool(n.get("ghost", False)),
+                    str(n.get("sample", "")),
+                )
                 for n in d.get("notes", [])
             ],
             sections=[Section(int(s["tick"]), s["name"]) for s in d.get("sections", [])],
+            samples={
+                k: SampleRef(s["file"], int(s.get("volume", 100)), int(s.get("pan", 0)))
+                for k, s in d.get("samples", {}).items()
+            },
             audio=AudioRef(audio["file"], float(audio.get("offset_ms", 0.0)))
             if audio and audio.get("file")
             else None,
+            layers=[
+                AudioRef(a["file"], float(a.get("offset_ms", 0.0)), int(a.get("volume", 100)))
+                for a in d.get("layers", [])
+            ],
             image=d.get("image") or None,
             video=VideoRef(video["file"], float(video.get("offset_ms", 0.0)))
             if video and video.get("file")

@@ -35,12 +35,13 @@ MAP_CELLS_MAX = 160
 # The reveal, in seconds from when the results appear: the panels fly in, their
 # bars fill, then the score counts up centre stage, the grade is stamped beside
 # it, and both fly home to their places.
-FILL_AT, FILL_S = 0.6, 1.2
-SHOW_AT = 2.0  # the score takes the stage
-COUNT_AT, COUNT_S = 2.3, 1.5
-STAMP_AT, STAMP_S = 4.0, 0.25
-FLY_AT = 5.2
-REVEAL_END = 5.8
+SHOW_AT = 1.0  # the score takes the stage
+COUNT_AT, COUNT_S = 1.3, 1.5
+STAMP_AT, STAMP_S = 3.0, 0.25
+FLY_AT = 4.2
+HOME_AT = 4.8  # score and grade are in their panels
+FILL_AT, FILL_S = 4.9, 1.2  # only then do the bars move
+REVEAL_END = 6.2
 SPARKS = ((-0.62, -0.45, 46), (0.66, -0.38, 58), (0.52, 0.52, 34), (-0.5, 0.55, 40))
 PERFECT = ui.JUDGE_COLORS[Judgement.PERFECT]
 GOOD = ui.JUDGE_COLORS[Judgement.GOOD]
@@ -117,7 +118,7 @@ def draw_results(
     body_h = strip.top - gap - top
     left = pygame.Rect(m, top, min(px(LEFT_W), (w - 2 * m) * 2 // 5), body_h)
     right = pygame.Rect(left.right + gap, top, w - m - left.right - gap, body_h)
-    revealed = t is None or t >= REVEAL_END or not stats.total
+    revealed = t is None or t >= HOME_AT or not stats.total
     slots = _draw_summary(screen, text, left.move(-round(late(0.1) * w), 0), stats, letter,
                           letter_color, revealed, fill)  # fmt: skip
     hist_h = max(px(150), min(px(200), right.height * 2 // 5))
@@ -132,7 +133,7 @@ def draw_results(
         return
     if held and still is not None:
         still[(w, h)] = (screen.copy(), slots)
-    if SHOW_AT <= t < REVEAL_END:
+    if SHOW_AT <= t < HOME_AT:
         _draw_showcase(screen, text, stats, letter, letter_color, slots, t)
     elif t >= REVEAL_END:  # the medal keeps twinkling, so the page is never dead
         _twinkle(screen, text, slots["medal"], slots["d"], t)
@@ -184,7 +185,7 @@ def _draw_showcase(screen: pygame.Surface, text: ui.Text, stats: Stats, letter: 
     px = text.px
     w, h = screen.get_size()
     cy = h // 2
-    home = ui.ease_out((t - FLY_AT) / (REVEAL_END - FLY_AT))  # 0 centre stage, 1 in place
+    home = ui.ease_out((t - FLY_AT) / (HOME_AT - FLY_AT))  # 0 centre stage, 1 in place
     arrive = ui.ease_out((t - SHOW_AT) / 0.3)
     veil = pygame.Surface((w, h))
     veil.fill(theme.NIGHT)

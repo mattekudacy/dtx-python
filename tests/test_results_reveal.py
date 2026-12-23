@@ -68,7 +68,7 @@ def shot(screen, pg, t):
 
 def test_the_results_move_until_the_score_is_home(finished):
     screen, pg = finished()
-    frames = [shot(screen, pg, t) for t in (0.05, 0.9, 2.8, 4.1, 5.4, REVEAL_END + 0.5)]
+    frames = [shot(screen, pg, t) for t in (0.05, 1.6, 3.4, 4.5, 5.5, REVEAL_END + 0.5)]
     assert len(set(frames)) == len(frames)
     # and afterwards the page still lives: the lights sweep, the medal twinkles
     assert shot(screen, pg, 20.0) != shot(screen, pg, 21.0)
