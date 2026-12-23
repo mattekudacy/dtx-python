@@ -210,3 +210,18 @@ def test_a_song_on_an_effect_channel_is_the_backing_track(tmp_path):
 
 def test_small_effects_are_not_taken_for_a_song(tmp_path):
     assert chart(tmp_path, 1000).audio is None
+
+
+def test_sorting_the_catalogue():
+    songs = furukon.parse_catalog(
+        sheet(
+            row(1, "b", L1Artist="Zed", L1Dlevel=80.0),
+            row(2, "c", L1Artist="", L1Dlevel=0),
+            row(3, "a", L1Artist="Amy", L1Dlevel=20.0),
+        )
+    )
+
+    def order(mode):
+        return "".join(s.title for s in furukon.sort(songs, mode))
+
+    assert [order(m) for m in furukon.SORT_MODES] == ["acb", "abc", "abc", "abc"]

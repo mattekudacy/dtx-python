@@ -29,6 +29,8 @@ BANNER = 190
 REST_S = 0.5  # rest on a song this long before its art, size and preview are fetched
 PAGE = 6
 MAX_QUERY = 40
+RETRY_S = 3.0  # a cover that failed is asked for again after this long
+ATTEMPTS = 3  # each time the song is chosen
 NOTICE = (
     "These charts are made by fans and shared on dtx.furukon.com. Many include songs that "
     "belong to their artists. Download only what you have the right to use."
@@ -100,6 +102,7 @@ class DownloadScreen(Screen):
         self.record = source.load_record(self.data_dir)
         self.library: list[furukon.Song] = source.cached_catalog(self.data_dir)
         self.query = ""
+        self.sort_mode = source.SORT_MODES[0]
         self.songs = list(self.library)
         self.selected = 0
         self.added = 0  # songs downloaded while this screen was open
@@ -111,6 +114,8 @@ class DownloadScreen(Screen):
         self.download: Download | None = None
         self._rested = (-1.0, "")  # (since when, which song)
         self._banners: dict[str, Job] = {}
+        self._tries = 0  # at the chosen song's cover
+        self._retry_at: float | None = None
         self._sizes: dict[str, Job] = {}
         self._preview: Job | None = None
         self._preview_for = ""
@@ -135,7 +140,8 @@ class DownloadScreen(Screen):
 
     def _filter(self) -> None:
         keep = self.song
-        self.songs = self.source.search(self.library, self.query)
+        found = self.source.search(self.library, self.query)
+        self.songs = self.source.sort(found, self.sort_mode)
         self.selected = self.songs.index(keep) if keep in self.songs else 0
 
     def move(self, delta: int) -> None:
@@ -144,6 +150,17 @@ class DownloadScreen(Screen):
             self.selected = max(0, min(len(self.songs) - 1, self.selected + delta))
             if self.selected != before:
                 self.sounds.move()
+
+    def set_sort(self, mode: str) -> None:
+        """A new order, keeping the chosen song chosen."""
+        if mode != self.sort_mode:
+            self.sort_mode = mode
+            self._filter()
+            self.sounds.move()
+
+    def cycle_sort(self) -> None:
+        modes = self.source.SORT_MODES
+        self.set_sort(modes[(modes.index(self.sort_mode) + 1) % len(modes)])
 
     def type_char(self, ch: str) -> None:
         if ch.isprintable() and len(self.query) < MAX_QUERY and (self.query or not ch.isspace()):
@@ -215,15 +232,33 @@ class DownloadScreen(Screen):
         ident = song.drive_id if song else ""
         if ident != self._rested[1]:
             self._rested = (wall, ident)
+            self._tries, self._retry_at = 0, None
+            job = self._banners.get(ident)
+            if job is not None and job.done and job.error:
+                del self._banners[ident]  # choosing it again asks again
             self._stop_preview()
         if song is None or wall - self._rested[0] < REST_S:
             return
-        if ident not in self._banners and song.banner:
-            url = song.art_url(song.banner)
-            self._banners[ident] = Job(lambda: self.source.fetch(url))
+        self._update_banner(song, wall)
         if ident not in self._sizes:
             self._sizes[ident] = Job(lambda: self.source.size_of(song))
         self._update_preview(song)
+
+    def _update_banner(self, song: furukon.Song, wall: float) -> None:
+        if not song.banner:
+            return
+        job = self._banners.get(song.drive_id)
+        if job is not None:
+            if not (job.done and job.error) or self._tries >= ATTEMPTS:
+                return
+            if self._retry_at is None:
+                self._retry_at = wall + RETRY_S
+            if wall < self._retry_at:
+                return
+        self._tries += 1
+        self._retry_at = None
+        url = song.art_url(song.banner)
+        self._banners[song.drive_id] = Job(lambda: self.source.fetch(url))
 
     def _finish_download(self) -> None:
         job = self.download
@@ -326,7 +361,11 @@ class DownloadScreen(Screen):
                 self.agree(tag == "yes")
             elif tag == "get":
                 self.ask_download()
-            elif isinstance(tag, tuple) and tag[1] != self.selected:
+            elif tag == "sort":
+                self.cycle_sort()
+            elif isinstance(tag, tuple) and tag[0] == "sort":
+                self.set_sort(tag[1])
+            elif isinstance(tag, tuple) and tag[0] == "song" and tag[1] != self.selected:
                 self.selected = tag[1]
                 self.sounds.move()
         return True
@@ -345,6 +384,12 @@ class DownloadScreen(Screen):
                  pygame.K_PAGEDOWN: PAGE}  # fmt: skip
         if key in steps:
             self.move(steps[key])
+        elif key == pygame.K_HOME:
+            self.move(-len(self.songs))
+        elif key == pygame.K_END:
+            self.move(len(self.songs))
+        elif key == pygame.K_TAB:
+            self.cycle_sort()
         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             self.ask_download()
         elif key == pygame.K_BACKSPACE:
@@ -360,7 +405,10 @@ class DownloadScreen(Screen):
         screen, text, px = self.screen, self.text, self.px
         self.zones.clear()
         self.backdrop.draw(screen, 0.0 if self.config.reduce_motion else now)
-        hints = "Up Down choose    type to search    Enter download    Esc back"
+        hints = (
+            "Up Down choose    PgUp PgDn page    Home End jump    "
+            "Tab sort    Enter download    Esc back"
+        )
         notice = self.notice if self.notice[0] and time.perf_counter() < self.notice_until else None
         plate, content = chrome.screen_frame(screen, text, "GET SONGS", hints, notice=notice)
         self.zones.add(plate, "back")
@@ -381,7 +429,13 @@ class DownloadScreen(Screen):
         song_view.draw_search(
             screen, text, search, self.query, "Type to search the repository", count, now
         )
-        top = search.bottom + px(14)
+        sort_row = pygame.Rect(area.left, search.bottom + px(8), area.w - px(12), px(34))
+        tabs = song_view.draw_sort(screen, text, sort_row, self.sort_mode, self.source.SORT_MODES)
+        for name in self.source.SORT_MODES:
+            self.zones.add(tabs[name], ("sort", name))
+        if "Tab" in tabs:
+            self.zones.add(tabs["Tab"], "sort")
+        top = sort_row.bottom + px(12)
         pitch = px(ROW_PITCH)
         rows = max(1, (area.bottom - top) // pitch)
         if not self.songs:

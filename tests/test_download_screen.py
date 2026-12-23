@@ -50,6 +50,8 @@ class Source:
 
     Song = furukon.Song
     search = staticmethod(furukon.search)
+    sort = staticmethod(furukon.sort)
+    SORT_MODES = furukon.SORT_MODES
     load_record = staticmethod(furukon.load_record)
     save_record = staticmethod(furukon.save_record)
     installed = staticmethod(furukon.installed)
@@ -248,3 +250,58 @@ def test_offline(tmp_path, cached, words):
     assert words in screen.notice[0]
     screen.draw(0.0)
     assert len(screen.songs) == len(cached)
+
+
+def test_tab_and_the_tabs_change_the_order_keeping_the_song(tmp_path):
+    screen = make(tmp_path)
+    step(screen)
+    screen.move(2)
+    chosen = screen.song
+    screen.handle(key(pygame.K_TAB))
+    assert screen.sort_mode == "Title" and screen.song == chosen
+    assert [s.title for s in screen.songs[:3]] == ["Song 1", "Song 10", "Song 11"]
+    step(screen)
+    screen.handle(click(screen, ("sort", "Level")))
+    step(screen)
+    screen.handle(click(screen, "sort"))  # the Tab key cap, if the hints show
+    assert screen.sort_mode == "Newest" and screen.song == chosen
+
+
+def test_home_and_end(tmp_path):
+    screen = make(tmp_path)
+    screen.handle(key(pygame.K_END))
+    assert screen.selected == len(SONGS) - 1
+    screen.handle(key(pygame.K_HOME))
+    assert screen.selected == 0
+
+
+def test_a_cover_that_fails_is_asked_for_again(tmp_path):
+    class Flaky(Source):
+        calls = 0
+
+        def fetch(self, url):
+            self.calls += 1
+            raise furukon.SourceError("hiccup")
+
+    source = Flaky(SONGS)
+    screen = make(tmp_path, source)
+    start = time.perf_counter()
+    step(screen, start)
+
+    def rest(wall):
+        step(screen, wall)
+        screen._banners["ID1"].wait()
+
+    rest(start + 1)
+    step(screen, start + 1.1)  # notices the failure
+    assert source.calls == 1
+    for later in (5, 6, 10, 11, 20, 30):
+        rest(start + later)
+    assert source.calls == 3  # then it gives up
+    screen.move(1)
+    step(screen, start + 31)
+    screen.move(-1)
+    step(screen, start + 32)
+    rest(start + 33)
+    assert source.calls >= 4  # choosing it again starts over
+    screen.close()

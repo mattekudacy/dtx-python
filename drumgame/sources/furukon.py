@@ -141,6 +141,28 @@ def search(songs: list[Song], query: str) -> list[Song]:
     ]
 
 
+SORT_MODES = ("Newest", "Title", "Artist", "Level")
+
+
+def sort(songs: list[Song], mode: str) -> list[Song]:
+    """`songs` (newest first, as the catalogue gives them) in the order asked
+    for. Level goes by each song's hardest chart, easiest first. Songs missing
+    what is sorted on go last."""
+    if mode == "Newest":
+        return list(songs)
+
+    def key(s: Song):
+        title = s.title.casefold()
+        if mode == "Artist":
+            return (not s.artist, s.artist.casefold(), title)
+        if mode == "Level":
+            top = max((level for _label, level in s.levels if level is not None), default=None)
+            return (top is None, top or 0, title)
+        return (False, title, "")
+
+    return sorted(songs, key=key)
+
+
 def _open(url: str, opener: Opener | None, **headers: str) -> Any:
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, **headers})
     return (opener or urllib.request.urlopen)(request, timeout=TIMEOUT_S)
