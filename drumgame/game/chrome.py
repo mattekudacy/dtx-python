@@ -29,7 +29,6 @@ KEY_NAMES = (
     "Del",
 )
 SINGLE_KEYS = frozenset("RWT3")
-REMINDER = "F1 keys"  # what stays on screen when the hints are hidden
 
 
 def split_hint(segment: str) -> tuple[str, str]:
@@ -51,8 +50,8 @@ def hints_visible() -> bool:
 
 
 def set_hints(visible: bool) -> None:
-    """Show or hide every key-hint line (F1). Hidden, only a small "F1 keys"
-    reminder stays so the way back is never lost."""
+    """Show or hide every key hint (F1). The pause menu and the screens whose
+    keys are the instructions (`always`) keep theirs."""
     _hints["visible"] = bool(visible)
 
 
@@ -70,7 +69,7 @@ def keycap(
     cap = pygame.Rect(0, 0, max(px(30), tw + px(14)), px(28))
     setattr(cap, anchor, pos)
     screen.blit(art.keycap_surface(cap.w, cap.h, round(text.scale, 3)), cap)
-    text.draw(screen, label, ui.CAPTION, (cap.centerx, cap.centery), ui.TEXT, "center")
+    text.draw(screen, label, ui.CAPTION, (cap.centerx, cap.centery - px(1)), ui.INK, "center")
     return cap
 
 
@@ -92,14 +91,15 @@ def key_hints(
     width: int,
     align: str = "left",
     color: ui.Color = ui.TEXT_DIM,
+    always: bool = False,
 ) -> None:
     """Draw a hint line as key caps and labels, vertically centred on pos[1],
     starting at pos[0] (or ending there with align="right"). Hints that do not
     fit in `width` are dropped from the end; if even the first does not fit,
     the line is drawn as plain text, shortened."""
     px = text.px
-    if not _hints["visible"]:
-        hints = REMINDER
+    if not (always or _hints["visible"]):
+        return
     segments = hint_segments(hints)
     while segments and hints_width(text, "    ".join(_join(s) for s in segments)) > width:
         segments.pop()
@@ -134,29 +134,24 @@ def _join(segment: tuple[str, str]) -> str:
 
 
 def title_plate(
-    screen: pygame.Surface,
-    text: ui.Text,
-    title: str,
-    back: bool = True,
-    x: int | None = None,
-    y: int | None = None,
+    screen: pygame.Surface, text: ui.Text, title: str, back: bool = True
 ) -> pygame.Rect:
-    """A steel plate in the top-left corner holding a screen's title in gold,
-    with a back arrow when Esc goes back somewhere. Returns the plate's rect."""
+    """A slanted orange slab running in from the left edge with a screen's title
+    on it, and a back arrow when Esc goes back somewhere. Returns its rect."""
     px = text.px
-    x = px(36) if x is None else x
-    y = px(22) if y is None else y
-    arrow = px(40) if back else 0
-    plate = pygame.Rect(x, y, text.width(title, ui.VALUE, True) + arrow + px(80), px(82))
-    inner = art.panel(screen, plate, text.scale, cut=16)
-    cx = inner.left + px(18)
+    x = px(40)
+    arrow = px(38) if back else 0
+    size = ui.VALUE + 6
+    plate = pygame.Rect(0, px(20), x + arrow + text.width(title, size, True) + px(60), px(66))
+    slab = pygame.Rect(-px(60), plate.top, plate.w + px(60), plate.h)
+    under = slab.move(px(12), px(8))
+    art.button(screen, under, art.INK, text.scale, skew=26)
+    art.button(screen, slab, art.ORANGE, text.scale, skew=26)
+    cy = plate.centery
     if back:
-        cy = inner.centery
-        pts = [(cx, cy), (cx + px(22), cy - px(15)), (cx + px(22), cy + px(15))]
-        pygame.draw.polygon(screen, (255, 206, 80), pts)
-        pygame.draw.polygon(screen, (60, 30, 0), pts, max(1, px(2)))
-        cx += arrow
-    ui.fancy(text, screen, title, ui.VALUE, (cx, inner.centery + px(2)), anchor="midleft")
+        pts = [(x, cy), (x + px(20), cy - px(14)), (x + px(20), cy + px(14))]
+        pygame.draw.polygon(screen, (255, 255, 255), pts)
+    ui.fancy(text, screen, title, size, (x + arrow, cy), ui.CHROME_FILL, "midleft")
     return plate
 
 
@@ -168,17 +163,20 @@ def label(
     color: ui.Color = ui.LABEL,
     anchor: str = "topleft",
 ) -> pygame.Rect:
-    """A small caps heading on a dark inset ("SCORE", "TIMING")."""
+    """A small caps heading on a panel ("SCORE", "TIMING")."""
     return text.draw(screen, words.upper(), ui.CAPTION, pos, color, anchor, display=True)
 
 
 def status_bar(screen: pygame.Surface, text: ui.Text, height: int = 60) -> pygame.Rect:
-    """The steel bar along the bottom of a menu screen. Returns its inset."""
+    """The dark bar along the bottom of a menu screen, with a yellow and orange
+    line over it. Returns the bar's rect."""
+    px = text.px
     w, h = screen.get_size()
-    rect = pygame.Rect(
-        -text.px(4), h - text.px(height), w + text.px(8), text.px(height) + text.px(4)
-    )
-    return art.panel(screen, rect, text.scale, cut=14, frame=9)
+    rect = pygame.Rect(0, h - px(height), w, px(height))
+    pygame.draw.rect(screen, (14, 8, 76), rect)
+    pygame.draw.rect(screen, art.GOLD, (0, rect.top - px(5), w, px(5)))
+    pygame.draw.rect(screen, art.ORANGE, (0, rect.top - px(5), w * 2 // 5, px(5)))
+    return rect
 
 
 def led(screen: pygame.Surface, text: ui.Text, center: tuple[int, int], on: bool) -> None:
@@ -227,7 +225,7 @@ def _wrap(words: str, font: pygame.font.Font, width: int) -> list[str]:
 
 def shade_screen(screen: pygame.Surface, alpha: int = 170) -> None:
     veil = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
-    veil.fill((4, 5, 14, alpha))
+    veil.fill((8, 6, 44, alpha))
     screen.blit(veil, (0, 0))
 
 
@@ -238,7 +236,7 @@ def dialog(
     detail: str,
     zones: Zones | None = None,
 ) -> pygame.Rect:
-    """A question on a steel panel over the dimmed screen, with YES (Enter)
+    """A question on a panel over the dimmed screen, with YES (Enter)
     and NO (Esc) buttons."""
     px = text.px
     w, h = screen.get_size()
@@ -273,9 +271,9 @@ def button(
     word: str,
     lit: bool = False,
 ) -> None:
-    """A small glossy button with a key cap and a word: [Enter] YES."""
+    """A small slanted button with a key cap and a word: [Enter] YES."""
     px = text.px
-    art.button(screen, rect, color, text.scale, lit=lit, skew=12, cut=8)
+    art.button(screen, rect, color, text.scale, lit=lit, skew=12)
     cap = keycap(screen, text, key, (rect.left + px(26), rect.centery))
     ui.fancy(
         text,
@@ -283,9 +281,8 @@ def button(
         word,
         ui.BODY,
         (cap.right + px(12), rect.centery),
-        ui.fill_from(art.shade(color, 0.6)),
+        ui.CHROME_FILL,
         "midleft",
-        outline=art.shade(color, -0.75),
     )
 
 
@@ -304,18 +301,20 @@ def hint_lines(text: ui.Text, hints: str, width: int) -> list[str]:
 
 def key_hints_block(screen: pygame.Surface, text: ui.Text, hints: str, pos: tuple[int, int],
                     width: int, line_h: int, align: str = "left",
-                    color: ui.Color = ui.TEXT_DIM) -> int:  # fmt: skip
+                    color: ui.Color = ui.TEXT_DIM, always: bool = False) -> int:  # fmt: skip
     """Key hints over as many lines as they need, the first centred on pos[1].
     Returns how many lines were drawn."""
-    if not _hints["visible"]:
-        hints = REMINDER
+    if not (always or _hints["visible"]):
+        return 0
     lines = hint_lines(text, hints, width)
     for i, line in enumerate(lines):
         if align == "center":
             x = pos[0] - hints_width(text, line) // 2
-            key_hints(screen, text, line, (x, pos[1] + i * line_h), width, "left", color)
+            key_hints(screen, text, line, (x, pos[1] + i * line_h), width, "left", color, always)
         else:
-            key_hints(screen, text, line, (pos[0], pos[1] + i * line_h), width, align, color)
+            key_hints(
+                screen, text, line, (pos[0], pos[1] + i * line_h), width, align, color, always
+            )
     return len(lines)
 
 
@@ -326,21 +325,25 @@ def list_row(
     chosen: bool,
     color: art.Color = art.BLUE,
 ) -> int:
-    """One row of a list (a setting, a warm-up, a pad): dark glass with a steel
-    edge, lit with a glow and a gold marker when chosen. Returns the x where
-    the row's text starts."""
+    """One row of a list (a setting, a warm-up, a pad): a white card with a
+    stripe in `color`, framed in orange when chosen. Returns the x where the
+    row's text starts; draw it in `row_ink(chosen)`."""
     px = text.px
+    art.card(screen, rect, text.scale, lit=chosen)
+    stripe = pygame.Rect(rect.left + px(5), rect.top + px(5), px(7), rect.h - px(10))
+    pygame.draw.rect(screen, color, stripe)
+    x = rect.left + px(20)
     if chosen:
-        art.glow_frame(screen, rect, color, text.scale)
-    edge = art.mix(color, art.WHITE, 0.25) if chosen else art.INSET_EDGE
-    art.plate(screen, rect, text.scale, edge=edge, alpha=0.92, cut=12, lit=1.0 if chosen else 0.0)
-    x = rect.left + px(18)
-    if chosen:
-        cy, size = rect.centery, max(px(8), min(px(12), rect.height // 4))
-        pts = [(x, cy - size), (x + size, cy), (x, cy + size)]
-        pygame.draw.polygon(screen, (255, 200, 60), pts)
-        pygame.draw.polygon(screen, (90, 50, 0), pts, max(1, px(1)))
+        cy, size = rect.centery, max(px(8), min(px(11), rect.height // 4))
+        pygame.draw.polygon(screen, art.ORANGE, [(x, cy - size), (x + size, cy), (x, cy + size)])
     return x + px(22)
+
+
+def row_ink(chosen: bool, strong: bool = True) -> ui.Color:
+    """The text colour for a list row: `strong` for its name, not for the rest."""
+    if chosen:
+        return ui.INK_HOT if strong else ui.INK
+    return ui.INK if strong else ui.INK_DIM
 
 
 def screen_frame(
@@ -352,10 +355,12 @@ def screen_frame(
     back: bool = True,
     status_h: int = 56,
     notice: tuple[str, ui.Color] | None = None,
+    always: bool = False,
 ) -> tuple[pygame.Rect, pygame.Rect]:
     """The title plate top left and the status bar along the bottom, with the
     key hints on the right and, given (words, ok), a status light on the left.
     Returns the plate and the room left between them for the screen's content.
+    `always` keeps the hints up when F1 has the others hidden.
     Pass `notice` (words, colour) to show a short message on the bar's left."""
     px = text.px
     w, h = screen.get_size()
@@ -380,7 +385,9 @@ def screen_frame(
         if room > px(160):
             box = message(screen, text, notice[0], (bar.left + px(8), bar.centery), room, notice[1])
             hint_room = bar.right - box.right - px(40)
-    key_hints(screen, text, hints, (bar.right - px(16), bar.centery), hint_room, "right", ui.TEXT)
+    key_hints(
+        screen, text, hints, (bar.right - px(16), bar.centery), hint_room, "right", ui.TEXT, always
+    )
     top = plate.bottom + px(20)
     content = pygame.Rect(px(36), top, w - 2 * px(36), h - px(status_h) - px(16) - top)
     return plate, content
@@ -395,7 +402,7 @@ def message(
     color: ui.Color = ui.WARN,
     anchor: str = "midleft",
 ) -> pygame.Rect:
-    """A short notice on a glowing plate, placed by its `anchor` at `pos`."""
+    """A short notice on a dark plate, placed by its `anchor` at `pos`."""
     px = text.px
     shown = text.fit(words, ui.BODY, width - px(48))
     box = pygame.Rect(0, 0, text.width(shown, ui.BODY) + px(48), px(42))
@@ -413,7 +420,7 @@ def help_panel(
     words: str,
     accent: art.Color = art.BLUE,
 ) -> pygame.Rect:
-    """A steel panel with a title and some wrapped words, only as tall as it
+    """A panel with a title and some wrapped words, only as tall as it
     needs to be (up to `rect`'s height). Returns the panel's rect."""
     px = text.px
     frame = px(art.FRAME) + px(20)
@@ -421,13 +428,13 @@ def help_panel(
     font = text.font(ui.BODY)
     line_h = font.get_linesize() + px(4)
     lines = wrap(words, font, room)
-    height = min(rect.height, 2 * frame + px(54) + line_h * len(lines) + px(6))
+    height = min(rect.height, 2 * frame + px(62) + line_h * len(lines) + px(6))
     panel = pygame.Rect(rect.left, rect.top, rect.width, height)
     inner = art.panel(screen, panel, text.scale, accent=accent)
     x, y = inner.left + px(22), inner.top + px(18)
-    ui.fancy(text, screen, text.fit(title, ui.TITLE, room, True), ui.TITLE, (x, y),
-             ui.CHROME_FILL, outline=(8, 12, 30))  # fmt: skip
-    y += px(54)
+    ui.fancy(text, screen, text.fit(title, ui.VALUE, room, True), ui.VALUE, (x, y),
+             ui.CHROME_FILL)  # fmt: skip
+    y += px(62)
     for line in lines:
         if y + font.get_linesize() > inner.bottom - px(4):
             break

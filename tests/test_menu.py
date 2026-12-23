@@ -250,7 +250,24 @@ def quiet_main(monkeypatch, tmp_path):
     import drumgame.main as main
 
     monkeypatch.setattr(main, "open_audio", lambda config: None)
+    from drumgame import saved
+
+    saved.save_section("video", {"hints": True})  # past the first-run tip
     return main
+
+
+def test_the_first_run_says_how_to_show_the_controls(quiet_main, monkeypatch, tmp_path):
+    from drumgame import saved
+    from drumgame.game.screens.hub import HubScreen
+
+    shown = []
+    monkeypatch.setattr(HubScreen, "show_message", lambda self, m, seconds=6.0: shown.append(m))
+    script_hubs(monkeypatch, [None, None])
+    quiet_main.main(["--no-midi", "--songs", str(tmp_path)])
+    assert shown == []  # F1 was used before
+    saved.reset()
+    quiet_main.main(["--no-midi", "--songs", str(tmp_path)])
+    assert len(shown) == 1 and "F1" in shown[0]
 
 
 def script_hubs(monkeypatch, labels):

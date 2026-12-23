@@ -141,21 +141,21 @@ class WarmupScreen(Screen):
                 f"{self.bpm[ex.name]} BPM",
                 size,
                 (rect.right - px(40), rect.centery),
-                theme.GOLD if chosen else ui.TEXT,
+                chrome.row_ink(chosen, strong=False),
                 "midright",
                 display=True,
             )
             if chosen:  # arrows to change the tempo with the mouse
-                for tip, side, kind in (
+                for tip, way, kind in (
                     (bpm.right + px(10), 1, "inc"),
                     (bpm.left - px(10), -1, "dec"),
                 ):
                     d = px(7)
-                    pts = [(tip, rect.centery), (tip - side * d, rect.centery - d),
-                           (tip - side * d, rect.centery + d)]  # fmt: skip
-                    pygame.draw.polygon(screen, theme.CYAN, pts)
+                    pts = [(tip, rect.centery), (tip - way * d, rect.centery - d),
+                           (tip - way * d, rect.centery + d)]  # fmt: skip
+                    pygame.draw.polygon(screen, art.ORANGE, pts)
                     hit = pygame.Rect(0, 0, px(34), rect.h)
-                    hit.center = (tip - side * px(5), rect.centery)
+                    hit.center = (tip - way * px(5), rect.centery)
                     self.zones.add(hit, (kind, i))
             name = text.fit(ex.name.upper(), size, bpm.left - x - px(40), True)
             text.draw(
@@ -163,7 +163,7 @@ class WarmupScreen(Screen):
                 name,
                 size,
                 (x, rect.centery),
-                ui.TEXT if chosen else ui.TEXT_DIM,
+                chrome.row_ink(chosen),
                 "midleft",
                 display=True,
             )
@@ -174,6 +174,7 @@ class WarmupScreen(Screen):
                               art.GREEN)  # fmt: skip
         else:
             y += px(8)
-            for line in wrap(self.exercise.blurb, text.font(ui.CAPTION + 2), list_w)[:3]:
-                text.draw(screen, line, ui.CAPTION + 2, (content.left, y), ui.TEXT)
+            art.plate(screen, pygame.Rect(content.left, y - px(4), list_w, px(84)), text.scale)
+            for line in wrap(self.exercise.blurb, text.font(ui.CAPTION + 2), list_w - px(24))[:3]:
+                text.draw(screen, line, ui.CAPTION + 2, (content.left + px(12), y), ui.TEXT)
                 y += px(26)

@@ -1,4 +1,4 @@
-"""The perspective highway: projection maths and drawing."""
+"""The flat highway: where lanes and notes are, and drawing."""
 
 import itertools
 import queue
@@ -8,9 +8,9 @@ import pytest
 
 from drumgame.chart.model import TimedNote
 from drumgame.game import ui
-from drumgame.game.highway import Highway, Projection
+from drumgame.game.highway import CYMBALS, Highway, wedge_points
 from drumgame.game.judge import Judgement
-from drumgame.lanes import LAYOUTS
+from drumgame.lanes import LAYOUTS, PEDAL_LANES
 
 
 @pytest.fixture
@@ -29,69 +29,61 @@ def make(text, size=(600, 720), layout="full", reduce_motion=False, notes=None):
     return Highway(rect, LAYOUTS[layout], notes, 1.6, text, keys, reduce_motion)
 
 
-def test_projection_depth_runs_from_hit_line_to_far_end():
-    p = Projection(hit_y=600, far_y=150, cx=400, hit_half=300)
-    assert p.scale(0) == pytest.approx(1)
-    assert p.y(0) == pytest.approx(600)
-    assert p.y(1) == pytest.approx(150)
-    assert p.scale(1) == pytest.approx(p.far_ratio)
-    ys = [p.y(u / 20) for u in range(21)]
-    scales = [p.scale(u / 20) for u in range(21)]
-    # further away is higher up and smaller, every step of the way
-    assert all(a > b for a, b in itertools.pairwise(ys))
-    assert all(a > b for a, b in itertools.pairwise(scales))
-    # and the steps shrink with distance, as in a real perspective
-    steps = [a - b for a, b in itertools.pairwise(ys)]
-    assert all(a > b for a, b in itertools.pairwise(steps))
-
-
-def test_projection_lanes_converge_toward_the_centre():
-    p = Projection(hit_y=600, far_y=150, cx=400, hit_half=300)
-    for offset in (-250, -40, 60, 280):
-        assert p.x(offset, 0) == pytest.approx(400 + offset)
-        far = p.x(offset, 1)
-        assert abs(far - 400) == pytest.approx(abs(offset) * p.far_ratio)
-        assert abs(far - 400) < abs(offset)
-    assert p.x(0, 0.7) == pytest.approx(400)
-    # every lane line points at the same vanishing point
-    for offset in (-250, 120):
-        (x0, y0), (x1, y1) = (p.x(offset, 0), p.y(0)), (p.x(offset, 1), p.y(1))
-        x_at_vanish = x0 + (x1 - x0) * (p.vanish_y - y0) / (y1 - y0)
-        assert x_at_vanish == pytest.approx(400)
-    # the scale at a screen row agrees with the scale at the matching depth
-    assert p.scale_at_y(p.y(0.3)) == pytest.approx(p.scale(0.3))
-
-
-def test_a_note_lands_exactly_on_the_hit_line_at_its_time(text):
+def test_a_notes_middle_is_on_the_hit_line_exactly_at_its_time(text):
     hw = make(text)
-    for lane in ("snare", "kick"):
-        x, y, s = hw.note_pos(lane, 1.0, 1.0)
-        assert y == pytest.approx(hw.hit_y)
-        assert s == pytest.approx(1.0)
-        assert x == pytest.approx(hw.lane_x(lane, hw.hit_y))
-    # the timing maths is unchanged: flat position, pixels per second
     assert hw.y_at(1.0, 1.0) == hw.hit_y
     assert hw.y_at(2.0, 1.0) == pytest.approx(hw.hit_y - hw.pps)
     assert hw.y_at(1.0 + hw.scroll_seconds, 1.0) == pytest.approx(hw.rect.top)
-    # a note one scroll length away sits at the far end of the road
-    assert hw.depth(1.0 + hw.scroll_seconds, 1.0) == pytest.approx(1.0)
-    assert hw.note_pos("snare", 1.0 + hw.scroll_seconds, 1.0)[1] == pytest.approx(hw.proj.far_y)
-    # earlier is nearer: a note approaching moves down and grows
-    ys = [hw.note_pos("snare", 1.0, now)[1] for now in (0.0, 0.3, 0.6, 0.9)]
-    assert ys == sorted(ys)
+    # and the picture agrees: the snare's bar is centred on the line when due
+    surface = pygame.display.get_surface()
+
+    def bar_middle(now: float) -> float:
+        surface.fill((0, 0, 0))
+        hw.draw(surface, now, 99.0, [None, None], [])
+        x = hw.lane_x("snare") + hw.lane_rect("snare").width // 4
+        rows = [y for y in range(0, hw.hit_y - 20) if sum(surface.get_at((x, y))[:3]) > 330]
+        return (rows[0] + rows[-1]) / 2
+
+    for early in (0.3, 0.6, 0.9):
+        assert bar_middle(1.0 - early) == pytest.approx(hw.y_at(1.0, 1.0 - early), abs=1.5)
 
 
-def test_lanes_keep_their_order_and_stay_on_the_road(text):
+def test_notes_fall_straight_down_at_a_steady_speed(text):
     hw = make(text)
-    for y in (hw.proj.far_y, (hw.proj.far_y + hw.hit_y) / 2, hw.hit_y, hw.rect.bottom):
-        left, right = hw.edge_x(y)
-        xs = [hw.lane_x(lane, y) for lane in hw.layout.lanes]
-        assert left < xs[0] and xs == sorted(xs) and xs[-1] < right
-    # the road is narrower at the far end than at the hit line, and fits its rect with the rails
-    far = hw.edge_x(hw.proj.far_y)
-    near = hw.edge_x(hw.rect.bottom)
-    assert far[1] - far[0] < near[1] - near[0]
-    assert near[0] - hw.rail_w >= hw.rect.left - 1 and near[1] + hw.rail_w <= hw.rect.right + 1
+    ys = [hw.y_at(1.0, i / 10) for i in range(10)]
+    steps = [b - a for a, b in itertools.pairwise(ys)]
+    assert all(step == pytest.approx(steps[0]) for step in steps) and steps[0] > 0
+
+
+@pytest.mark.parametrize("layout", ["full", "compact"])
+@pytest.mark.parametrize("width", [600, 381, 233])
+def test_lanes_fill_the_road_edge_to_edge_in_order(text, layout, width):
+    hw = make(text, (width, 720), layout)
+    rects = [hw.lane_rect(lane) for lane in hw.layout.lanes]
+    assert rects[0].left == hw.road.left and rects[-1].right == hw.road.right
+    for a, b in itertools.pairwise(rects):
+        assert a.right == b.left  # no gap, no overlap
+    assert all(r.bottom == hw.hit_y for r in rects)
+    assert hw.rect.contains(hw.road)
+    assert hw.lane_rect("kick").width > hw.lane_rect("tom_hi").width  # kick gets more room
+
+
+def test_pads_stay_inside_the_frame_and_under_the_line(text):
+    hw = make(text)
+    for lane in hw.layout.lanes:
+        x, y = hw.pad_center(lane)
+        assert hw.road.left < x < hw.road.right and hw.hit_y < y < hw.rect.bottom
+
+
+def test_cymbals_and_pedals_carry_a_shape_so_lanes_read_without_colour(text):
+    hw = make(text)
+    plain = hw._note_sprites[("snare", False)].get_height()
+    for lane in CYMBALS | PEDAL_LANES:
+        assert hw._note_sprites[(lane, False)].get_height() > 1.8 * plain, lane
+    points = wedge_points(50, 40, 30, 20, 0.3)
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    assert (min(xs) + max(xs)) / 2 == pytest.approx(50)
+    assert (min(ys) + max(ys)) / 2 == pytest.approx(40)
 
 
 @pytest.mark.parametrize("layout", ["full", "compact"])
@@ -109,8 +101,11 @@ def test_the_highway_draws_in_every_state(text, layout, size, reduce_motion):
         hw.register(hw.layout.lanes[i % len(hw.layout.lanes)], judgement, 10.0, -0.01)
     for wall in (10.0, 10.05, 10.2, 11.0):
         hw.draw(surface, 1.0, wall, results, grid, combo=12)
-    # the hit line is lit across the road
-    assert surface.get_at((hw.rect.centerx, hw.hit_y))[:3] == ui.HIT_LINE
+    # the hit line runs across the road, wherever no burst covers it
+    hw.hits.clear()
+    hw.draw(surface, -9.0, 11.0, results, [], combo=0)
+    for x in (hw.road.left + 2, hw.rect.centerx, hw.road.right - 3):
+        assert surface.get_at((x, hw.hit_y))[:3] == ui.HIT_LINE
 
 
 def test_reduce_motion_draws_no_beam_or_sparks(text):
@@ -123,8 +118,8 @@ def test_reduce_motion_draws_no_beam_or_sparks(text):
         surface.fill((0, 0, 0))
         hw.draw(surface, 0.0, 5.0, [], [])
         # up the lane, above the pad and the judgement word, only the beam reaches
-        column = [round(hw.proj.y(u / 100)) for u in range(15, 40)]
-        pictures.append([surface.get_at((round(hw.lane_x("snare", y)), y))[:3] for y in column])
+        column = range(hw.hit_y // 2, hw.hit_y * 3 // 4)
+        pictures.append([surface.get_at((hw.lane_x("snare"), y))[:3] for y in column])
     idle, moving, still = pictures
     assert still == idle
     assert sum(map(sum, moving)) > sum(map(sum, idle)) * 1.1
@@ -157,7 +152,7 @@ def test_the_play_screen_draws_in_every_state(monkeypatch, tmp_path, size, layou
         clock = {"t": 50.0}
         play.clock._time_fn = lambda: clock["t"]
         surface = play.screen
-        w, h = size
+        _w, _h = size
         # count-in, then playing with hits, practice lines, pause, preparing, F3, results
         play.clock.start(-1.0)
         play.draw(play.clock.now(), clock["t"])
@@ -170,9 +165,9 @@ def test_the_play_screen_draws_in_every_state(monkeypatch, tmp_path, size, layou
                 play.highway.register(res.lane, res.judgement, clock["t"])
             play.draw(play.clock.now(), clock["t"])
         assert play.judge.stats.combo >= 4
-        assert play.gauge_rect.left >= 0 and play.panel.right <= w
-        assert play.gauge_rect.bottom <= h and play.panel.bottom <= h
-        assert play._panel_plan(), "the right-hand column always shows something"
+        for rect in (play.gauge_rect, play.panel, play.map_rect, play.side):
+            assert surface.get_rect().contains(rect)
+        assert play._panel_plan(), "the score column always shows something"
         play.practice.speed = 0.8
         play.notice = "Clean!"
         play.draw(play.clock.now(), clock["t"])

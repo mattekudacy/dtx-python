@@ -218,7 +218,7 @@ def test_compound_hints_split_into_one_target_per_key(pg):
     assert up is not None and down is not None and up.right <= down.left + 1
 
 
-def test_f1_hides_the_hints_but_keeps_a_reminder_and_is_remembered(pg, tmp_path):
+def test_f1_hides_every_hint_and_is_remembered(pg, tmp_path):
     from drumgame import saved
     from drumgame.config import load_config
     from drumgame.game import chrome
@@ -235,7 +235,7 @@ def test_f1_hides_the_hints_but_keeps_a_reminder_and_is_remembered(pg, tmp_path)
     hub.draw(3.0)
     hub.present()
     assert pointer.HINTS._live.find(("key", "Esc")) is None  # the commands are gone
-    assert pointer.HINTS._live.find(("key", "F1")) is not None  # the way back stays
+    assert len(pointer.HINTS._live) == 0  # nothing at all is left
     pg.event.post(pg.event.Event(pg.KEYDOWN, key=pg.K_F1, unicode="", mod=0))
     hub.run(max_seconds=0.3)
     assert chrome.hints_visible()
@@ -250,6 +250,32 @@ def test_hints_are_drawn_differently_when_hidden(pg):
     chrome.set_hints(False)
     hub.draw(3.0)
     assert pg.image.tobytes(hub.screen, "RGB") != shown
+
+
+def test_the_hints_start_hidden(pg, tmp_path):
+    from drumgame.config import load_config
+
+    assert load_config().hints is False
+
+
+def test_song_select_shows_no_keys_while_hidden(pg, monkeypatch):
+    from drumgame.game import chrome
+    from drumgame.game.display import open_display
+    from drumgame.game.screens.menu import MenuScreen
+    from drumgame.library import demo_song
+    from drumgame.scores import Scores
+
+    drawn = []
+    real = chrome.keycap
+    monkeypatch.setattr(chrome, "keycap", lambda *a, **k: (drawn.append(a[2]), real(*a, **k))[1])
+    menu = MenuScreen(open_display(1280, 720, False), make_hub().config, [demo_song()], Scores())
+    menu.draw(1.0)
+    assert "Tab" in drawn and "Enter" in drawn
+    drawn.clear()
+    chrome.set_hints(False)
+    menu.draw(2.0)
+    assert drawn == []
+    assert menu.zones.find(("sort", "Artist")) is not None  # the mouse still works
 
 
 def test_f1_cannot_be_bound_to_a_pad():

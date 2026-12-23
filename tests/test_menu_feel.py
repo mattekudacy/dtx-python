@@ -31,6 +31,15 @@ class Recorder:
     def select(self):
         self.play("select")
 
+    def lock(self):
+        self.play("lock")
+
+    def prepare_difficulties(self):
+        pass
+
+    def difficulty(self, label, index):
+        self.play(label)
+
     def back(self):
         self.play("back")
 
@@ -48,6 +57,20 @@ def test_each_menu_sound_is_short_quiet_and_starts_and_ends_softly(name):
     assert np.abs(s).max() == pytest.approx(UI_PEAK * 32767, abs=2)  # quieter than the drums
     assert abs(int(s[0, 0])) < 0.1 * 32767  # begins near silence: no click
     assert np.abs(s[-len(s) // 10 :]).max() < 0.2 * np.abs(s).max()
+
+
+def test_the_lock_sound_slams_then_rings_on_in_stereo():
+    s = synth("lock", RATE).astype(np.float64)
+    assert 1.5 * RATE < len(s) < 2.5 * RATE
+
+    def loud(a: float, b: float) -> float:
+        return float(np.sqrt((s[int(a * RATE) : int(b * RATE)] ** 2).mean()))
+
+    slam, early, late = loud(0.06, 0.2), loud(0.6, 0.8), loud(1.4, 1.6)
+    assert slam > early > late > 0  # the dry sound is over by 0.5 s: the rest is echo
+    assert early > slam / 60  # and it can be heard
+    assert np.abs(s[-20:]).max() < 0.01 * 32767  # it dies away without a click
+    assert not np.array_equal(s[:, 0], s[:, 1])  # the hall is wider than the speaker
 
 
 def test_menu_sounds_differ_and_unknown_names_are_refused():
@@ -256,7 +279,7 @@ def test_song_list_sounds_only_when_something_changes(pg):
     key(pg, pg.K_UP)  # already at the top: nothing moved, nothing heard
     key(pg, pg.K_DOWN, pg.K_RIGHT, pg.K_TAB, pg.K_RETURN)
     assert menu.run(max_seconds=5) is not None
-    assert menu.sounds.played == ["move", "move", "move", "select"]
+    assert menu.sounds.played == ["move", "Hard", "move", "lock"]
     menu.sounds.played.clear()
     menu.type_char("s")
     key(pg, pg.K_ESCAPE, pg.K_ESCAPE)  # clears the search, then leaves

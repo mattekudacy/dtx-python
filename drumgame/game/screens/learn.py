@@ -95,7 +95,7 @@ class LearnScreen(Screen):
     # -- drawing -------------------------------------------------------------
 
     def arrange(self) -> None:
-        self.backdrop = theme.Backdrop(self.screen.get_size(), dim=0.3)
+        self.backdrop = theme.Backdrop(self.screen.get_size(), calm=True)
 
     def draw(self) -> None:
         screen, text, px = self.screen, self.text, self.px
@@ -109,7 +109,7 @@ class LearnScreen(Screen):
                 "Enter next pad    Backspace previous pad    Delete clear this pad    Esc cancel"
             )
         plate, content = chrome.screen_frame(screen, text, "LEARN MY PADS", hints,
-                                             (self.device, True))  # fmt: skip
+                                             (self.device, True), always=True)  # fmt: skip
         self.zones.add(plate, "back")
         list_w = min(px(LIST_W), content.width * 2 // 5)
         main = pygame.Rect(
@@ -133,7 +133,6 @@ class LearnScreen(Screen):
             ui.SCORE,
             (x, y),
             ui.fill_from(color),
-            outline=art.shade(color, -0.8),
         )
         y += px(104)
         y = self.draw_lines(
@@ -171,13 +170,13 @@ class LearnScreen(Screen):
             visited = i < self.session.index
             rect = pygame.Rect(area.left, area.top + i * step_h, area.width, step_h - px(6))
             x = chrome.list_row(screen, text, rect, current, ui.LANE_COLORS[step.lane])
-            name_color = ui.LANE_COLORS[step.lane] if (current or visited) else ui.TEXT_DIM
+            name_color = chrome.row_ink(current, strong=current or visited)
             if notes:
-                value, color = "  ".join(str(n) for n in notes), ui.TEXT
+                value, color = "  ".join(str(n) for n in notes), ui.INK
             elif visited:
-                value, color = "not mapped", ui.WARN
+                value, color = "not mapped", ui.INK_HOT
             else:
-                value, color = "", ui.TEXT_DIM
+                value, color = "", ui.INK_DIM
             shown = text.draw(screen, value, ui.CAPTION + 2, (rect.right - px(18), rect.centery),
                               color, "midright")  # fmt: skip
             room = (shown.left if value else rect.right) - x - px(12)

@@ -655,10 +655,13 @@ def menu(config: Config, args) -> int:
             page = nav.page
             hub = hubs.get(page.id)
             if hub is None:
+                first = not hubs
                 hub = hubs[page.id] = HubScreen(
                     session.surface, session.config, page, lambda: state["status"]
                 )
                 hub.sounds = session.sounds
+                if first and "hints" not in saved.load_saved().get("video", {}):
+                    hub.show_message("Press F1 to show or hide the controls")  # until used once
             elif hub.screen is not session.surface:
                 hub.set_screen(session.surface)
             item = hub.run()

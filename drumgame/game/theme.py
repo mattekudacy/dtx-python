@@ -1,59 +1,55 @@
-"""The anime-arcade look: a live-concert stage behind brushed-steel panels and
-glossy buttons (the pieces are in art.py; this is the palette, the stage and
-the motion helpers).
+"""The look behind every screen: a live show drawn as a pop-art poster. Stage
+lights fan out from behind the performer over a printed dot pattern, and the
+crowd stands along the bottom with its hands up. (The pieces that sit on it are
+in art.py; this is the palette, the backdrop and the motion helpers.)
 
-The stage is built from SVG layers, rasterised once per window size: a deep
-blue and purple sky with haze and bokeh, the lighting truss, coloured
-spotlight beams and the crowd. Only the beams move: each is pre-rendered
-pointing straight down and swept by drawing it as a stack of horizontal
-strips, each shifted sideways, which is a shear and costs a few blits.
+The lights are one field, the angle around the stage, stored as an 8-bit
+picture whose palette is the light colours. Sweeping them is only rotating that
+palette, so a frame costs a blit for the lights and one for the crowd.
 `draw(screen, 0.0)` is always the same still frame, which is how reduced
-motion and the play screen get a stage that does not move.
+motion and the play screen get a backdrop that does not move.
 
-Lane colours stay as they are: they carry meaning.
+Lane colours live in ui.py: they carry meaning.
 """
 
 from __future__ import annotations
 
 import math
-import random
+from functools import lru_cache
 from itertools import pairwise
 
+import numpy as np
 import pygame
 
-from drumgame.game import art, svg
+from drumgame.game import svg
 from drumgame.game.ui import Color, mix
 
-# The stage's own colours.
-NIGHT: Color = (5, 6, 22)
-STAGE_BLUE: Color = (22, 30, 92)
-STAGE_PURPLE: Color = (62, 22, 110)
-HAZE: Color = (120, 70, 230)
-CYAN: Color = (70, 220, 255)
-PINK: Color = (255, 70, 190)
-YELLOW: Color = (255, 214, 70)
-VIOLET: Color = (150, 90, 255)
-GOLD: Color = (255, 196, 60)
-TEXT_GLOW: Color = (255, 248, 236)  # warm white for titles
+NIGHT: Color = (8, 8, 44)  # the veil over a paused or finished game
+COBALT: Color = (22, 38, 226)
+SKY: Color = (84, 178, 255)
+ICE: Color = (150, 214, 255)
+WHITE: Color = (255, 255, 255)
+VERMILION: Color = (255, 84, 24)
+YELLOW: Color = (255, 210, 0)
+CYAN: Color = (60, 214, 255)
+PINK: Color = (255, 50, 140)
+GOLD: Color = YELLOW
+TEXT_GLOW: Color = WHITE  # titles on the indigo panels
 
-# Where the truss's lamps are, as a share of the width (see truss.svg).
-LAMPS = (0.07, 0.2, 0.33, 0.5, 0.67, 0.8, 0.93)
-TRUSS_ASPECT = 120 / 1600
-LAMP_Y = 93 / 120  # lamp lens, as a share of the truss's height
-CROWD_ASPECT = 320 / 1600
-STRIP_SHIFT = 2.0  # most pixels one slice of a swept beam is shifted from the next
-
-# (lamp, colour, resting angle in degrees (+ leans right going down), sweep
-# amplitude, sweep period in seconds, phase)
-BEAMS: tuple[tuple[int, Color, float, float, float, float], ...] = (
-    (0, (70, 130, 255), 26.0, 7.0, 9.0, 0.0),
-    (1, (255, 80, 200), 12.0, 8.0, 11.0, 1.3),
-    (2, (255, 200, 90), -10.0, 7.0, 8.0, 2.1),
-    (3, (150, 100, 255), 4.0, 9.0, 12.0, 0.6),
-    (4, (90, 220, 255), 10.0, 7.0, 10.0, 3.0),
-    (5, (255, 90, 170), -13.0, 8.0, 9.5, 4.2),
-    (6, (90, 140, 255), -26.0, 7.0, 11.5, 5.0),
-)
+# One fan of lights: where each colour starts (0 to 1, wrapping).
+BEAMS: tuple[tuple[float, Color], ...] = (
+    (0.00, (14, 20, 128)), (0.14, COBALT), (0.27, (44, 116, 255)), (0.33, COBALT),
+    (0.46, (14, 20, 128)), (0.60, COBALT), (0.70, VERMILION), (0.79, YELLOW), (0.82, COBALT),
+)  # fmt: skip
+# The same fan for a `calm` backdrop: the lights turned down.
+CALM: tuple[Color, ...] = (
+    (10, 14, 92), (16, 26, 150), (28, 66, 190), (16, 26, 150),
+    (10, 14, 92), (16, 26, 150), (24, 48, 176), (40, 92, 214), (16, 26, 150),
+)  # fmt: skip
+FANS = 4  # how many times the fan repeats around the circle
+STEPS = 128  # palette entries for the fan; the other 128 are the same under a dot
+SWEEP_S = 48.0  # seconds for one light to take the next one's place
+STAGE = (0.5, 0.66)  # where the lights come from, as a share of the window
 
 
 def gradient(size: tuple[int, int], stops: list[tuple[float, Color]]) -> pygame.Surface:
@@ -72,162 +68,70 @@ def gradient(size: tuple[int, int], stops: list[tuple[float, Color]]) -> pygame.
     return surf
 
 
-def sky_svg(w: int, h: int, seed: int = 3) -> str:
-    """The back of the stage: night sky, coloured haze and out-of-focus lights."""
-    defs = art.linear("sky", 0, 0, 0, h, [
-        (0.0, NIGHT, 1), (0.3, STAGE_BLUE, 1), (0.58, STAGE_PURPLE, 1),
-        (0.8, (30, 12, 62), 1), (1.0, NIGHT, 1),
-    ])  # fmt: skip
-    body = f'<rect x="0" y="0" width="{w}" height="{h}" fill="url(#sky)"/>'
-    hazes = [
-        (0.5, 0.58, 0.62, HAZE, 0.42), (0.12, 0.42, 0.42, (40, 110, 255), 0.32),
-        (0.88, 0.45, 0.42, (255, 60, 170), 0.26), (0.5, 0.95, 0.55, (110, 60, 220), 0.3),
-    ]  # fmt: skip
-    for i, (fx, fy, fr, color, a) in enumerate(hazes):
-        defs += art.radial(f"h{i}", fx * w, fy * h, fr * w, [(0, color, a), (1, color, 0)])
-        body += f'<rect x="0" y="0" width="{w}" height="{h}" fill="url(#h{i})"/>'
-    rng = random.Random(seed)
-    colors = [(90, 160, 255), (255, 110, 210), (255, 210, 120), (170, 120, 255), (110, 230, 255)]
-    for i in range(46):
-        x, y = rng.uniform(0, w), rng.uniform(0.12, 0.72) * h
-        r = rng.uniform(0.004, 0.022) * w
-        c = rng.choice(colors)
-        a = rng.uniform(0.18, 0.5)
-        defs += art.radial(f"b{i}", x, y, r, [(0, c, a), (0.6, c, a * 0.55), (1, c, 0)])
-        body += f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="url(#b{i})"/>'
-    return art.doc(w, h, body, defs)
+@lru_cache(maxsize=6)
+def beam_index(w: int, h: int, stage: tuple[float, float] = STAGE) -> np.ndarray:
+    """The lights as palette indexes, shaped (w, h) as pygame wants it: the
+    angle around `stage`, plus STEPS where a printed dot falls. The dots grow
+    away from the stage, so the light falls off."""
+    x = np.arange(w, dtype=np.float32)[:, None] - w * stage[0]
+    y = np.arange(h, dtype=np.float32)[None, :] - h * stage[1]
+    turn = np.arctan2(y, x) / (2 * math.pi) * FANS
+    index = np.minimum((turn % 1.0) * STEPS, STEPS - 1).astype(np.uint8)
+    cell = max(4.0, h / 52)
+    u, v = (x + y) / cell, (x - y) / cell  # the dots run diagonally
+    off = np.hypot(u - np.round(u), v - np.round(v))
+    size = 0.52 * np.clip(np.hypot(x, y) / h - 0.25, 0.0, 0.85)
+    return index + (off < size).astype(np.uint8) * STEPS
 
 
-def beam_svg(width: int, length: int, color: Color, strength: float = 1.0) -> str:
-    """A spotlight beam pointing straight down from the top centre: soft-edged
-    (nested translucent cones, widest faintest), fading with distance, with a
-    brighter core."""
-    cx = width / 2
-    a = strength
-    defs = art.linear("b", 0, 0, 0, length, [(0, art.shade(color, 0.45), 0.34 * a),
-                                            (0.4, color, 0.13 * a), (1, color, 0)])  # fmt: skip
-    defs += art.linear(
-        "c",
-        0,
-        0,
-        0,
-        length * 0.75,
-        [(0, art.WHITE, 0.4 * a), (0.45, color, 0.1 * a), (1, color, 0)],
-    )
-    body = ""
-    for k in (1.0, 0.82, 0.64, 0.46, 0.3):
-        half = width / 2 * k
-        body += art.poly([(cx - width * 0.025 * k, 0), (cx + width * 0.025 * k, 0),
-                          (cx + half, length), (cx - half, length)], "url(#b)")  # fmt: skip
-    body += art.poly([(cx - width * 0.012, 0), (cx + width * 0.012, 0),
-                      (cx + width * 0.12, length * 0.75), (cx - width * 0.12, length * 0.75)],
-                     "url(#c)")  # fmt: skip
-    return art.doc(width, length, body, defs)
-
-
-def premultiplied(src: pygame.Surface) -> pygame.Surface:
-    """`src` laid over black, for additive blits (BLEND_RGB_ADD ignores alpha)."""
-    out = pygame.Surface(src.get_size())
-    out.blit(src, (0, 0))
-    return out
-
-
-def strip_height(lean: float) -> int:
-    """How tall the slices of a beam leaning `lean` (tan of its angle) can be
-    while each is shifted at most STRIP_SHIFT pixels from the next."""
-    return max(2, min(48, int(STRIP_SHIFT / max(abs(lean), 1e-6))))
+def beam_palette(shift: float, calm: bool = False) -> list[Color]:
+    """The 256 palette entries with the lights moved on by `shift` (0 to 1). An
+    entry an edge falls inside is a blend, so edges creep instead of jumping."""
+    colors = CALM if calm else tuple(c for _p, c in BEAMS)
+    starts = [p * STEPS for p, _c in BEAMS]
+    out: list[Color] = []
+    for i in range(STEPS):
+        lo = (i + shift * STEPS) % STEPS
+        band = max(j for j, s in enumerate(starts) if s <= lo)
+        end = starts[band + 1] if band + 1 < len(starts) else float(STEPS)
+        over = max(0.0, lo + 1 - end)
+        out.append(mix(colors[band], colors[(band + 1) % len(colors)], over))
+    return out + [mix(c, (6, 8, 80), 0.34) for c in out]
 
 
 class Backdrop:
-    """The concert stage, built once per size; `draw` is a few blits.
+    """The show behind a screen, for one window size.
 
-    `dim` (0 to 1) darkens the whole stage, for screens where what sits on it
-    has to stay readable (the play screen)."""
+    `calm` turns the lights down, for screens where the eye has to stay on
+    something else (the play screen). `stage` is where the lights come from."""
 
-    def __init__(self, size: tuple[int, int], dim: float = 0.0) -> None:
+    def __init__(
+        self, size: tuple[int, int], calm: bool = False, stage: tuple[float, float] = STAGE
+    ) -> None:
         self.size = size
-        self.dim = dim
+        self.calm = calm
         w, h = size
-        base = svg.render(sky_svg(w, h), size).copy()
-        th = max(8, round(w * TRUSS_ASPECT))
-        self.truss_y = round(h * 0.015)
-        base.blit(svg.load("truss", (w, th)), (0, self.truss_y))
-        self.lamp_y = self.truss_y + round(th * LAMP_Y)
-        self._base = base.convert() if pygame.display.get_surface() else base
-        # Beams: one pre-rendered, premultiplied (on black) surface per beam,
-        # added onto the stage so they read as light.
-        length = round(h * 0.82)
-        width = round(length * 0.36)
-        self._beams: list[tuple[pygame.Surface, int, Color, float, float, float, float]] = []
-        for lamp, color, rest, sweep, period, phase in BEAMS:
-            light = pygame.Surface((width, length))
-            light.blit(svg.render(beam_svg(width, length, color), (width, length)), (0, 0))
-            self._beams.append((light, round(LAMPS[lamp] * w), color, rest, sweep, period, phase))
-        flare = max(6, round(h * 0.06))
-        self._flare = premultiplied(art.glow_surface(flare, (255, 210, 170), 0.6))
-        ch = max(8, round(w * CROWD_ASPECT))
-        self._crowd = svg.load("crowd", (w, ch))
-        self.crowd_y = h - ch
-        self._shade: pygame.Surface | None = None
-        if dim > 0:
-            self._shade = pygame.Surface(size, pygame.SRCALPHA)
-            self._shade.fill((*NIGHT, round(255 * min(1.0, dim))))
-        self._still: pygame.Surface | None = None
-        self._strip_cache: dict[tuple[int, int], list] = {}
-
-    def _strips(self, index: int, sh: int) -> list[tuple[int, float, int, pygame.Rect]]:
-        """Beam `index` cut into slices `sh` tall: (top, middle, half width
-        covered, source rect) each. Only the part of a slice the cone covers
-        is kept (it widens downward)."""
-        key = (index, sh)
-        strips = self._strip_cache.get(key)
-        if strips is None:
-            light = self._beams[index][0]
-            bw, bh = light.get_size()
-            strips = []
-            for y in range(0, bh, sh):
-                half = min(bw // 2, round(bw * (0.03 + 0.5 * (y + sh) / bh)) + 2)
-                strips.append((y, y + sh / 2, half, pygame.Rect(bw // 2 - half, y, 2 * half, sh)))
-            self._strip_cache[key] = strips
-        return strips
-
-    def beam_angle(self, index: int, t: float) -> float:
-        """Where beam `index` points at time `t`, in degrees from straight down."""
-        _light, _x, _c, rest, sweep, period, phase = self._beams[index]
-        if t == 0.0:
-            return rest
-        return rest + sweep * math.sin(2 * math.pi * t / period + phase)
-
-    def _compose(self, screen: pygame.Surface, t: float) -> None:
-        screen.blit(self._base, (0, 0))
-        blits: list = []
-        add = pygame.BLEND_RGB_ADD
-        top = self.lamp_y
-        for i, (light, x, *_rest) in enumerate(self._beams):
-            lean = math.tan(math.radians(self.beam_angle(i, t)))
-            blits.extend(
-                (light, (x - half + round(mid * lean), top + y), area, add)
-                for y, mid, half, area in self._strips(i, strip_height(lean))
-            )
-        screen.blits(blits, doreturn=False)
-        fh = self._flare.get_width() // 2
-        for f in LAMPS:
-            screen.blit(
-                self._flare, (round(f * self.size[0]) - fh, self.lamp_y - fh), special_flags=add
-            )
-        screen.blit(self._crowd, (0, self.crowd_y))
-        if self._shade is not None:
-            screen.blit(self._shade, (0, 0))
+        self._paint = pygame.Surface(size, 0, 8)
+        self._paint.set_palette(beam_palette(0.0, calm))
+        pygame.surfarray.blit_array(self._paint, beam_index(w, h, stage))
+        # the crowd's picture is five times as wide as tall
+        cw = max(w, h)
+        self._crowd = svg.load("crowd", (cw, cw // 5))
+        still = pygame.Surface(size)
+        still.blit(self._paint, (0, 0))
+        still.blit(self._crowd, ((w - cw) // 2, h - cw // 5))
+        self._still = still.convert() if pygame.display.get_surface() else still
 
     def draw(self, screen: pygame.Surface, t: float = 0.0) -> None:
-        if t == 0.0:  # the still frame: composed once, then one blit
-            if self._still is None:
-                still = pygame.Surface(self.size)
-                self._compose(still, 0.0)
-                self._still = still.convert() if pygame.display.get_surface() else still
+        if t == 0.0:
             screen.blit(self._still, (0, 0))
-        else:
-            self._compose(screen, t)
+            return
+        w, h = self.size
+        self._paint.set_palette(beam_palette((t / SWEEP_S) % 1.0, self.calm))
+        screen.blit(self._paint, (0, 0))
+        cw, ch = self._crowd.get_size()
+        hop = round(h * 0.012 * abs(math.sin(t * math.pi)))  # the crowd bounces
+        screen.blit(self._crowd, ((w - cw) // 2, h - ch + round(h * 0.012) - hop))
 
 
 # -- motion ---------------------------------------------------------------------

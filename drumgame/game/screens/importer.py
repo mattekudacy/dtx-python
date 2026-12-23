@@ -148,9 +148,10 @@ class ImportScreen(Screen):
                 text.draw(screen, line, ui.BODY, (inner.left + px(28), y), ui.TEXT_DIM)
                 y += text.font(ui.BODY).get_linesize() + px(4)
             return
-        text.draw(screen, "Zips with songs in your Downloads folder, or drop one on this window.",
-                  ui.CAPTION + 2, (content.left, content.top), ui.TEXT_DIM)  # fmt: skip
-        top = content.top + px(40)
+        words = "Zips with songs in your Downloads folder, or drop one on this window."
+        chrome.message(screen, text, words, (content.left, content.top), content.width, ui.TEXT,
+                       "topleft")  # fmt: skip
+        top = content.top + px(58)
         step = min(px(ROW_H + ROW_GAP), (content.bottom - top) // max(len(self.zips), 1))
         row_h = max(px(28), step - px(8))
         size = ui.BODY if row_h >= px(40) else ui.CAPTION + 2
@@ -168,9 +169,9 @@ class ImportScreen(Screen):
                 mb = f"{path.stat().st_size / 1e6:.0f} MB"
             except OSError:
                 mb = ""
-            tint = theme.GOLD if chosen else ui.TEXT
+            tint = chrome.row_ink(chosen, strong=False)
             sz = text.draw(screen, mb, size, (rect.right - px(22), rect.centery), tint,
                            "midright", display=True)  # fmt: skip
             name = text.fit(path.name, size, sz.left - x - px(20))
-            text.draw(screen, name, size, (x, rect.centery), ui.TEXT if chosen else ui.TEXT_DIM,
+            text.draw(screen, name, size, (x, rect.centery), chrome.row_ink(chosen),
                       "midleft")  # fmt: skip

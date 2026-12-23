@@ -55,7 +55,7 @@ class SongIntroScreen(Screen):
         super().__init__(screen, config)
 
     def arrange(self) -> None:
-        self.backdrop = theme.Backdrop(self.screen.get_size(), dim=0.35)
+        self.backdrop = theme.Backdrop(self.screen.get_size())
 
     # -- running -------------------------------------------------------------
 
@@ -105,7 +105,7 @@ class SongIntroScreen(Screen):
         self.backdrop.draw(screen, 0.0 if still else now)
         lift = 0.0 if still else 1.0 - theme.entrance(self._started + elapsed, self._started, 0)
         card = pygame.Rect(0, 0, min(px(CARD_W), w - px(60)), min(px(CARD_H), h - px(170)))
-        card.center = (w // 2, h // 2 - px(24) + round(px(70) * lift))
+        card.center = (w // 2, h // 2 - px(36) + round(px(70) * lift))
         inner = art.panel(screen, card, text.scale, accent=art.GOLD)
 
         pad = px(26)
@@ -115,14 +115,12 @@ class SongIntroScreen(Screen):
 
         x = jacket.right + px(34)
         room = inner.right - pad - x
-        chrome.label(
-            screen, text, f"UP NEXT   {self.mode}".strip(), (x, inner.top + pad), (255, 206, 90)
-        )
-        size = ui.VALUE + 10  # the biggest that fits on one line, down to a floor
+        chrome.label(screen, text, f"UP NEXT   {self.mode}".strip(), (x, inner.top + pad), ui.LABEL)
+        size = 84  # the biggest that fits on one line, down to a floor
         while size > ui.TITLE and text.width(self.song.title, size, True) > room:
             size -= 4
         title = text.fit(self.song.title, size, room, True)
-        r = ui.fancy(text, screen, title, size, (x, inner.top + pad + px(32)))
+        r = ui.fancy(text, screen, title, size, (x, inner.top + pad + px(24)))
         y = r.bottom + px(6)
         info = "    ".join(
             p for p in (self.song.artist, f"{self.song.bpm:g} BPM" if self.song.bpm else "") if p
@@ -133,7 +131,7 @@ class SongIntroScreen(Screen):
         self._draw_difficulty(pygame.Rect(x, y, room, px(62)))
         self._draw_best(pygame.Rect(x, jacket.bottom - px(132), room, px(132)))
 
-        self._draw_bar(card.bottom + px(34), w, elapsed)
+        self._draw_bar(card.bottom + px(58), w, elapsed)
         shade = fade_alpha(elapsed)
         if shade:
             veil = pygame.Surface((w, h))
@@ -141,23 +139,25 @@ class SongIntroScreen(Screen):
             screen.blit(veil, (0, 0))
 
     def _draw_jacket(self, rect: pygame.Rect) -> None:
-        screen, text, px = self.screen, self.text, self.px
-        art.glow_frame(screen, rect.inflate(px(10), px(10)), art.GOLD, text.scale)
+        screen, px = self.screen, self.px
+        rim = rect.inflate(px(14), px(14))
+        pygame.draw.rect(screen, art.INK, rim.move(px(8), px(8)))
+        pygame.draw.rect(screen, art.ORANGE, rim)
+        pygame.draw.rect(screen, art.GOLD, rect.inflate(px(6), px(6)))
         if self.cover is not None:
             screen.blit(self.cover(rect.size), rect)
         else:
             screen.fill((18, 22, 52), rect)
-        pygame.draw.rect(screen, (214, 220, 232), rect, max(2, px(3)))
 
     def _draw_difficulty(self, area: pygame.Rect) -> None:
         screen, text, px = self.screen, self.text, self.px
         chart = self.chart
-        tab = pygame.Rect(area.left, area.top, min(px(190), area.w // 2), px(62))
         color = song_view.diff_color(self.chart_index, chart.label)
-        song_view.draw_tab(screen, text, tab, chart.label, color, True, chart.level)
+        tab = pygame.Rect(area.left, area.top, min(px(170), area.w // 2), px(70))
+        song_view.level_box(screen, text, tab, chart.level, color, 64, chart.label.upper())
         lit = stars(chart.level)
         if lit is not None:
-            song_view.draw_stars(screen, area.right, tab.centery, px(11), lit)
+            song_view.draw_stars(screen, area.right, tab.centery, px(12), lit)
 
     def _draw_best(self, area: pygame.Rect) -> None:
         screen, text, px = self.screen, self.text, self.px
@@ -167,7 +167,7 @@ class SongIntroScreen(Screen):
         center = (area.left + d // 2 + px(18), area.centery)
         song_view.draw_medal(screen, text, center, d, best.grade if best else "-")
         x = area.left + d + px(44)
-        chrome.label(screen, text, "YOUR BEST", (x, area.top + px(14)), (255, 206, 90))
+        chrome.label(screen, text, "YOUR BEST", (x, area.top + px(14)), ui.LABEL)
         if best is None:
             text.draw(screen, "No score yet. Set the first one!", ui.BODY,
                       (x, area.top + px(54)), ui.TEXT_DIM)  # fmt: skip
@@ -185,12 +185,17 @@ class SongIntroScreen(Screen):
         screen, text, px = self.screen, self.text, self.px
         bar = pygame.Rect(0, y, min(px(CARD_W), w - px(60)), px(22))
         bar.centerx = w // 2
-        pygame.draw.rect(screen, (14, 18, 40), bar, border_radius=px(11))
+        pygame.draw.rect(screen, art.INK, bar, border_radius=px(11))
         fill = bar.inflate(-px(6), -px(6))
         fill.w = max(px(16), round(fill.w * progress(elapsed)))
-        pygame.draw.rect(screen, (255, 196, 60), fill, border_radius=px(8))
-        pygame.draw.rect(screen, (200, 206, 222), bar, max(1, px(2)), border_radius=px(11))
-        text.draw(screen, "GET READY", ui.CAPTION, (bar.left, bar.top - px(10)), ui.TEXT,
-                  "bottomleft", display=True)  # fmt: skip
-        chrome.key_hints(screen, text, "Enter start now    Esc back", (bar.right, bar.top - px(24)),
-                         bar.w // 2, "right", ui.TEXT)  # fmt: skip
+        pygame.draw.rect(screen, art.GOLD, fill, border_radius=px(8))
+        pygame.draw.rect(screen, (255, 255, 255), bar, max(1, px(2)), border_radius=px(11))
+        ui.fancy(text, screen, "GET READY", ui.TITLE, (bar.left, bar.top - px(24)),
+                 ui.CHROME_FILL, "midleft")  # fmt: skip
+        hints = "Enter start now    Esc back"
+        if chrome.hints_visible():
+            width = chrome.hints_width(text, hints) + px(28)
+            back = pygame.Rect(bar.right - width, bar.top - px(44), width, px(38))
+            art.plate(screen, back, text.scale)
+            chrome.key_hints(screen, text, hints, (back.right - px(14), back.centery), bar.w // 2,
+                             "right", ui.TEXT)  # fmt: skip

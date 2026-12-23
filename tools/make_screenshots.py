@@ -137,6 +137,7 @@ def main() -> int:
 
     from drumgame.chart.demo import rock_beat
     from drumgame.config import load_config
+    from drumgame.game import chrome
     from drumgame.game.display import open_display
     from drumgame.game.judge import Judgement
     from drumgame.game.pages import PAGES
@@ -151,6 +152,7 @@ def main() -> int:
     config = load_config()
     config.metronome = False  # no "no audio device" warning in the pictures
     surface = open_display(*SIZE, False)
+    chrome.set_hints(config.hints)  # as the game starts: hidden until F1
 
     def sprinkle(at: tuple[int, int]) -> None:
         """Draw the drumstick cursor over the picture, with a trail of dust behind it."""
@@ -190,6 +192,7 @@ def main() -> int:
     menu.selected = menu.songs.index(library[1])
     menu.chart_index[library[1]] = 2
     menu._born = -10.0
+    menu._focus = float(menu.selected)  # the list has settled
     menu.draw(2.0)
     save("songs.png", (900, 380))
 

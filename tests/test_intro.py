@@ -131,7 +131,7 @@ def test_the_screen_shows_the_song_its_difficulty_and_the_best_score(pg, monkeyp
     s.draw(5.0, 1.0)
     joined = " | ".join(drawn)
     assert "Some Artist" in joined and "142 BPM" in joined
-    assert "MASTER" in joined.upper() and "Lv 9.1" in joined
+    assert "MASTER" in joined.upper() and "9.1" in drawn
     assert "48,210" in joined and "94.7%" in joined and "312" in joined
     assert "PRACTICE" in joined
     assert any(x.startswith("A Very Long") for x in drawn)  # the title, shortened to fit

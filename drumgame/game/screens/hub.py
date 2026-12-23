@@ -1,9 +1,10 @@
-"""A themed menu page: a column of glossy buttons, what the chosen one does,
+"""A themed menu page: a column of big white cards, what the chosen one does,
 and a status bar. The main menu, Training and Setup are all this screen with
 different pages (see pages.py)."""
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass
 
@@ -20,17 +21,16 @@ __all__ = ["HubScreen", "Status", "wrap"]
 
 MARGIN = 60
 # main menu: big buttons down the right
-MAIN_W = 560
-MAIN_H = 112
-MAIN_GAP = 18
+MAIN_W = 540
+MAIN_H = 116
+MAIN_GAP = 22
 # Training and Setup: a column of buttons and a detail panel
-CARD_H = 74
-CARD_GAP = 14
+CARD_H = 72
+CARD_GAP = 18
 CARD_W = 520
 SLIDE = 36  # how far the chosen button slides out
 MESSAGE_S = 6.0
 STATUS_H = 60
-VERSION = "drumgame"
 
 
 @dataclass(frozen=True)
@@ -59,7 +59,10 @@ class HubScreen(Screen):
         super().__init__(screen, config)
 
     def arrange(self) -> None:
-        self.backdrop = theme.Backdrop(self.screen.get_size())
+        # the lights come from behind the mascot on the main menu
+        stage = (0.26, 0.5) if self.page.id == "main" else theme.STAGE
+        self.backdrop = theme.Backdrop(self.screen.get_size(), stage=stage)
+        self._logo: tuple[int, pygame.Surface] | None = None  # made when first drawn
 
     # -- state ---------------------------------------------------------------
 
@@ -205,23 +208,13 @@ class HubScreen(Screen):
     def _draw_main(self, now: float, still: bool) -> None:
         screen, px = self.screen, self.px
         w, h = screen.get_size()
-        logo_bottom = self._draw_logo(px(MARGIN), px(44))
-        # the mascot, between the logo and the status bar, left of the buttons
-        mh = h - px(STATUS_H) - logo_bottom - px(10)
-        mw = w // 2 - px(MARGIN) - px(10)
-        if mh > px(120):
-            mascot = art.mascot_surface(mw, mh)
-            if mascot is not None:
-                screen.blit(
-                    mascot, mascot.get_rect(bottomleft=(px(MARGIN) - px(10), h - px(STATUS_H)))
-                )
-            else:  # no picture available: the silhouette
-                fallback = art.asset_surface(
-                    "drummer", min(mh * 5 // 4, mw), min(mh * 5 // 4, mw) * 4 // 5
-                )
-                screen.blit(
-                    fallback, fallback.get_rect(midbottom=(px(MARGIN) + px(250), h - px(STATUS_H)))
-                )
+        # the mascot on stage, standing behind the status bar, the logo across her
+        hop = 0 if still else round(px(5) * math.sin(now * 2.2))
+        foot = h - px(STATUS_H)
+        mascot = art.mascot_surface(w // 2 - px(10), foot - px(24))
+        if mascot is not None:
+            screen.blit(mascot, mascot.get_rect(midbottom=(w // 4 + px(14), foot + px(8) + hop)))
+        self._draw_logo(px(24), foot - px(18))
         bw = min(px(MAIN_W), w // 2 - px(20))
         n = len(self.page.items)
         room = h - px(STATUS_H) - px(40) - px(36)
@@ -240,74 +233,58 @@ class HubScreen(Screen):
             self._draw_big_button(item, rect, i == self.selected)
             self.zones.add(rect, ("item", i))
 
-    def _draw_logo(self, x: int, y: int) -> int:
-        """The game's name in chrome over its emblem. Returns the bottom edge."""
-        screen, text, px = self.screen, self.text, self.px
-        size = ui.GRADE - 50
-        emblem = px(190)
-        surf = art.asset_surface("emblem", emblem, emblem)
-        screen.blit(surf, (x + px(250), y - px(20)))
-        r = ui.fancy(
-            text,
-            screen,
-            brand.TITLE,
-            size,
-            (x, y + px(40)),
-            ui.CHROME_FILL,
-            outline=(12, 22, 66),
-            glow=(80, 140, 255),
-        )
-        line_y = r.bottom + px(14)
-        lx = r.left + px(10)
-        tag = pygame.Rect(lx, line_y - px(2), px(300), px(34))
-        art.plate(screen, tag, text.scale, cut=8)
-        text.draw(
-            screen,
-            brand.TAGLINE.upper(),
-            ui.CAPTION,
-            tag.center,
-            ui.TEXT,
-            "center",
-            display=True,
-        )
-        return tag.bottom
+    def _draw_logo(self, x: int, y: int) -> None:
+        """The game's name, set in two steps and tilted, its foot at `y`."""
+        size = min(self.px(1000), self.screen.get_width())
+        if self._logo is None or self._logo[0] != size:
+            self._logo = (size, self._make_logo())
+        self.screen.blit(self._logo[1], (x, y - self._logo[1].get_height()))
+
+    def _make_logo(self) -> pygame.Surface:
+        text, px = self.text, self.px
+        big, room = 170, self.screen.get_width() // 2 - px(120)
+        while big > ui.VALUE and text.width(brand.TITLE, big, True) > room:
+            big -= 6
+        first, second = brand.TITLE[:4], brand.TITLE[4:]  # Drum / Freaks
+        w1, w2 = text.width(first, big, True), text.width(second, big, True)
+        canvas = pygame.Surface((w1 + w2 + px(110), px(230)), pygame.SRCALPHA)
+        spots = ((first, (px(30), px(118)), ui.CHROME_FILL),
+                 (second, (px(40) + w1, px(130)), ui.GOLD_FILL))  # fmt: skip
+        # Outside in: an orange keyline, then the letters with their own dark rim.
+        for word, pos, _fill in spots:
+            flat = ((0.0, art.ORANGE), (1.0, art.ORANGE))
+            for a in range(12):
+                off = (pos[0] + round(px(7) * math.cos(a * math.pi / 6)),
+                       pos[1] + round(px(7) * math.sin(a * math.pi / 6)))  # fmt: skip
+                ui.fancy(text, canvas, word, big, off, flat, "midleft", outline=art.ORANGE)
+        for word, pos, fill in spots:
+            ui.fancy(text, canvas, word, big, pos, fill, "midleft")
+        tilted = pygame.transform.rotozoom(canvas, 4, 1.0)
+        return tilted.subsurface(tilted.get_bounding_rect()).copy()
 
     def _draw_big_button(self, item: Item, rect: pygame.Rect, chosen: bool) -> None:
+        """A white card with a block of colour for the icon; the chosen one is
+        filled with its colour."""
         screen, text, px = self.screen, self.text, self.px
         color = art.BUTTON_COLORS.get(item.color, art.STEEL) if item.enabled else art.STEEL
-        art.button(screen, rect, color, text.scale, lit=chosen, skew=22, cut=16)
-        light = art.shade(color, 0.55 if chosen else 0.35)
-        x = rect.left + px(48)
-        title_size = ui.VALUE + 8 if rect.h >= px(100) else ui.VALUE
-        ui.fancy(
-            text,
-            screen,
-            item.label.upper(),
-            title_size,
-            (x, rect.top + rect.h * 0.36),
-            ui.fill_from(light),
-            "midleft",
-            outline=art.shade(color, -0.75),
-        )
-        sub = item.tagline.upper() if item.tagline else ""
-        if not item.enabled:
-            sub = "COMING SOON"
-        if sub:
-            strip = pygame.Rect(x - px(14), rect.top + rect.h * 0.62, rect.w - px(150), px(30))
-            art.plate(screen, strip, text.scale, alpha=0.6, cut=6)
-            text.draw(
-                screen,
-                text.fit(sub, ui.CAPTION, strip.w - px(20)),
-                ui.CAPTION,
-                (strip.left + px(12), strip.centery),
-                ui.TEXT,
-                "midleft",
-                display=True,
-            )
+        art.button(screen, rect, color if chosen else (255, 255, 255), text.scale, chosen, 26)
+        block = pygame.Rect(rect.left, rect.top, px(140), rect.h)
+        if not chosen:
+            art.button(screen, block, color, text.scale, skew=26)
         if item.icon:
-            side = min(px(72), rect.h - px(30))
-            icon = art.icon_surface(item.icon, side, side, art.shade(color, 0.2))
-            screen.blit(icon, icon.get_rect(midright=(rect.right - px(40), rect.centery)))
+            side = min(px(84), rect.h - px(24))
+            icon = art.icon_surface(item.icon, side, side, art.WHITE)
+            screen.blit(icon, icon.get_rect(center=block.center))
+        x = block.right + px(16)
+        ink = art.ink_on(color) if chosen else ui.INK
+        size = 76 if rect.h >= px(100) else 58
+        text.draw(screen, item.label.upper(), size, (x, rect.top + rect.h * 0.38), ink, "midleft",
+                  display=True)  # fmt: skip
+        sub = item.tagline if item.enabled else "Coming soon"
+        if sub:
+            text.draw(screen, text.fit(sub, ui.BODY, rect.right - x - px(30)), ui.BODY,
+                      (x, rect.top + rect.h * 0.78), ink if chosen else ui.INK_DIM,
+                      "midleft")  # fmt: skip
 
     # Training and Setup: buttons on the left, the chosen one explained on the right
 
@@ -335,27 +312,22 @@ class HubScreen(Screen):
     def _draw_card(self, item: Item, chosen: bool, rect: pygame.Rect) -> None:
         screen, text, px = self.screen, self.text, self.px
         color = art.BUTTON_COLORS.get(item.color, art.STEEL) if item.enabled else art.STEEL
-        art.button(screen, rect, color, text.scale, lit=chosen, skew=16, cut=12)
-        light = art.shade(color, 0.6 if chosen else 0.4)
-        size = ui.TITLE if rect.h >= px(60) else ui.BODY
+        art.button(screen, rect, color if chosen else (255, 255, 255), text.scale, chosen, 16)
+        if not chosen:
+            art.button(screen, pygame.Rect(rect.left, rect.top, px(40), rect.h), color, text.scale,
+                       skew=16)  # fmt: skip
+        ink = art.ink_on(color) if chosen else ui.INK
+        size = ui.VALUE if rect.h >= px(60) else ui.BODY + 2
         room = rect.w - px(110)
-        ui.fancy(
-            text,
-            screen,
-            text.fit(item.label.upper(), size, room, True),
-            size,
-            (rect.left + px(40), rect.centery),
-            ui.fill_from(light),
-            "midleft",
-            outline=art.shade(color, -0.75),
-        )
+        text.draw(screen, text.fit(item.label.upper(), size, room, True), size,
+                  (rect.left + px(56), rect.centery), ink, "midleft", display=True)  # fmt: skip
         if not item.enabled:
             text.draw(
                 screen,
                 "SOON",
                 ui.CAPTION,
                 (rect.right - px(36), rect.centery),
-                ui.WARN,
+                ink,
                 "midright",
                 display=True,
             )
@@ -363,30 +335,17 @@ class HubScreen(Screen):
             x, cy = rect.right - px(40), rect.centery
             pygame.draw.lines(
                 screen,
-                ui.TEXT,
+                ink,
                 False,
                 [(x - px(9), cy - px(11)), (x, cy), (x - px(9), cy + px(11))],
                 max(2, px(4)),
             )
 
     def _draw_detail(self, rect: pygame.Rect) -> None:
-        screen, text, px = self.screen, self.text, self.px
         item = self.item
+        words = item.hint if item.enabled else f"Coming soon. {item.hint}"
         color = art.BUTTON_COLORS.get(item.color, art.STEEL)
-        inner = art.panel(screen, rect, text.scale, accent=color)
-        x, y = inner.left + px(28), inner.top + px(30)
-        room = inner.width - px(56)
-        ui.fancy(text, screen, text.fit(item.label.upper(), ui.VALUE, room, True), ui.VALUE, (x, y))
-        y += px(76)
-        if not item.enabled:
-            text.draw(screen, "COMING SOON", ui.CAPTION, (x, y), ui.WARN, display=True)
-            y += px(36)
-        font = text.font(ui.BODY)
-        for line in wrap(item.hint, font, room):
-            if y + font.get_linesize() > inner.bottom - px(10):
-                break
-            text.draw(screen, line, ui.BODY, (x, y), ui.TEXT_DIM)
-            y += font.get_linesize() + px(4)
+        chrome.help_panel(self.screen, self.text, rect, item.label.upper(), words, color)
 
     def _draw_footer(self, now: float) -> None:
         screen, text, px = self.screen, self.text, self.px
@@ -433,11 +392,8 @@ class HubScreen(Screen):
         right = inner.right - px(20)
         chrome.key_hints(screen, text, hints, (right, cy), right - note.right - px(30), "right")
         if self._message and time.perf_counter() < self._message_until:
-            msg = text.fit(self._message, ui.BODY, w - px(2 * MARGIN) - px(40))
-            mw = text.font(ui.BODY).size(msg)[0]
-            box = pygame.Rect(px(MARGIN), inner.top - px(70), mw + px(48), px(46))
-            art.plate(screen, box, text.scale, edge=ui.WARN, lit=0.6)
-            text.draw(screen, msg, ui.BODY, (box.left + px(24), box.centery), ui.WARN, "midleft")
+            chrome.message(screen, text, self._message, (px(MARGIN), inner.top - px(46)),
+                           w - px(2 * MARGIN))  # fmt: skip
 
     def _draw_dialog(self, question: str, detail: str) -> None:
         self.zones.clear()

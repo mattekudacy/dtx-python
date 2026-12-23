@@ -60,7 +60,7 @@ class Config:
     hit_volume: int = 80
     hit_sounds: str = "keyboard"
     menu_volume: int = 50
-    hints: bool = True  # show the key hints along the bottom (F1 toggles)
+    hints: bool = False  # show the key hints along the bottom (F1 toggles)
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Config:
@@ -121,7 +121,7 @@ class Config:
             hit_volume=volumes["hit_volume"],
             hit_sounds=hit_sounds,
             menu_volume=volumes["menu_volume"],
-            hints=bool(video.get("hints", True)),
+            hints=bool(video.get("hints", False)),
         )
 
 

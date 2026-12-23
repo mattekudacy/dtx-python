@@ -14,23 +14,24 @@ from typing import Any
 
 import pygame
 
-from drumgame import brand
 from drumgame.config import Config
 from drumgame.game import art, chrome, menu_music, song_view, theme, ui
 from drumgame.game.audio import AudioEngine, build_program, load_music
 from drumgame.game.screens.base import Screen
 from drumgame.library import ChartEntry, SongEntry
 from drumgame.scores import Scores
-from drumgame.songlist import filter_songs, next_sort, sort_songs, stars
+from drumgame.songlist import SORT_MODES, filter_songs, next_sort, sort_songs
 
 MARGIN = 40
-HEADER_H = 80
-STATUS_H = 56
-CARD_H = 76
-CARD_PITCH = 72  # cards overlap a little, like a fanned stack
-CARD_W = 700
-SLIDE = 56  # how far the chosen card is pulled out of the stack
-JACKET_W = 440
+STATUS_H = 52
+TOP = 108  # below the title and the sort tabs
+CARD_H = 56
+CARD_PITCH = 66
+LIST_W = 610
+SLIDE = 26  # how far the chosen card is pulled out of the list
+JACKET = 330  # the jacket's side
+DIFF_H = 46  # a row of the difficulty stack
+DIFF_PITCH = 56
 PREVIEW_DELAY_S = 0.5  # rest on a song this long before its preview starts
 PREVIEW_MAX_S = 45.0
 PAGE = 6
@@ -79,7 +80,7 @@ class MenuScreen(Screen):
         super().__init__(screen, config)
 
     def arrange(self) -> None:
-        self.backdrop = theme.Backdrop(self.screen.get_size())
+        self.backdrop = theme.Backdrop(self.screen.get_size(), stage=(0.15, 0.36))
         self._cache = {}
 
     # -- state ---------------------------------------------------------------
@@ -118,7 +119,7 @@ class MenuScreen(Screen):
         if song is not None:
             self.chart_index[song] = (self.chart + delta) % len(song.charts)
             if len(song.charts) > 1:
-                self.sounds.move()
+                self.sounds.difficulty(song.charts[self.chart].label, self.chart)
 
     def type_char(self, ch: str) -> None:
         """Add a typed character to the search."""
@@ -149,6 +150,12 @@ class MenuScreen(Screen):
         self.refresh()
         self.sounds.move()
 
+    def set_sort(self, mode: str) -> None:
+        if mode != self.sort_mode:
+            self.sort_mode = mode
+            self.refresh()
+            self.sounds.move()
+
     def show_message(self, message: str, seconds: float = 6.0) -> None:
         """A line of warning text along the bottom, for a few seconds."""
         self._message = message
@@ -165,6 +172,7 @@ class MenuScreen(Screen):
         frame_clock = pygame.time.Clock()
         started = time.perf_counter()
         self._born = None  # the cards slide in again each time the list is shown
+        self.sounds.prepare_difficulties()
         pygame.key.set_repeat(350, 45)  # holding up or down scrolls
         result = None
         try:
@@ -186,7 +194,7 @@ class MenuScreen(Screen):
                             result = self.choice()
                             running = result is None
                             if result is not None:
-                                self.sounds.select()
+                                self.sounds.lock()
                         elif key == pygame.K_UP:
                             self.move(-1)
                         elif key == pygame.K_DOWN:
@@ -221,7 +229,7 @@ class MenuScreen(Screen):
                         elif picked is not None:
                             result = picked
                             running = False
-                            self.sounds.select()
+                            self.sounds.lock()
                 self._update_preview(wall)
                 self.draw(wall)
                 self.present()
@@ -254,11 +262,13 @@ class MenuScreen(Screen):
             return self.choice()
         if tag == "sort":
             self.cycle_sort()
+        elif isinstance(tag, tuple) and tag[0] == "sort":
+            self.set_sort(tag[1])
         elif isinstance(tag, tuple) and tag[0] == "chart":
             song = self.song
             if song is not None and self.chart_index.get(song, 0) != tag[1]:
                 self.chart_index[song] = tag[1]
-                self.sounds.move()
+                self.sounds.difficulty(song.charts[self.chart].label, self.chart)
         elif isinstance(tag, tuple) and tag[0] == "song":
             if tag[1] == self.selected:
                 return self.choice()  # a click on the chosen song plays it
@@ -346,7 +356,18 @@ class MenuScreen(Screen):
         if key not in self._cache:
             w, h = size
             tile = pygame.Surface(size)
-            tile.blit(ui.gradient_surface(size, ((0.0, (34, 40, 96)), (1.0, (12, 10, 34)))), (0, 0))
+            tile.blit(
+                ui.gradient_surface(
+                    size,
+                    (
+                        (0.0, (255, 84, 24)),
+                        (0.5, (255, 84, 24)),
+                        (0.51, (22, 38, 226)),
+                        (1.0, (22, 38, 226)),
+                    ),
+                ),
+                (0, 0),
+            )
             src = None
             if song.banner is not None:
                 self._picture(song.banner, 1)  # loads it
@@ -360,12 +381,9 @@ class MenuScreen(Screen):
                 tile.blit(pic, pic.get_rect(center=(w // 2, h // 2)))
             else:
                 initial = (song.title.strip()[:1] or "?").upper()
-                ui.fancy(self.text, tile, initial, ui.GRADE, (w // 2, h // 2 - h // 10),
-                         ui.CHROME_FILL, "center", outline=(10, 16, 40))  # fmt: skip
-            ramp = pygame.Surface((w, h // 2), pygame.SRCALPHA)
-            for y in range(h // 2):
-                ramp.fill((4, 6, 18, round(235 * (y / max(1, h // 2 - 1)) ** 1.4)), (0, y, w, 1))
-            tile.blit(ramp, (0, h - h // 2))
+                size_ = max(ui.TITLE, round(h / self.text.scale * 0.9))
+                ui.fancy(self.text, tile, initial, size_, (w // 2, h // 2), ui.CHROME_FILL,
+                         "center")  # fmt: skip
             self._cache[key] = tile.convert()
         return self._cache[key]
 
@@ -373,7 +391,7 @@ class MenuScreen(Screen):
 
     def draw(self, now: float) -> None:
         screen, text, px = self.screen, self.text, self.px
-        w, h = screen.get_size()
+        w, _h = screen.get_size()
         still = self.config.reduce_motion
         self.zones.clear()
         self.backdrop.draw(screen, 0.0 if still else now)
@@ -384,171 +402,132 @@ class MenuScreen(Screen):
         self._focus = (
             float(self.selected) if still else theme.approach(self._focus, self.selected, dt)
         )
+        # The song on the left, the list on the right.
         right = w - px(MARGIN)
-        jacket_w = min(px(JACKET_W), w * 2 // 5)
-        left = max(px(MARGIN) + jacket_w + px(40), right - px(CARD_W))
-        self._draw_header(left, right)
-        self._draw_controls(left, right, now, jacket_w)
-        self._draw_jacket(pygame.Rect(px(MARGIN), px(HEADER_H + 82), jacket_w,
-                                      h - px(HEADER_H + 82 + STATUS_H + 14)))  # fmt: skip
-        self._draw_cards(left, right, now)
+        left = max(w * 45 // 100, right - px(LIST_W))
         bar = chrome.status_bar(screen, text, STATUS_H)
+        self.zones.add(chrome.title_plate(screen, text, "SONG SELECT"), "back")
+        self._draw_song(pygame.Rect(px(MARGIN), px(TOP), left - px(MARGIN + 50 + SLIDE),
+                                    bar.top - px(TOP + 18)))  # fmt: skip
+        self._draw_controls(left, right, now)
+        self._draw_cards(left, right, bar.top - px(96), now)
         hints = (
             "Up Down song    Left Right difficulty    type to search    "
             "Tab sort    Enter play    Esc back"
         )
-        chrome.key_hints(screen, text, hints, (bar.left + px(20), bar.centery), bar.w - px(40))
-        song = self.song
-        if song is not None:
-            start = pygame.Rect(0, 0, px(300), px(80))
-            start.bottomright = (right - px(10), bar.top - px(14))
-            song_view.draw_start(screen, text, start, now)
+        chrome.key_hints(screen, text, hints, (px(MARGIN), bar.centery), w - 2 * px(MARGIN))
+        if self.song is not None:
+            start = pygame.Rect(0, 0, px(290), px(62))
+            start.bottomright = (right, bar.top - px(20))
+            song_view.draw_start(screen, text, start, 0.0 if still else now)
             self.zones.add(start, "start")
         if self._message and time.perf_counter() < self._message_until:
-            msg = text.fit(self._message, ui.BODY, w - px(2 * MARGIN) - px(400))
-            box = pygame.Rect(
-                px(MARGIN), bar.top - px(62), text.width(msg, ui.BODY) + px(48), px(46)
-            )
-            art.plate(screen, box, text.scale, edge=ui.WARN, lit=0.6)
-            text.draw(screen, msg, ui.BODY, (box.left + px(24), box.centery), ui.WARN, "midleft")
+            chrome.message(screen, text, self._message, (px(MARGIN), bar.top - px(40)),
+                           w - px(2 * MARGIN + 310))  # fmt: skip
 
-    def _draw_header(self, left: int, right: int) -> None:
-        screen, text, px = self.screen, self.text, self.px
-        w, _h = screen.get_size()
-        bar = pygame.Rect(-px(4), -px(4), w + px(8), px(HEADER_H) - px(6))
-        inner = art.panel(screen, bar, text.scale, cut=14, frame=9)
-        cy = inner.centery
-        arrow = [(px(MARGIN), cy), (px(MARGIN) + px(20), cy - px(14)),
-                 (px(MARGIN) + px(20), cy + px(14))]  # fmt: skip
-        pygame.draw.polygon(screen, (255, 206, 80), arrow)
-        pygame.draw.polygon(screen, (60, 30, 0), arrow, max(1, px(2)))
-        title = ui.fancy(text, screen, brand.TITLE.upper(), ui.TITLE, (px(MARGIN) + px(36), cy),
-                         ui.CHROME_FILL, "midleft", outline=(10, 16, 40))  # fmt: skip
-        self.zones.add(pygame.Rect(0, 0, title.right + px(20), inner.bottom), "back")
-        plaque = pygame.Rect(0, 0, min(px(460), w // 2), px(HEADER_H) + px(6))
-        plaque.midtop = (w // 2, -px(4))
-        pin = art.panel(screen, plaque, text.scale, accent=art.GOLD, cut=20)
-        ui.fancy(text, screen, "SONG SELECT", ui.VALUE, (pin.centerx, pin.centery + px(3)),
-                 anchor="center")  # fmt: skip
-        count = (
-            f"{len(self.songs)} / {len(self.library)} SONGS"
-            if self.query
-            else f"{len(self.library)} SONGS"
-        )
-        text.draw(screen, count, ui.CAPTION + 2, (right, inner.centery), ui.TEXT, "midright",
-                  display=True)  # fmt: skip
-
-    def _draw_jacket(self, frame: pygame.Rect) -> None:
-        """The chosen song's jacket in a steel frame, with your best on it."""
+    def _draw_song(self, area: pygame.Rect) -> None:
+        """The chosen song: its jacket, tempo and your best beside it, and its
+        difficulties stacked below, the hardest on top."""
         screen, text, px = self.screen, self.text, self.px
         song = self.song
-        inner = art.panel(screen, frame, text.scale, accent=art.GOLD)
         if song is None:
             return
-        chart = song.charts[self.chart]
-        best_h = px(128) if inner.h >= px(330) else px(96)
-        pic = pygame.Rect(inner.left + px(10), inner.top + px(12), inner.w - px(20),
-                          inner.h - best_h - px(22))  # fmt: skip
-        if pic.h > px(60):
-            screen.blit(self.cover(song, pic.size), pic)
-            pygame.draw.rect(screen, (200, 206, 220), pic, max(1, px(2)))
-            room = pic.w - px(28)
-            x = pic.left + px(14)
-            y = pic.bottom - px(14)
-            info = "    ".join(
-                p for p in (song.artist, f"{song.bpm:g} BPM" if song.bpm else "") if p
-            )
-            if info:
-                text.draw(screen, text.fit(info, ui.CAPTION + 2, room), ui.CAPTION + 2, (x, y),
-                          ui.TEXT, "bottomleft")  # fmt: skip
-                y -= px(28)
-            ui.fancy(text, screen, text.fit(song.title, ui.TITLE, room, True), ui.TITLE,
-                     (x, y), anchor="bottomleft")  # fmt: skip
-        # your best on this difficulty
-        area = pygame.Rect(
-            inner.left + px(10), inner.bottom - best_h - px(6), inner.w - px(20), best_h
-        )
-        best = self.scores.best(chart.path)
-        d = min(best_h - px(10), px(110))
-        song_view.draw_medal(screen, text, (area.left + d // 2 + px(4), area.centery), d,
-                             best.grade if best else "-")  # fmt: skip
-        x = area.left + d + px(22)
-        level = f"Lv {song_view.level_text(chart.level)}" if chart.level is not None else ""
-        head = f"YOUR BEST  {chart.label.upper()}"
-        chrome.label(screen, text, text.fit(head, ui.CAPTION, area.right - x - px(70), True),
-                     (x, area.top + px(4)), (255, 206, 90))  # fmt: skip
-        if level:
-            text.draw(screen, level, ui.CAPTION, (area.right, area.top + px(4)), ui.TEXT_DIM,
-                      "topright")  # fmt: skip
-        y = area.top + px(34)
-        if best is None:
-            text.draw(screen, "No score yet", ui.BODY, (x, y), ui.TEXT_FAINT)
-            return
-        rows = [("SCORE", f"{best.score:,}"), ("ACCURACY", f"{best.accuracy * 100:.1f}%"),
-                ("MAX COMBO", str(best.max_combo))]  # fmt: skip
-        line = px(28) if best_h >= px(120) else px(22)
-        for name, value in rows[: 3 if best_h >= px(120) else 2]:
-            text.draw(screen, name, ui.CAPTION, (x, y), ui.TEXT_DIM)
-            text.tabular(screen, value, ui.CAPTION + 2, (area.right - px(96), y - px(1)), ui.TEXT,
-                         "right")  # fmt: skip
-            y += line
-        song_view.clear_badge(screen, text, (area.right - px(44), area.bottom - px(28)))
+        n = len(song.charts)
+        rows = max(1, min(n, 4))  # more than fit: the chosen one and its neighbours
+        pitch = px(DIFF_PITCH)
+        gap = px(22)
+        # The jacket gives way when the window is short or the column narrow.
+        column = min(px(196), area.w * 2 // 5)
+        side = max(px(120), min(px(JACKET), area.h - rows * pitch - gap, area.w - column - px(20)))
+        jacket = pygame.Rect(area.left, area.top, side, side)
+        rim = px(6)
+        pygame.draw.rect(screen, art.INK, jacket.inflate(2 * rim, 2 * rim).move(px(9), px(9)))
+        pygame.draw.rect(screen, art.ORANGE, jacket.inflate(2 * rim, 2 * rim))
+        pygame.draw.rect(screen, art.GOLD, jacket.inflate(rim, rim))
+        screen.blit(self.cover(song, jacket.size), jacket)
+        self._draw_best(pygame.Rect(jacket.right + px(26), area.top - rim, column, side + 2 * rim))
 
-    def _draw_controls(self, left: int, right: int, now: float, jacket_w: int) -> None:
+        first = max(0, min(self.chart - rows // 2, n - rows))
+        top = jacket.bottom + gap
+        width = area.w
+        for slot, i in enumerate(reversed(range(first, first + rows))):
+            chart = song.charts[i]
+            row = pygame.Rect(area.left, top + slot * pitch, width, px(DIFF_H))
+            best = self.scores.best(chart.path)
+            song_view.draw_difficulty(
+                screen, text, row, chart.label, song_view.diff_color(i, chart.label),
+                i == self.chart, chart.level,
+                f"{best.grade}  {best.accuracy * 100:.1f}%" if best else "",
+            )  # fmt: skip
+            self.zones.add(row, ("chart", i))
+
+    def _draw_best(self, rect: pygame.Rect) -> None:
+        """Beside the jacket: the tempo, then your best on this difficulty."""
         screen, text, px = self.screen, self.text, self.px
-        top = px(HEADER_H + 14)
-        sort_w = px(230)
-        search = pygame.Rect(left, top, right - left - sort_w - px(20), px(50))
+        song = self.song
+        assert song is not None
+        tempo = pygame.Rect(rect.left, rect.top, rect.w, px(48))
+        art.plate(screen, tempo, text.scale)
+        chrome.label(screen, text, "BPM", (tempo.left + px(14), tempo.centery), anchor="midleft")
+        ui.fancy(text, screen, f"{song.bpm:g}" if song.bpm else "--", ui.VALUE,
+                 (tempo.right - px(14), tempo.centery), ui.CHROME_FILL, "midright",
+                 outline=ui.WELL)  # fmt: skip
+        box = pygame.Rect(
+            rect.left, tempo.bottom + px(10), rect.w, rect.bottom - tempo.bottom - px(10)
+        )
+        inner = art.panel(screen, box, text.scale, accent=art.GOLD)
+        best = self.scores.best(song.charts[self.chart].path)
+        chrome.label(screen, text, "YOUR BEST", (inner.centerx, inner.top + px(4)), anchor="midtop")
+        rows = [("SCORE", f"{best.score:,}"), ("COMBO", str(best.max_combo))] if best else []
+        line = px(28)
+        foot = inner.bottom - (len(rows) if best else 1) * line - px(4)
+        top = inner.top + px(32)
+        d = min(inner.w - px(16), foot - top - px(8))
+        if d >= px(50):
+            center = (inner.centerx, top + (foot - top) // 2)
+            song_view.draw_medal(screen, text, center, d, best.grade if best else "-")
+        if best is None:
+            text.draw(screen, "No score yet", ui.CAPTION, (inner.centerx, foot + line // 2),
+                      ui.TEXT_DIM, "center")  # fmt: skip
+        for i, (name, value) in enumerate(rows):
+            cy = foot + i * line + line // 2
+            text.draw(screen, name, ui.CAPTION, (inner.left + px(4), cy), ui.TEXT_DIM, "midleft")
+            text.draw(screen, value, ui.CAPTION + 2, (inner.right - px(4), cy), ui.TEXT, "midright",
+                      display=True)  # fmt: skip
+
+    def _draw_controls(self, left: int, right: int, now: float) -> None:
+        """The sort tabs in the top right corner, and the search box under them."""
+        screen, text, px = self.screen, self.text, self.px
+        tabs = song_view.draw_sort(
+            screen, text, pygame.Rect(left, px(16), right - left, px(36)), self.sort_mode
+        )
+        for name in SORT_MODES:
+            self.zones.add(tabs[name], ("sort", name))
+        if "Tab" in tabs:
+            self.zones.add(tabs["Tab"], "sort")
         count = (
             f"{len(self.songs)} / {len(self.library)}"
             if self.query
             else f"{len(self.library)} songs"
         )
+        search = pygame.Rect(left, px(62), right - left, px(38))
         song_view.draw_search(
             screen, text, search, self.query, "Type to search title or artist", count, now
         )
-        sort = pygame.Rect(search.right + px(20), top, sort_w, px(50))
-        song_view.draw_sort(screen, text, sort, self.sort_mode)
-        self.zones.add(sort, "sort")
-        song = self.song
-        if song is None:
-            return
-        n = len(song.charts)
-        room = jacket_w + px(10)
-        gap = px(8)
-        tab_w = min(px(150), (room - (n - 1) * gap) // max(n, 1))
-        if tab_w < px(70):  # too many to fit: show the chosen one and its neighbours
-            tab_w = px(110)
-        shown = max(1, (room + gap) // (tab_w + gap))
-        first = max(0, min(self.chart - shown // 2, n - shown))
-        for slot, i in enumerate(range(first, min(n, first + shown))):
-            chart = song.charts[i]
-            rect = pygame.Rect(px(MARGIN) + slot * (tab_w + gap), top - px(2), tab_w, px(58))
-            song_view.draw_tab(
-                screen,
-                text,
-                rect,
-                chart.label,
-                song_view.diff_color(i, chart.label),
-                i == self.chart,
-                chart.level,
-            )
-            self.zones.add(rect, ("chart", i))
 
-    def _draw_cards(self, left: int, right: int, now: float) -> None:
+    def _draw_cards(self, left: int, right: int, bottom: int, now: float) -> None:
         screen, text, px = self.screen, self.text, self.px
-        _w, h = screen.get_size()
-        top, bottom = px(HEADER_H + 84), h - px(STATUS_H + 112)
+        top = px(TOP + 6)
         pitch = px(CARD_PITCH)
         if not self.songs:
             msg = f'No songs match "{self.query}"' if self.query else "No songs yet"
             box = pygame.Rect(left, top + px(20), right - left, px(150))
-            inner = art.panel(screen, box, text.scale)
+            inner = art.panel(screen, box, text.scale, accent=art.ORANGE)
             text.draw(
                 screen,
                 text.fit(msg, ui.TITLE, inner.w - px(40), True),
                 ui.TITLE,
-                (inner.centerx, inner.top + px(24)),
+                (inner.centerx, inner.top + px(20)),
                 ui.TEXT,
                 "midtop",
                 display=True,
@@ -556,17 +535,14 @@ class MenuScreen(Screen):
             if not self.query and self.songs_dir:
                 note = f"Put charts in {self.songs_dir} to see them here."
                 text.draw(screen, text.fit(note, ui.BODY, inner.w - px(40)), ui.BODY,
-                          (inner.centerx, inner.top + px(74)), ui.TEXT_DIM, "midtop")  # fmt: skip
+                          (inner.centerx, inner.top + px(80)), ui.TEXT_DIM, "midtop")  # fmt: skip
             return
-        rows = max(1, (bottom - top - px(CARD_H - CARD_PITCH)) // pitch)
+        rows = max(1, (bottom - top + px(CARD_PITCH - CARD_H)) // pitch)
         first = max(0, min(self.selected - rows // 2, len(self.songs) - rows))
         last = min(first + rows, len(self.songs))
-        order = sorted(range(first, last), key=lambda i: -abs(i - self.selected))  # chosen on top
-        width = min(px(CARD_W), right - left)
-        for i in order:
+        for i in range(first, last):
             song = self.songs[i]
-            d = abs(i - self.selected)
-            shift = round(px(SLIDE) * max(0.0, 1 - abs(i - self._focus) / 4.5))
+            shift = round(px(SLIDE) * max(0.0, 1 - abs(i - self._focus)))
             slide = (
                 1.0
                 if self.config.reduce_motion
@@ -574,26 +550,27 @@ class MenuScreen(Screen):
             )
             away = round(px(160) * (1 - slide))  # cards arrive from the right
             rect = pygame.Rect(
-                right - width - shift + away, top + (i - first) * pitch, width,
-                px(CARD_H),
-            )  # fmt: skip
+                left - shift + away, top + (i - first) * pitch, right - left, px(CARD_H)
+            )
             chart_i = min(self.chart_index.get(song, 0), len(song.charts) - 1)
             chart = song.charts[chart_i]
-            cleared = any(self.scores.best(c.path) is not None for c in song.charts)
             song_view.draw_card(
                 screen, text, rect, title=song.title, artist=song.artist,
-                thumb=self._picture(song.banner, px(CARD_H - 28)),
-                diff_label=chart.label, diff_index=chart_i, stars_lit=stars(chart.level),
-                cleared=cleared, lit=1.0 if i == self.selected else max(0.0, 1 - d / 3), now=now,
-                level=chart.level,
+                thumb=self._picture(song.banner, px(CARD_H - 8)),
+                diff_label=chart.label, diff_index=chart_i,
+                cleared=any(self.scores.best(c.path) is not None for c in song.charts),
+                chosen=i == self.selected, level=chart.level,
             )  # fmt: skip
             self.zones.add(rect, ("song", i))
-        if len(self.songs) > rows:  # a scroll bar in a steel track
-            track = pygame.Rect(right + px(14), top, px(8), bottom - top)
-            pygame.draw.rect(screen, (20, 24, 40), track, border_radius=px(4))
-            pygame.draw.rect(screen, (120, 130, 150), track, 1, border_radius=px(4))
+        if len(self.songs) > rows:
+            track = pygame.Rect(right + px(14), top, px(10), rows * pitch - px(CARD_PITCH - CARD_H))
+            pygame.draw.rect(screen, art.INK, track, border_radius=px(5))
             span = max(1, len(self.songs) - 1)
             thumb_h = max(px(26), track.height * rows // len(self.songs))
             y = track.top + (track.height - thumb_h) * self.selected // span
-            pygame.draw.rect(screen, (255, 200, 70), pygame.Rect(track.left + 1, y, track.width - 2,
-                             thumb_h), border_radius=px(4))  # fmt: skip
+            pygame.draw.rect(
+                screen,
+                art.GOLD,
+                pygame.Rect(track.left + px(2), y + px(2), track.width - px(4), thumb_h - px(4)),
+                border_radius=px(3),
+            )

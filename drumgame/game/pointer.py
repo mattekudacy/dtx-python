@@ -29,6 +29,7 @@ MAX_DUST = 90
 LIFE_S = 0.75
 SPAWN_PER_PX = 0.22  # grains per pixel the cursor travels
 IDLE_SPAWN_PER_S = 7.0  # a faint shimmer even when the mouse rests
+REST_DEG, STRIKE_DEG = 47.0, 33.0  # how the stick lies: at rest, and while pressed
 HIDE_AFTER_S = 2.5  # during play the cursor fades out when still
 
 
@@ -237,7 +238,8 @@ class Pointer:
         down: bool,
         idle_hide: bool = False,
     ) -> None:
-        """Draw the dust, then the sticks with their tips at `pos`."""
+        """Draw the dust, then the drumstick with its tip at `pos`. It swings
+        down while the button is held."""
         for g in self.dust.grains:
             sprite = self._sprite(g.size, g.color, scale)
             sprite.set_alpha(round(255 * g.alpha))
@@ -245,10 +247,11 @@ class Pointer:
         a = self.alpha(now, idle_hide)
         if a <= 0.0:
             return
-        side = max(28, round(76 * scale))
-        sticks = art.asset_surface("sticks", side, side)
-        sticks.set_alpha(round(255 * a))
-        screen.blit(sticks, (pos[0] - round(side * 0.09), pos[1] - round(side * 0.09)))
+        side = max(32, round(120 * scale))
+        stick = art.stick_surface(side, STRIKE_DEG if down else REST_DEG)
+        stick.set_alpha(round(255 * a))
+        tip = [round(side * t / art.STICK_BOX) for t in art.STICK_TIP]
+        screen.blit(stick, (pos[0] - tip[0], pos[1] - tip[1]))
         if down:
             ring = max(6, round(13 * scale))
             pygame.draw.circle(screen, (255, 230, 150), pos, ring, max(1, round(2 * scale)))
