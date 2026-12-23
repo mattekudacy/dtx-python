@@ -43,6 +43,14 @@ def version() -> str:
         return "dev"
 
 
+def default_songs_dir() -> str:
+    """`songs` where the command is run. The installed app is started from an icon,
+    so it has no such place: it uses a folder in the player's home instead."""
+    if getattr(sys, "frozen", False):
+        return str(Path.home() / "DrumFreaks" / "songs")
+    return "songs"
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="drumgame", description="A rhythm game for electronic drums over MIDI."
@@ -72,8 +80,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="for Guitar Pro files: the track number to play (default: the first drum track)",
     )  # fmt: skip
     p.add_argument(
-        "--songs", default="songs", metavar="DIR",
-        help="the folder the menu looks for songs in (default: songs)",
+        "--songs", default=default_songs_dir(), metavar="DIR",
+        help="the folder the menu looks for songs in (default: %(default)s)",
     )  # fmt: skip
     p.add_argument(
         "--import", dest="import_zips", action="append", default=[], metavar="ZIP",

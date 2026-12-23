@@ -43,3 +43,14 @@ def test_the_command_reports_its_version(capsys):
     assert stop.value.code == 0
     assert capsys.readouterr().out.startswith("DrumFreaks ")
     assert main.version() != ""
+
+
+def test_songs_go_beside_the_command_but_in_the_home_folder_for_the_installed_app(monkeypatch):
+    import sys
+
+    from drumgame import main
+
+    assert main.build_parser().parse_args([]).songs == "songs"
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    songs = Path(main.build_parser().parse_args([]).songs)
+    assert songs == Path.home() / "DrumFreaks" / "songs"
