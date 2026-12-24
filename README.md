@@ -1,5 +1,7 @@
 # DrumFreaks
 
+**The easiest way to get the game is the [DrumFreaks website](https://mattekudacy.github.io/drumfreaks-site/).**
+
 (The command, the Python package and the config folders are still called `drumgame`.)
 
 A DTXMania-style rhythm game for electronic drums, in Python. Notes fall down
