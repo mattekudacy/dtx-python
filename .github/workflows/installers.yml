@@ -34,7 +34,8 @@ jobs:
       matrix:
         include:
           - { name: Windows, os: windows-latest, file: DrumFreaks-windows-x64-setup.exe }
-          - { name: macOS (Apple silicon), os: macos-latest, file: DrumFreaks-macos-arm64.dmg }
+          # A named image: jobs asking for macos-latest often found no free machine.
+          - { name: macOS (Apple silicon), os: macos-15, file: DrumFreaks-macos-arm64.dmg }
           - { name: macOS (Intel), os: macos-15-intel, file: DrumFreaks-macos-x64.dmg }
           # The oldest Ubuntu on offer: an AppImage needs a system at least this new.
           - { name: Linux, os: ubuntu-22.04, file: DrumFreaks-linux-x86_64.AppImage }
