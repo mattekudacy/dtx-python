@@ -161,7 +161,7 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
     saved = load_saved()
     if isinstance(saved.get("midi_map"), dict):
         # A learned map describes the whole kit: it replaces the map rather
-        # than being laid over the unverified default one.
+        # than being laid over the default one.
         data["midi_map"] = saved["midi_map"]
     if isinstance(saved.get("audio"), dict) and "offset_ms" in saved["audio"]:
         data["audio"]["offset_ms"] = saved["audio"]["offset_ms"]
