@@ -686,3 +686,7 @@ the code and also the music, voice clips, mascot and artwork in `drumgame/assets
 The bundled fonts, Barlow Semi Condensed and Kanit, are under the SIL Open Font License
 (`drumgame/data/fonts/`). Songs you import or download are not part of the project and
 belong to their own authors.
+
+The installers also contain other people's libraries. Their licenses are in
+`THIRD_PARTY_LICENSES.txt` inside the installed game's `_internal` folder; it is made
+from what each build really contains by `packaging/third_party.py`.

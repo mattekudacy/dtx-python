@@ -1,0 +1,3 @@
+The Microsoft Visual C++ and Universal C runtime libraries are redistributed
+unmodified as Microsoft's license for them permits.
+https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files
