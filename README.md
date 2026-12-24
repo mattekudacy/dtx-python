@@ -578,8 +578,10 @@ for files with nothing on channel 10.
 2. Tag that commit and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
 3. The **Installers** workflow builds all four downloads, starts each one to check it,
    and puts them in a draft release.
-4. Try them, then press **Publish** on the draft. (That also runs `publish.yml`, which
-   uploads to PyPI if trusted publishing is set up there.)
+4. Try them, then press **Publish** on the draft.
+
+PyPI is separate and optional: once a trusted publisher is set up on pypi.org
+(workflow `publish.yml`, environment `pypi`), run **Publish to PyPI** from the Actions tab.
 
 File names carry no version, so `releases/latest/download/<file>` always points to
 the newest one. To test a build without a release, run the workflow from the Actions tab.
