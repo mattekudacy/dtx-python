@@ -7,6 +7,7 @@ certificates shipped in the app, and `--self-check` tests the finished build.
 import os
 import sys
 import traceback
+from pathlib import Path
 
 
 def use_bundled_certificates() -> None:
@@ -29,6 +30,9 @@ def self_check() -> None:
 
     from drumgame import main
 
+    notices = Path(getattr(sys, "_MEIPASS", ".")) / "THIRD_PARTY_LICENSES.txt"
+    if not notices.is_file() or "pygame-ce" not in notices.read_text(encoding="utf-8"):
+        raise RuntimeError("the third-party license notices are missing from the build")
     if check_package.main() != 0:
         raise RuntimeError("data files are missing from the build")
     if main.version() == "dev":

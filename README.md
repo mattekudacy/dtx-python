@@ -1,5 +1,7 @@
 # DrumFreaks
 
+**The easiest way to get the game is the [DrumFreaks website](https://mattekudacy.github.io/drumfreaks-site/).**
+
 (The command, the Python package and the config folders are still called `drumgame`.)
 
 A DTXMania-style rhythm game for electronic drums, in Python. Notes fall down
@@ -578,8 +580,10 @@ for files with nothing on channel 10.
 2. Tag that commit and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
 3. The **Installers** workflow builds all four downloads, starts each one to check it,
    and puts them in a draft release.
-4. Try them, then press **Publish** on the draft. (That also runs `publish.yml`, which
-   uploads to PyPI if trusted publishing is set up there.)
+4. Try them, then press **Publish** on the draft.
+
+PyPI is separate and optional: once a trusted publisher is set up on pypi.org
+(workflow `publish.yml`, environment `pypi`), run **Publish to PyPI** from the Actions tab.
 
 File names carry no version, so `releases/latest/download/<file>` always points to
 the newest one. To test a build without a release, run the workflow from the Actions tab.
@@ -677,3 +681,16 @@ kit (`game/art.py`, `game/chrome.py`, `game/svg.py`, `assets/svg/`).
 
 # Download Songs:
 You can download songs through here: https://docs.google.com/spreadsheets/d/1OVqANm4Ws-tw8BQt-Oe5LZ57mXUdzMoQ6QA7LpXYxU4/edit?gid=923480281#gid=923480281
+
+## License
+
+DrumFreaks is released under the [MIT License](LICENSE), © 2026 Cyrus Mante. That covers
+the code and also the music, voice clips, mascot and artwork in `drumgame/assets/`.
+
+The bundled fonts, Barlow Semi Condensed and Kanit, are under the SIL Open Font License
+(`drumgame/data/fonts/`). Songs you import or download are not part of the project and
+belong to their own authors.
+
+The installers also contain other people's libraries. Their licenses are in
+`THIRD_PARTY_LICENSES.txt` inside the installed game's `_internal` folder; it is made
+from what each build really contains by `packaging/third_party.py`.

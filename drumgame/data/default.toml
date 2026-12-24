@@ -29,12 +29,8 @@ l = "crash_r"
 
 # MIDI note number = lane.
 #
-# !! UNVERIFIED DRAFT !!
-# These Roland TD-17 note numbers are from memory of the factory defaults and
-# have NOT been checked against a real kit or Roland's MIDI Implementation /
-# Data List PDFs. Kits can also be re-assigned per pad on the module. Verify
-# every pad with `drumgame --monitor` (or `aseqdump -p "TD-17"`), or run
-# `drumgame --learn` to record the real notes and replace this map. Set a note to "" in your own config to ignore it.
+# Checked on a Roland TD-17 with factory settings. If a kit is set up differently,
+# run `drumgame --learn`. Set a note to "" in your own config to ignore it.
 [midi_map]
 36 = "kick"
 38 = "snare"      # head

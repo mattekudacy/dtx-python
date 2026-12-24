@@ -9,6 +9,8 @@ from PyInstaller.utils.hooks import collect_data_files, copy_metadata
 ROOT = Path(SPECPATH).parent
 VERSION = version("drumgame")
 ICON = str(ROOT / "build" / "icon.png")
+sys.path.insert(0, str(ROOT / "packaging"))
+import third_party  # noqa: E402
 
 a = Analysis(
     [str(ROOT / "packaging" / "launcher.py")],
@@ -16,13 +18,19 @@ a = Analysis(
     datas=collect_data_files("drumgame") + collect_data_files("certifi") + copy_metadata("drumgame"),
     # mido picks its backend by name at run time, so it is not found by itself
     hiddenimports=["mido.backends.rtmidi", "_cffi_backend"],
-    excludes=["tkinter", "imageio_ffmpeg", "pytest"],
+    excludes=["tkinter", "imageio_ffmpeg", "pytest", "curses", "_curses", "readline"],
+    # LGPL libraries stay as files a player can replace, not packed into the program.
+    module_collection_mode={"pygame": "py", "guitarpro": "py"},
 )
 if sys.platform.startswith("linux"):
     # These must be the player's own: older copies stop newer graphics drivers and
     # sound servers from loading.
-    system = ("libasound.so", "libstdc++.so", "libgcc_s.so")
+    system = ("libasound.so", "libstdc++.so", "libgcc_s.so", "libmvec.so")
     a.binaries = [b for b in a.binaries if not Path(b[0]).name.startswith(system)]
+# Made from what is really in the build; stops it if a license text is missing.
+collected = [*a.pure, *a.scripts, *a.binaries, *a.datas]
+notices = third_party.write(collected, ROOT / "build")
+a.datas += [(third_party.OUTPUT, str(notices), "DATA")]
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
