@@ -125,7 +125,9 @@ jobs:
   release:
     name: Draft release
     needs: build
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    # Runs even when a build failed or got no machine: GitHub often has none free for
+    # Apple silicon. Re-running that job later adds its file to the same release.
+    if: always() && github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -134,10 +136,19 @@ jobs:
         with:
           path: files
           merge-multiple: true
-      - run: cd files && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
-      - name: Create the draft
+      - name: The other three downloads are all there
+        run: |
+          for f in windows-x64-setup.exe macos-x64.dmg linux-x86_64.AppImage; do
+            [ -f "files/DrumFreaks-$f" ] || { echo "::error::no DrumFreaks-$f"; exit 1; }
+          done
+      - run: cd files && sha256sum DrumFreaks-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Create the draft, or add to the release that is there
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --draft --generate-notes --title "DrumFreaks $GITHUB_REF_NAME"
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" \
+              --verify-tag --draft --generate-notes --title "DrumFreaks $GITHUB_REF_NAME"
+          fi
