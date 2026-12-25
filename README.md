@@ -1,6 +1,6 @@
 # DrumFreaks
 
-**The easiest way to get the game is the [DrumFreaks website](https://mattekudacy.github.io/drumfreaks-site/).**
+**The easiest way to get the game is the [DrumFreaks website](https://mattekudacy.github.io/drumfreaks/).**
 
 (The command, the Python package and the config folders are still called `drumgame`.)
 

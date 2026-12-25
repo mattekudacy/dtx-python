@@ -40,7 +40,7 @@ installer = ["pyinstaller>=6.11", "certifi", "pillow>=10"]
 dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "mypy>=1.10"]
 
 [project.urls]
-Homepage = "https://mattekudacy.github.io/drumfreaks-site/"
+Homepage = "https://mattekudacy.github.io/drumfreaks/"
 Source = "https://github.com/mattekudacy/dtx-python"
 Issues = "https://github.com/mattekudacy/dtx-python/issues"
 
