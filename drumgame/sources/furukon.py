@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 import urllib.request
 import zipfile
 from collections.abc import Callable
@@ -427,19 +428,26 @@ def install(
     if result is None:
         result = _install_whole(song, songs_dir, progress, cancelled, opener, video)
     names = [f.name for f in result.folders] + result.skipped
-    record = load_record(record_dir)
-    record["songs"][song.drive_id] = names
-    save_record(record, record_dir)
+    with _record_lock:  # nobody else's change may slip in between
+        record = load_record(record_dir)
+        record["songs"][song.drive_id] = names
+        save_record(record, record_dir)
     return result
 
 
 # -- what has been downloaded -------------------------------------------------
 
 
+# The download thread and the screen both use the record file.
+_record_lock = threading.RLock()
+
+
 def load_record(folder: Path | None = None) -> dict:
     """{"agreed": bool, "songs": {drive id: [folder names]}}."""
     try:
-        data = json.loads(((folder or default_dir()) / "downloads.json").read_text("utf-8"))
+        with _record_lock:
+            text = ((folder or default_dir()) / "downloads.json").read_text("utf-8")
+        data = json.loads(text)
     except (OSError, ValueError):
         data = {}
     data = data if isinstance(data, dict) else {}
@@ -449,11 +457,17 @@ def load_record(folder: Path | None = None) -> dict:
 
 def save_record(record: dict, folder: Path | None = None) -> None:
     folder = folder or default_dir()
+    # Written beside the old file, then swapped in: a crash or a full disk
+    # half way through leaves the old record as it was.
+    part = folder / "downloads.json.part"
     try:
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / "downloads.json").write_text(json.dumps(record, indent=1) + "\n", "utf-8")
-    except OSError:
-        pass  # forgetting what was downloaded is not worth an error
+        with _record_lock:
+            folder.mkdir(parents=True, exist_ok=True)
+            part.write_text(json.dumps(record, indent=1) + "\n", "utf-8")
+            os.replace(part, folder / "downloads.json")
+    except OSError:  # forgetting what was downloaded is not worth an error
+        with contextlib.suppress(OSError):
+            part.unlink()
 
 
 def installed(song: Song, songs_dir: str | Path, record: dict) -> bool:

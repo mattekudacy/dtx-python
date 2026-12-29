@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import threading
 import zipfile
 
 import pytest
@@ -172,6 +173,36 @@ def test_cancelling_stops_and_cleans_up(tmp_path):
 def test_a_damaged_record_is_treated_as_empty(tmp_path):
     (tmp_path / "downloads.json").write_text("[1, 2")
     assert furukon.load_record(tmp_path) == {"agreed": False, "songs": {}}
+
+
+def test_reading_the_record_while_it_is_saved_never_comes_back_empty(tmp_path):
+    record = {"agreed": True, "songs": {f"ID_{i}": ["a song"] for i in range(200)}}
+    furukon.save_record(record, tmp_path)
+    stop = threading.Event()
+
+    def keep_saving() -> None:
+        while not stop.is_set():
+            furukon.save_record(record, tmp_path)
+
+    writer = threading.Thread(target=keep_saving)
+    writer.start()
+    try:
+        assert all(furukon.load_record(tmp_path)["agreed"] for _ in range(2000))
+    finally:
+        stop.set()
+        writer.join()
+
+
+def test_a_save_that_fails_leaves_the_old_record(tmp_path, monkeypatch):
+    furukon.save_record({"agreed": True, "songs": {}}, tmp_path)
+
+    def disk_full(*args: object) -> None:
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(furukon.os, "replace", disk_full)
+    furukon.save_record({"agreed": False, "songs": {}}, tmp_path)
+    assert furukon.load_record(tmp_path)["agreed"]
+    assert [p.name for p in tmp_path.iterdir()] == ["downloads.json"]  # nothing left over
 
 
 # -- what real packs from the site needed -------------------------------------
