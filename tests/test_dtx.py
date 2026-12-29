@@ -67,11 +67,19 @@ def test_undefined_extended_tempo_warns(tmp_path):
 
 
 def test_measure_length_changes_the_signature_and_shifts_later_measures(tmp_path):
-    body = "#BPM: 120\n#00002: 0.75\n#00102: 0.875\n#00013: 01\n#00113: 01\n#00213: 01\n"
+    body = "#BPM: 120\n#00002: 0.75\n#00102: 0.875\n#00202: 1\n#00013: 01\n#00113: 01\n#00213: 01\n"
     r = import_dtx(dtx(tmp_path, body))
     sigs = [(s.tick, s.numerator, s.denominator) for s in r.chart.time_signatures]
     assert sigs == [(0, 3, 4), (3 * RES, 7, 8), (3 * RES + 7 * RES // 2, 4, 4)]
     assert [t for t, _ in notes(r)] == [0, 3 * RES, 3 * RES + 7 * RES // 2]
+
+
+def test_a_measure_length_holds_until_it_is_changed(tmp_path):
+    body = "#BPM: 120\n#00102: 0.5\n#00013: 01\n#00113: 01\n#00213: 01\n#00313: 01\n"
+    r = import_dtx(dtx(tmp_path, body))
+    assert [t for t, _ in notes(r)] == [0, BAR, BAR + BAR // 2, 2 * BAR]
+    sigs = [(s.tick, s.numerator, s.denominator) for s in r.chart.time_signatures]
+    assert sigs == [(0, 4, 4), (BAR, 2, 4)]
 
 
 def test_notes_are_in_the_right_place_in_seconds(tmp_path):
