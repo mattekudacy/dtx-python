@@ -161,6 +161,7 @@ def test_screen_adjusts_values_and_returns_the_changes(screen_env):
     s = build()
     press(pg.K_RIGHT, pg.K_RIGHT, pg.K_RIGHT)  # offset +3
     press(pg.K_RIGHT, mod=pg.KMOD_SHIFT)  # +10 more
+    press(pg.K_DOWN, pg.K_LEFT)  # visual offset -1
     press(pg.K_DOWN, pg.K_LEFT)  # scroll 1.4
     press(pg.K_DOWN, pg.K_RETURN)  # layout: Enter steps it
     press(pg.K_DOWN, pg.K_SPACE)  # reduce motion on
@@ -168,7 +169,12 @@ def test_screen_adjusts_values_and_returns_the_changes(screen_env):
     changes = s.run(max_seconds=5)
     assert changes == {
         "audio": {"offset_ms": 13},
-        "video": {"scroll_seconds": 1.4, "layout": "compact", "reduce_motion": True},
+        "video": {
+            "visual_offset_ms": -1,
+            "scroll_seconds": 1.4,
+            "layout": "compact",
+            "reduce_motion": True,
+        },
     }
     assert pg.key.get_repeat() == (0, 0)
 

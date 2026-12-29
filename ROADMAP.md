@@ -34,7 +34,7 @@ tests, tick it off here. IDs are stable, so "do B2" always means the same thing.
 - [x] **B4** Hit sounds for keyboard players (synthesised drum sounds, one per lane), and volumes for music, click and hits
 - [x] **B5** In-game settings screen (offset, layout, scroll speed, volumes, key map), reached from M5
 - [x] **B6** MIDI learn: hit a pad to assign it (`--learn`)
-- [ ] **B7** Separate visual and audio offsets in calibration
+- [x] **B7** Separate visual and audio offsets in calibration
 
 ## M. Menus and look
 

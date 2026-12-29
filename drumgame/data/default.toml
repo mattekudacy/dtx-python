@@ -67,7 +67,8 @@ sample_rate = 44100
 # it only delays the sound, and that is compensated. Too small a buffer
 # crackles, because the audio callback has to win the interpreter lock.
 buffer = 1024
-# Global calibration offset. Positive = judge and draw everything later.
+# Audio offset. Positive = your hits count as later, and notes are drawn earlier
+# to match. For a screen that lags, set video.visual_offset_ms instead.
 # `drumgame --calibrate` measures and saves this for you.
 offset_ms = 0
 metronome = true
@@ -95,6 +96,10 @@ fullscreen = false
 # notes bigger (useful from behind a kit) until the layout runs out of room.
 ui_scale = 1.0
 fps = 120
+# Draws notes (and the song's video) this much earlier, for a screen that lags
+# behind the sound. Negative draws them later. Judging is not affected.
+# `drumgame --calibrate` can measure it.
+visual_offset_ms = 0
 # Seconds a note takes to fall from the top of the highway to the hit line.
 scroll_seconds = 1.5
 # A song's video while you play: "background" (behind the lanes), "window" (small,

@@ -2,6 +2,9 @@
 
 It runs its own clock with the offset forced to 0, so the result is the
 absolute `audio.offset_ms` to use, not a correction on top of the current one.
+
+After that an optional second pass measures the screen: the same beat, silent,
+as notes falling to a line. How late those are hit is `video.visual_offset_ms`.
 """
 
 from __future__ import annotations
@@ -73,6 +76,9 @@ class CalibrateScreen(Screen):
         self.hit_times: list[float] = []
         self.result: Calibration | None = None
         self.accepted = False
+        self.measuring_screen = False  # the silent second pass
+        self.sound_result: Calibration | None = None  # kept while it runs
+        self.visual_offset_ms: int | None = None  # set when that pass is saved
         super().__init__(screen, config)
 
     # -- running -------------------------------------------------------------
@@ -86,12 +92,16 @@ class CalibrateScreen(Screen):
         self.hit_times.clear()
         self.result = None
         if self.audio is not None:
-            self.audio.play()
+            if self.measuring_screen:
+                self.audio.stop()
+            else:
+                self.audio.play()
         self.clock.start(-self.lead_in)
 
     def run(self, max_seconds: float | None = None) -> tuple[Calibration | None, bool]:
-        """Run until the player leaves. Returns the result (None if the run
-        never finished) and whether they chose to keep it."""
+        """Run until the player leaves. Returns the sound result (None if that
+        pass never finished) and whether they chose to keep it. The screen
+        pass, if saved, is in `visual_offset_ms`."""
         frame_clock = pygame.time.Clock()
         started = time.perf_counter()
         self.start()
@@ -106,8 +116,10 @@ class CalibrateScreen(Screen):
                     running = False
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN:
                     if self.result is not None and self.result.reliable:
-                        self.accepted = True
+                        self._keep()
                         running = False
+                elif event.type == pygame.KEYDOWN and event.key == pygame.K_v:
+                    self.measure_screen()
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_r:
                     self.start()
                 elif event.type == pygame.MOUSEBUTTONDOWN and (
@@ -117,7 +129,7 @@ class CalibrateScreen(Screen):
                 else:
                     self.keyboard.handle_event(event)
 
-            if self.audio is not None:
+            if self.audio is not None and not self.measuring_screen:
                 for song_time, perf_time in self.audio.drain_observations():
                     self.clock.observe(song_time, perf_time)
             now = self.clock.now()
@@ -132,7 +144,24 @@ class CalibrateScreen(Screen):
                 running = False
         if self.audio is not None:
             self.audio.stop()
-        return self.result, self.accepted
+        return self.sound_result or self.result, self.accepted
+
+    def measure_screen(self) -> None:
+        """Keep the sound result and go on to the silent pass."""
+        if self.measuring_screen or self.result is None or not self.result.reliable:
+            return
+        self._keep()
+        self.sound_result = self.result
+        self.measuring_screen = True
+        self.start()
+
+    def _keep(self) -> None:
+        """Accept the finished pass."""
+        assert self.result is not None
+        if self.measuring_screen:
+            self.visual_offset_ms = round(self.result.median_ms)  # late hits: draw earlier
+        else:
+            self.accepted = True
 
     def _drain_hits(self, finished: bool) -> None:
         while True:
@@ -159,11 +188,14 @@ class CalibrateScreen(Screen):
         self.backdrop = theme.Backdrop(self.screen.get_size(), calm=True)
 
     def _hints(self) -> str:
+        leave = "Esc keep the sound result only" if self.measuring_screen else None
         if self.result is None:
-            return "R restart    Esc quit without saving"
-        if self.result.reliable:
-            return "Enter save    R try again    Esc quit without saving"
-        return "R try again    Esc quit"
+            return f"R restart    {leave or 'Esc quit without saving'}"
+        if not self.result.reliable:
+            return f"R try again    {leave or 'Esc quit'}"
+        if self.measuring_screen:
+            return f"Enter save    R try again    {leave}"
+        return "Enter save    V save, then check the screen    R try again    Esc quit"
 
     def draw(self, now: float) -> None:
         screen, text, px = self.screen, self.text, self.text.px
@@ -174,8 +206,10 @@ class CalibrateScreen(Screen):
                                              (self.midi_status, self.midi_connected),
                                              always=True)  # fmt: skip
         self.zones.add(plate, "back")
-        words = text.fit("Hit any pad on every click. Stay with the sound.", ui.BODY,
-                         content.width - px(80))  # fmt: skip
+        ask = "Hit any pad on every click. Stay with the sound."
+        if self.measuring_screen:
+            ask = "No sound now. Hit any pad as each note reaches the line."
+        words = text.fit(ask, ui.BODY, content.width - px(80))
         tip = pygame.Rect(0, content.top, text.width(words, ui.BODY) + px(60), px(48))
         tip.centerx = w // 2
         art.plate(screen, tip, text.scale, alpha=0.9)
@@ -184,7 +218,10 @@ class CalibrateScreen(Screen):
         below = px(150)  # the reading under the disc
         d = max(px(120), min(px(250), content.bottom - tip.bottom - below - px(24)))
         center = (w // 2, tip.bottom + px(14) + d // 2)
-        self._draw_pulse(now, center, d)
+        if not self.measuring_screen:
+            self._draw_pulse(now, center, d)
+        elif self.result is None:
+            self._draw_fall(now, center, d)
         panel = pygame.Rect(0, center[1] + d // 2 + px(12), min(px(720), content.width), px(118))
         panel.centerx = w // 2
         panel.bottom = min(panel.bottom, content.bottom)
@@ -194,7 +231,7 @@ class CalibrateScreen(Screen):
         else:
             self._draw_result(self.result, center, inner)
         warning = ""
-        if self.audio is None:
+        if self.audio is None and not self.measuring_screen:
             warning = "No audio device found: there is no click to follow"
         elif not self.midi_connected:
             warning = "Keyboard hits are timed once per frame: calibrate on the kit"
@@ -219,12 +256,32 @@ class CalibrateScreen(Screen):
         pygame.draw.circle(self.screen, art.shade(theme.CYAN, -0.3), center, head,
                            max(1, self.text.px(3)))  # fmt: skip
 
+    def _draw_fall(self, now: float, center: tuple[int, int], d: int) -> None:
+        """Notes falling to a line, at the speed they fall in a song."""
+        px = self.text.px
+        lane = pygame.Rect(0, 0, px(220), d)
+        lane.center = center
+        pygame.draw.rect(self.screen, ui.LANE_BASE, lane)
+        line = lane.bottom - px(36)
+        pygame.draw.rect(self.screen, ui.HIT_LINE, (lane.left, line - px(2), lane.width, px(5)))
+        speed = (line - lane.top) / self.config.scroll_seconds  # pixels per second
+        clip = self.screen.get_clip()
+        self.screen.set_clip(lane)
+        for t in self.click_times:
+            note = pygame.Rect(0, 0, lane.width - px(24), px(14))
+            note.center = (lane.centerx, round(line - (t - now) * speed))
+            if note.colliderect(lane):
+                pygame.draw.rect(self.screen, theme.CYAN, note, border_radius=px(4))
+        self.screen.set_clip(clip)
+
     def _big(self, words: str, center: tuple[int, int], size: int) -> None:
         ui.fancy(self.text, self.screen, words, size, (center[0], center[1] + self.text.px(4)),
                  anchor="center", tabular=True)  # fmt: skip
 
     def _draw_progress(self, now: float, center: tuple[int, int], inner: pygame.Rect) -> None:
         screen, text, px = self.screen, self.text, self.text.px
+        if self.measuring_screen:
+            center = (center[0] + px(250), center[1])
         if now < 0:
             counted = sum(1 for t in self.count_in if t <= now + 0.02)
             if counted:
@@ -254,8 +311,12 @@ class CalibrateScreen(Screen):
         cx = inner.centerx
         if r.reliable:
             sign = "+" if r.offset_ms > 0 else ""
-            self._big(f"{sign}{r.offset_ms}", center, ui.VALUE + 12)
-            text.draw(screen, "ms  suggested offset", ui.BODY, (cx, inner.top + px(8)), ui.TEXT,
+            value = f"{sign}{r.offset_ms}"
+            label = "ms  suggested offset"
+            if self.measuring_screen:
+                value, label = f"{round(r.median_ms):+d}", "ms  suggested visual offset"
+            self._big(value, center, ui.VALUE + 12)
+            text.draw(screen, label, ui.BODY, (cx, inner.top + px(8)), ui.TEXT,
                       "midtop")  # fmt: skip
             side = "late" if r.median_ms > 0 else "early"
             if abs(r.median_ms) < 5:

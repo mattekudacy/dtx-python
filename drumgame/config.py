@@ -67,6 +67,7 @@ class Config:
     drum_kit: str = "song"
     song_video: str = "background"
     video_brightness: int = 55  # percent; behind the lanes only
+    visual_offset_s: float = 0.0  # positive draws earlier; judging is not affected
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Config:
@@ -141,6 +142,7 @@ class Config:
             drum_kit=drum_kit,
             song_video=song_video,
             video_brightness=brightness,
+            visual_offset_s=float(video.get("visual_offset_ms", 0)) / 1000,
         )
 
 
@@ -198,6 +200,13 @@ def _apply_saved_settings(data: dict[str, Any], saved: dict[str, Any]) -> None:
         low, high = VIDEO_BRIGHTNESS
         if isinstance(bright, int) and not isinstance(bright, bool) and low <= bright <= high:
             data["video"]["video_brightness"] = bright
+        visual = video.get("visual_offset_ms")
+        if (
+            isinstance(visual, (int, float))
+            and not isinstance(visual, bool)
+            and -500 <= visual <= 500
+        ):
+            data["video"]["visual_offset_ms"] = visual
         layout = video.get("layout")
         if layout in LAYOUTS:
             if layout != data["video"]["layout"]:

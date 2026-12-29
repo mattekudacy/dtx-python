@@ -19,7 +19,7 @@ ROW_GAP = 6
 ROW_W = 720
 SLIDE = 18  # how far the chosen row moves in
 ROWS = (
-    "offset", "scroll", "layout", "motion", "video", "bright", "diag",
+    "offset", "visual", "scroll", "layout", "motion", "video", "bright", "diag",
     "music", "click", "hits", "hitmode", "kit", "menu", "keys",
 )  # fmt: skip
 VOLUME_ROWS = {
@@ -30,6 +30,7 @@ VOLUME_ROWS = {
 }
 LABELS = {
     "offset": "Audio offset",
+    "visual": "Visual offset",
     "scroll": "Scroll speed",
     "layout": "Lane layout",
     "motion": "Reduce motion",
@@ -45,8 +46,10 @@ LABELS = {
     "keys": "Keyboard keys",
 }
 HELP = {
-    "offset": "Positive judges and draws everything later. Calibrate measures this for you; "
-    "nudge it here by ear. Hold Shift for steps of 10.",
+    "offset": "For sound delay. Positive counts your hits as later, and draws the notes "
+    "earlier to match. Calibrate measures it. Hold Shift for steps of 10.",
+    "visual": "For a screen that lags behind the sound. Positive draws the notes earlier; "
+    "judging is not affected. Calibrate can measure it. Hold Shift for steps of 10.",
     "scroll": "Seconds a note takes to fall to the hit line. Lower is faster. "
     "Hold Shift for bigger steps.",
     "layout": "Full shows all ten lanes. Compact folds them into six.",
@@ -102,6 +105,8 @@ class SettingsScreen(Screen):
         self.sounds.move()
         if name == "offset":
             self.values.step_offset(direction, big)
+        elif name == "visual":
+            self.values.step_visual_offset(direction, big)
         elif name == "scroll":
             self.values.step_scroll(direction, big)
         elif name == "layout":
@@ -281,6 +286,7 @@ class SettingsScreen(Screen):
         v = self.values
         return {
             "offset": f"{v.offset_ms:+d} ms",
+            "visual": f"{v.visual_offset_ms:+d} ms",
             "scroll": f"{v.scroll_seconds:.1f} s",
             "layout": v.layout.title(),
             "motion": "On" if v.reduce_motion else "Off",
@@ -339,7 +345,7 @@ class SettingsScreen(Screen):
 
     def _draw_rows(self, area: pygame.Rect, now: float) -> None:
         screen, text, px = self.screen, self.text, self.px
-        # Fourteen rows have to fit: shrink them (and their text) on a short window.
+        # Fifteen rows have to fit: shrink them (and their text) on a short window.
         step = min(px(ROW_H + ROW_GAP), area.height // len(ROWS))
         row_h = max(px(26), step - px(6))
         size = ui.BODY if row_h >= px(40) else ui.CAPTION + 2

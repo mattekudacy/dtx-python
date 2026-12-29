@@ -449,10 +449,17 @@ you play with: keyboard hits are only timed once per frame. The result is the
 absolute offset, not a change on top of the current one. If it is far from 0
 (say over 100 ms), look at the audio setup before trusting it.
 
+**A screen that lags** (a TV, some monitors) needs its own number. On the result,
+press V instead of Enter: the sound offset is saved and a second, silent pass
+starts, where you hit each falling note as it reaches the line. That sets
+`video.visual_offset_ms`, which moves only what is drawn (notes, count-in and
+song video), never the judging. Positive draws earlier. You can also nudge it in
+Setup > Settings.
+
 ## Configuration
 
 **Setup > Settings** in the menu changes the common ones without editing a file:
-audio offset (Shift for steps of 10), scroll speed, lane layout, reduced motion, and
+audio and visual offsets (Shift for steps of 10), scroll speed, lane layout, reduced motion, and
 which keyboard key plays each lane (Enter on a lane, then press the key; Backspace
 unbinds; the keys the game itself uses are refused). Esc saves and goes back. These
 go in `saved.json` and win over `config.toml`; **Reset saved settings** removes them.
