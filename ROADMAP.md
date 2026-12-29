@@ -75,6 +75,7 @@ warm-ups into Training), M4 and M5 filled in as their parts exist, M6, M8.
 - [ ] **C2** Dynamics scoring: judge ghost notes and accents from MIDI velocity (**kit**)
 - [ ] **C3** Hi-hat pedal position (CC) for open and closed (**kit**)
 - [ ] **C4** Loopback test that separates audio delay from input delay (**kit**)
+- [ ] **C5** Cymbal chokes: grabbing a cymbal cuts its sound short; charts can ask for one (**kit**)
 
 ## D. Big swings
 
@@ -83,6 +84,12 @@ warm-ups into Training), M4 and M5 filled in as their parts exist, M6, M8.
 - [x] **D3** Export to MIDI and DTX
 - [x] **D4** Tempo and beat detection for audio with no chart
 - [x] **D5** Chart editor
+
+## E. Practice
+
+- [ ] **E1** Offer the suggested offset on the results screen: when a run is consistently early or late, one key applies the correction
+- [ ] **E2** More drills, grouped (rudiments, grooves, fills, kick patterns), well beyond the current seven warm-ups
+- [ ] **E3** Today's practice: a short set picked from your weak spots and the drills, played one after another
 
 ## Notes
 
