@@ -114,6 +114,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--save-chart", metavar="OUT.json", help="write the loaded chart as JSON and exit"
     )
+    p.add_argument(
+        "--export",
+        metavar="OUT",
+        help="write the loaded chart as .mid, .dtx or .json (by the name) and exit",
+    )
     return p
 
 
@@ -158,6 +163,24 @@ def load_chart(path: str | None, track: int | None = None) -> Chart:
         print(dtx.summary(), file=sys.stderr)
         return dtx.chart
     return Chart.load(path)
+
+
+def export(chart: Chart, source: str | None, out: str) -> int:
+    """`--export`: write the chart in another format, never over the one read."""
+    from drumgame.chart.exporters import export_chart
+
+    if source and Path(out).exists() and Path(out).samefile(source):
+        print(f"not writing over the chart being read: {out}", file=sys.stderr)
+        return 2
+    try:
+        warnings = export_chart(chart, out)
+    except (OSError, ValueError) as exc:
+        print(f"could not export: {exc}", file=sys.stderr)
+        return 2
+    for warning in warnings:
+        print(f"warning: {warning}", file=sys.stderr)
+    print(f"wrote {out} ({len(chart.notes)} notes)")
+    return 0
 
 
 def open_audio(config: Config):
@@ -900,7 +923,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.calibrate:
         return calibrate(config, args)
 
-    if args.chart is None and not args.save_chart:
+    if args.chart is None and not args.save_chart and not args.export:
         return menu(config, args)
 
     try:
@@ -912,6 +935,8 @@ def main(argv: list[str] | None = None) -> int:
         chart.save(args.save_chart)
         print(f"wrote {args.save_chart} ({len(chart.notes)} notes)")
         return 0
+    if args.export:
+        return export(chart, args.chart, args.export)
     return play(config, args, chart, args.chart)
 
 

@@ -598,6 +598,20 @@ The MIDI importer reads channel 10 using the General MIDI drum map, keeps the
 file's own tick resolution, and prints a warning for notes it cannot map or
 for files with nothing on channel 10.
 
+## Exporting a chart
+
+```bash
+drumgame song.gp5 --export song.dtx    # for DTXMania
+drumgame song.dtx --export song.mid    # for a sequencer or notation program
+```
+
+The name picks the format: `.mid`, `.dtx` or `.json`. Audio, video and pictures are
+not copied: a `.dtx` names them, so put it in the same folder as the originals or
+copy them across (you are told which are missing). MIDI holds notes, tempo, time
+signatures and section names. DTX has no ghost notes or section names, and the game
+does not keep the difference between an open and a closed hi-hat, so every hi-hat
+note is written as closed.
+
 ## Making a release
 
 1. Set `version` in `pyproject.toml` and merge it.
