@@ -97,6 +97,13 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="measure latency against a click (and optionally the screen) and offer to save it",
     )
+    p.add_argument(
+        "--record",
+        action="store_true",
+        help="record a chart by playing, saved in the songs folder",
+    )
+    p.add_argument("--backing", metavar="FILE", help="with --record: audio to play along to")
+    p.add_argument("--bpm", type=int, default=100, metavar="N", help="with --record: the tempo")
     p.add_argument("--list-ports", action="store_true", help="list MIDI input ports and exit")
     p.add_argument(
         "--monitor", action="store_true", help="print incoming MIDI hits (no game window)"
@@ -511,6 +518,48 @@ def play(config: Config, args, chart: Chart, chart_path: str | None = None) -> i
     return 0
 
 
+def run_record(
+    session: Session, root: Path, backing: Path | None = None, bpm: int = 100
+) -> Path | None:
+    """The recording screen. Returns the chart that was saved, if one was."""
+    from drumgame.game.screens.record import RecordScreen
+
+    music = None
+    if backing is not None and session.audio is not None:
+        from drumgame.game.audio import load_music
+
+        print(f"loading {backing.name} ...", flush=True)
+        music = load_music(backing, session.config.sample_rate)
+    session.caption(f"{brand.TITLE} - record")
+    screen = RecordScreen(
+        session.surface, session.config, session.hits, session.keyboard, session.status,
+        session.connected, root, session.audio, backing, music, bpm,
+    )  # fmt: skip
+    screen.sounds = session.sounds
+    saved_to = screen.run()
+    if screen.quit_requested:
+        session.quit_requested = True
+    return saved_to
+
+
+def record(config: Config, args) -> int:
+    """`--record`: record one chart, then leave."""
+    backing = Path(args.backing) if args.backing else None
+    if backing is not None and not backing.is_file():
+        print(f"no such audio file: {backing}", file=sys.stderr)
+        return 2
+    session = Session(config, args, f"{brand.TITLE} - record")
+    try:
+        saved_to = run_record(session, Path(args.songs), backing, args.bpm)
+    except Exception as exc:  # miniaudio raises its own error types for a bad file
+        print(f"could not record: {exc}", file=sys.stderr)
+        return 2
+    finally:
+        session.close()
+    print(f"saved {saved_to}" if saved_to else "nothing saved")
+    return 0
+
+
 def status_of(session: Session):
     """What the menu's status strip shows right now."""
     from drumgame import saved
@@ -827,6 +876,13 @@ def menu(config: Config, args) -> int:
                     state["songs"] = None  # rescan: there may be new songs
                 if session.quit_requested:
                     break
+            elif item.action == "record":
+                saved_to = run_record(session, root)
+                if session.quit_requested:
+                    break
+                if saved_to is not None:
+                    state["songs"] = None  # scan again, so that it is listed
+                    message = f"Saved {saved_to.stem}. Press Play to find it."
             elif item.action == "calibrate":
                 message = run_calibration(session)
             elif item.action == "learn":
@@ -922,6 +978,8 @@ def main(argv: list[str] | None = None) -> int:
         return learn(config, args)
     if args.calibrate:
         return calibrate(config, args)
+    if args.record:
+        return record(config, args)
 
     if args.chart is None and not args.save_chart and not args.export:
         return menu(config, args)
