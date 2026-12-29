@@ -46,8 +46,19 @@ class Take:
     velocity: int
 
 
+def audio_start(first_beat_s: float, bpm: float) -> float:
+    """When to start the backing track so that its bar beginning `first_beat_s`
+    into the file falls on a bar of the chart. Under one bar, never negative."""
+    return -first_beat_s % (BEATS_PER_BAR * 60.0 / bpm)
+
+
 def to_chart(
-    takes: list[Take], title: str, bpm: float, steps_per_beat: int, audio: str | None = None
+    takes: list[Take],
+    title: str,
+    bpm: float,
+    steps_per_beat: int,
+    audio: str | None = None,
+    audio_start_s: float = 0.0,
 ) -> Chart:
     """The chart of what was played. Two hits of a lane on one grid step are one
     note, a full one if either was."""
@@ -64,7 +75,7 @@ def to_chart(
         tempos=[TempoEvent(0, float(bpm))],
         time_signatures=[TimeSigEvent(0, BEATS_PER_BAR, 4)],
         notes=[Note(tick, lane, ghost) for (tick, lane), ghost in sorted(found.items())],
-        audio=AudioRef(audio) if audio else None,
+        audio=AudioRef(audio, round(audio_start_s * 1000, 3)) if audio else None,
     )
 
 
@@ -75,6 +86,7 @@ def save(
     steps_per_beat: int,
     backing: Path | None = None,
     when: datetime | None = None,
+    audio_start_s: float = 0.0,
 ) -> Path:
     """Write the chart (and a copy of the backing track) under the songs folder,
     never over an earlier recording. Returns the chart's path."""
@@ -90,5 +102,5 @@ def save(
         audio = f"{name}{backing.suffix.lower()}"
         (folder / audio).write_bytes(backing.read_bytes())
     path = folder / f"{name}.json"
-    to_chart(takes, name, bpm, steps_per_beat, audio).save(path)
+    to_chart(takes, name, bpm, steps_per_beat, audio, audio_start_s).save(path)
     return path

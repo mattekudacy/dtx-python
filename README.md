@@ -606,14 +606,20 @@ the count of four. Enter stops; Enter again saves. The chart lands in
 `Recordings/` in your songs folder and appears in the song list. Soft hits are
 saved as ghost notes. Charts are in 4/4 at one tempo.
 
-To play along to a song, start it from the command line with the song's tempo:
+To play along to a song, start it from the command line:
 
 ```bash
-drumgame --record --backing song.mp3 --bpm 96
+drumgame --record --backing song.mp3
 ```
 
-The audio is copied beside the chart. Its first beat is taken to be at the very
-start of the file, so trim any silence first.
+The game listens for the tempo and for where the first bar starts, and lines the
+song up with the count-in. The audio is copied beside the chart.
+
+`drumgame --detect-tempo song.mp3` prints what it hears without recording. It
+assumes one steady tempo. It can be out by half or double (a 208 BPM song reads as
+104), and the first beat of the bar is the shakiest guess (it may pick beat 3). Correct either with
+`--bpm` and `--first-beat`. With `--bpm` and no `--first-beat`, the first bar is
+taken to be at the very start of the file.
 
 ## Exporting a chart
 

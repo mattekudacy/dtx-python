@@ -103,7 +103,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="record a chart by playing, saved in the songs folder",
     )
     p.add_argument("--backing", metavar="FILE", help="with --record: audio to play along to")
-    p.add_argument("--bpm", type=int, default=100, metavar="N", help="with --record: the tempo")
+    p.add_argument(
+        "--bpm", type=float, metavar="N",
+        help="with --record: the tempo (default: heard in the backing track, else 100)",
+    )  # fmt: skip
+    p.add_argument(
+        "--first-beat", type=float, metavar="SECONDS",
+        help="with --record --backing: where the first bar starts in the audio",
+    )  # fmt: skip
+    p.add_argument(
+        "--detect-tempo", metavar="FILE", help="print the tempo and first bar of an audio file"
+    )
     p.add_argument("--list-ports", action="store_true", help="list MIDI input ports and exit")
     p.add_argument(
         "--monitor", action="store_true", help="print incoming MIDI hits (no game window)"
@@ -518,8 +528,34 @@ def play(config: Config, args, chart: Chart, chart_path: str | None = None) -> i
     return 0
 
 
+def detect_tempo(path: Path, rate: int):
+    """The tempo heard in an audio file. Raises for one that cannot be read or
+    has no beat to hear."""
+    from drumgame.game.audio import load_music
+    from drumgame.tempo import detect
+
+    return detect(load_music(path, rate), rate)
+
+
+def report_tempo(config: Config, path: str) -> int:
+    """`--detect-tempo`."""
+    try:
+        found = detect_tempo(Path(path), config.sample_rate)
+    except Exception as exc:  # miniaudio raises its own error types
+        print(f"could not find a tempo in {path}: {exc}", file=sys.stderr)
+        return 2
+    print(f"tempo      {found.bpm:g} BPM (could be {found.bpm / 2:g} or {found.bpm * 2:g})")
+    print(f"first bar  {found.first_beat_s:.3f} s into the audio")
+    print(f"how much repeats at this tempo: {found.confidence:.0%}")
+    return 0
+
+
 def run_record(
-    session: Session, root: Path, backing: Path | None = None, bpm: int = 100
+    session: Session,
+    root: Path,
+    backing: Path | None = None,
+    bpm: float | None = None,
+    first_beat: float | None = None,
 ) -> Path | None:
     """The recording screen. Returns the chart that was saved, if one was."""
     from drumgame.game.screens.record import RecordScreen
@@ -530,10 +566,20 @@ def run_record(
 
         print(f"loading {backing.name} ...", flush=True)
         music = load_music(backing, session.config.sample_rate)
+    if backing is not None and bpm is None:
+        print("listening for the tempo ...", flush=True)
+        try:
+            found = detect_tempo(backing, session.config.sample_rate)
+        except ValueError as exc:
+            print(f"could not hear a tempo: {exc}", file=sys.stderr)
+        else:
+            bpm = found.bpm
+            first_beat = found.first_beat_s if first_beat is None else first_beat
+            print(f"{found.bpm:g} BPM, first bar at {found.first_beat_s:.3f} s")
     session.caption(f"{brand.TITLE} - record")
     screen = RecordScreen(
         session.surface, session.config, session.hits, session.keyboard, session.status,
-        session.connected, root, session.audio, backing, music, bpm,
+        session.connected, root, session.audio, backing, music, bpm or 100, first_beat,
     )  # fmt: skip
     screen.sounds = session.sounds
     saved_to = screen.run()
@@ -550,7 +596,7 @@ def record(config: Config, args) -> int:
         return 2
     session = Session(config, args, f"{brand.TITLE} - record")
     try:
-        saved_to = run_record(session, Path(args.songs), backing, args.bpm)
+        saved_to = run_record(session, Path(args.songs), backing, args.bpm, args.first_beat)
     except Exception as exc:  # miniaudio raises its own error types for a bad file
         print(f"could not record: {exc}", file=sys.stderr)
         return 2
@@ -980,6 +1026,8 @@ def main(argv: list[str] | None = None) -> int:
         return calibrate(config, args)
     if args.record:
         return record(config, args)
+    if args.detect_tempo:
+        return report_tempo(config, args.detect_tempo)
 
     if args.chart is None and not args.save_chart and not args.export:
         return menu(config, args)
