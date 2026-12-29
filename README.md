@@ -598,6 +598,23 @@ The MIDI importer reads channel 10 using the General MIDI drum map, keeps the
 file's own tick resolution, and prints a warning for notes it cannot map or
 for files with nothing on channel 10.
 
+## Recording a chart
+
+**Setup > Record a chart**: set the tempo, how hits snap to the grid (1/8 to 1/32,
+triplets, or off) and whether you want the click, then press Enter and play after
+the count of four. Enter stops; Enter again saves. The chart lands in
+`Recordings/` in your songs folder and appears in the song list. Soft hits are
+saved as ghost notes. Charts are in 4/4 at one tempo.
+
+To play along to a song, start it from the command line with the song's tempo:
+
+```bash
+drumgame --record --backing song.mp3 --bpm 96
+```
+
+The audio is copied beside the chart. Its first beat is taken to be at the very
+start of the file, so trim any silence first.
+
 ## Exporting a chart
 
 ```bash

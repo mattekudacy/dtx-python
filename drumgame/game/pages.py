@@ -149,6 +149,13 @@ PAGES: dict[str, Page] = {
                 color="green",
             ),
             Item(
+                "Record a chart",
+                "Set a tempo and play: what you hit is saved as a chart in your songs folder, "
+                "ready to play back.",
+                action="record",
+                color="gold",
+            ),
+            Item(
                 "Calibrate latency",
                 "Hit along to a click for about 25 seconds. The game measures how far your hits "
                 "land from the sound and corrects for it. Do it with the kit.",
