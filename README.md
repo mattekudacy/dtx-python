@@ -593,12 +593,11 @@ for files with nothing on channel 10.
 
 1. Set `version` in `pyproject.toml` and merge it.
 2. Tag that commit and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
-3. The **Installers** workflow builds all four downloads, starts each one to check it,
+3. The **Installers** workflow builds the three downloads (Windows, Intel Mac, Linux), starts each one to check it,
    and puts them in a draft release.
 4. Try them, then press **Publish** on the draft.
 
-If GitHub has no Apple silicon machine free, the draft is made without that file. Use
-**Re-run failed jobs** on the workflow run later (within 30 days) to add it.
+There is no Apple silicon download for now: GitHub rarely had a machine free to build it.
 
 PyPI is separate and optional: once a trusted publisher is set up on pypi.org
 (workflow `publish.yml`, environment `pypi`), run **Publish to PyPI** from the Actions tab.
