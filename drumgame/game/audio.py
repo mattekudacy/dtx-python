@@ -207,6 +207,10 @@ class AudioEngine:
             self._playing = True
             self._observations.clear()
 
+    def sound(self, lane: str) -> np.ndarray:
+        """The built-in drum sound of a lane."""
+        return self._sounds.get(lane)
+
     def play_sound(self, lane: str, gain: float = 1.0) -> None:
         """Play a drum sound over whatever else is playing, starting with the
         next buffer. Works when the program is paused or empty, too."""

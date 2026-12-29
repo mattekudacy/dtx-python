@@ -82,7 +82,7 @@ warm-ups into Training), M4 and M5 filled in as their parts exist, M6, M8.
 - [x] **D2** Replays and ghost runs
 - [x] **D3** Export to MIDI and DTX
 - [x] **D4** Tempo and beat detection for audio with no chart
-- [ ] **D5** Chart editor
+- [x] **D5** Chart editor
 
 ## Notes
 

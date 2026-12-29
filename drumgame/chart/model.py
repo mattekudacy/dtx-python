@@ -116,6 +116,8 @@ class Chart:
         }
         if self.audio is not None:
             d["audio"] = {"file": self.audio.file, "offset_ms": self.audio.offset_ms}
+            if self.audio.volume != 100:
+                d["audio"]["volume"] = self.audio.volume
         if self.layers:
             d["layers"] = [
                 {"file": a.file, "offset_ms": a.offset_ms, "volume": a.volume} for a in self.layers
@@ -175,7 +177,9 @@ class Chart:
                 k: SampleRef(s["file"], int(s.get("volume", 100)), int(s.get("pan", 0)))
                 for k, s in d.get("samples", {}).items()
             },
-            audio=AudioRef(audio["file"], float(audio.get("offset_ms", 0.0)))
+            audio=AudioRef(
+                audio["file"], float(audio.get("offset_ms", 0.0)), int(audio.get("volume", 100))
+            )
             if audio and audio.get("file")
             else None,
             layers=[

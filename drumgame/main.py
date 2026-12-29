@@ -114,6 +114,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--detect-tempo", metavar="FILE", help="print the tempo and first bar of an audio file"
     )
+    p.add_argument("--edit", action="store_true", help="open the chart given in the chart editor")
     p.add_argument("--list-ports", action="store_true", help="list MIDI input ports and exit")
     p.add_argument(
         "--monitor", action="store_true", help="print incoming MIDI hits (no game window)"
@@ -606,6 +607,47 @@ def record(config: Config, args) -> int:
     return 0
 
 
+def run_editor(session: Session, chart: Chart, chart_path: str | None, root: Path) -> Path | None:
+    """The chart editor. Returns the copy that was saved, if one was."""
+    from drumgame.editor import Editor
+    from drumgame.game.screens.edit import EditScreen
+
+    music, samples = None, {}
+    if session.audio is not None:
+        music = load_backing_track(chart, chart_path, session.config.sample_rate)
+        if chart.samples and chart_path is not None and session.config.drum_kit == "song":
+            from drumgame.game.kit import load_kit
+
+            folder = Path(chart_path).resolve().parent
+            samples = load_kit(chart, folder, session.config.sample_rate)
+    session.caption(f"{brand.TITLE} - edit {chart.title}")
+    screen = EditScreen(
+        session.surface, session.config, Editor(chart), Path(chart_path) if chart_path else None,
+        root, session.audio, music, samples,
+    )  # fmt: skip
+    screen.sounds = session.sounds
+    saved_to = screen.run()
+    if screen.quit_requested:
+        session.quit_requested = True
+    return saved_to
+
+
+def edit(config: Config, args) -> int:
+    """`CHART --edit`: edit one chart, then leave."""
+    try:
+        chart = load_chart(args.chart, args.track)
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"could not load {args.chart}: {exc}", file=sys.stderr)
+        return 2
+    session = Session(config, args, f"{brand.TITLE} - edit")
+    try:
+        saved_to = run_editor(session, chart, args.chart, Path(args.songs))
+    finally:
+        session.close()
+    print(f"saved {saved_to}" if saved_to else "nothing saved")
+    return 0
+
+
 def status_of(session: Session):
     """What the menu's status strip shows right now."""
     from drumgame import saved
@@ -861,6 +903,27 @@ def menu(config: Config, args) -> int:
         if songs.quit_requested:
             state["quit"] = True
 
+    def pick_and_edit() -> str:
+        """Choose a chart and edit it. Returns a line for the menu."""
+        songs = song_screen()
+        while (choice := songs.run()) is not None:
+            _song, entry = choice
+            path = str(entry.path) if entry.path else None
+            try:
+                chart = load_chart(path, args.track)
+            except (OSError, ValueError, KeyError) as exc:
+                print(f"could not load {entry.path}: {exc}", file=sys.stderr)
+                songs.show_message(f"Could not load the chart: {exc}")
+                continue
+            saved_to = run_editor(session, chart, path, root)
+            if saved_to is not None:
+                state["songs"] = None  # scan again, so that the copy is listed
+                return f"Saved {saved_to.stem}. It is in the song list."
+            break
+        if songs.quit_requested:
+            state["quit"] = True
+        return ""
+
     try:
         nav = Navigator()
         while not state.get("quit"):
@@ -920,6 +983,10 @@ def menu(config: Config, args) -> int:
                 message = run_import(session, root)
                 if state["songs"] is not None:
                     state["songs"] = None  # rescan: there may be new songs
+                if session.quit_requested:
+                    break
+            elif item.action == "edit":
+                message = pick_and_edit()
                 if session.quit_requested:
                     break
             elif item.action == "record":
@@ -1026,6 +1093,8 @@ def main(argv: list[str] | None = None) -> int:
         return calibrate(config, args)
     if args.record:
         return record(config, args)
+    if args.edit:
+        return edit(config, args)
     if args.detect_tempo:
         return report_tempo(config, args.detect_tempo)
 
