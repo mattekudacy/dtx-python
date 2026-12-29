@@ -30,7 +30,7 @@ tests, tick it off here. IDs are stable, so "do B2" always means the same thing.
 - [x] **B1** Results screen with a timing histogram, per-lane accuracy and a map of where you missed
 - [x] **B2** "Practise my weak spots": one key loops the worst bars, using practice mode
 - [x] **B3** Speed trainer: loop a section, and the speed rises a step after two clean passes in a row (T in practice, or Training > Speed trainer)
-- [ ] **B3b** Wait mode: the song stops until you hit the next note
+- [x] **B3b** Wait mode: the song stops until you hit the next note
 - [x] **B4** Hit sounds for keyboard players (synthesised drum sounds, one per lane), and volumes for music, click and hits
 - [x] **B5** In-game settings screen (offset, layout, scroll speed, volumes, key map), reached from M5
 - [x] **B6** MIDI learn: hit a pad to assign it (`--learn`)

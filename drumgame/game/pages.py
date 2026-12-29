@@ -101,6 +101,13 @@ PAGES: dict[str, Page] = {
                 color="blue",
             ),
             Item(
+                "Wait mode",
+                "Pick a song and learn it at your own pace: if you miss your moment, the song "
+                "stops on that note until you play it. H switches it on and off in any song.",
+                action="wait",
+                color="green",
+            ),
+            Item(
                 "Weak spots",
                 "Loop the bars you missed most in your last full run, slowed down if you like. "
                 "Play a song through first so there is a run to look at.",

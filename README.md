@@ -403,6 +403,14 @@ The stretch is accurate to about 10 ms from the first bar to the last. (A first
 version let WSOLA round its step size, which put the music 0.4 s behind the notes
 by the end of a 4-minute song; `drumgame/game/stretch.py` explains the fix.)
 
+### Wait mode
+
+Press `H` while playing (or pick **Training > Wait mode**) and the song waits for
+you. Play on time and it runs as usual; let a note's window pass and the music stops
+with that note on the line until you hit it (every pad of it, for a chord), then
+carries on from there. A note it waited for counts as GOOD and is left out of the
+timing figures, and a run with wait mode on sets no best score.
+
 ### Speed trainer
 
 Press `T` in practice mode (or pick **Training > Speed trainer**, which starts at 60%)

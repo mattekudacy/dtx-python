@@ -136,14 +136,32 @@ class Judge:
             if delta <= good and (best is None or abs(delta) < abs(best_delta)):
                 best, best_delta = i, delta
         if best is None:
-            self.stats.stray += 1
-            self.stray_lanes[lane] = self.stray_lanes.get(lane, 0) + 1
+            self.stray(lane)
             return JudgeResult(Judgement.STRAY, lane, t)
         judgement = (
             Judgement.PERFECT if abs(best_delta) <= self.windows.perfect_s else Judgement.GOOD
         )
-        self.results[best] = judgement
         self.deltas[best] = best_delta
+        self._score(best, judgement)
+        return JudgeResult(judgement, lane, t, best, best_delta)
+
+    def next_note(self) -> int | None:
+        """The earliest note still to be played, or None."""
+        for i in range(self._miss_cursor, len(self.notes)):
+            if self.results[i] is None and self._active[i]:
+                return i
+        return None
+
+    def waited_hit(self, index: int) -> None:
+        """Score a note the song stopped for (wait mode): good, with no timing."""
+        self._score(index, Judgement.GOOD)
+
+    def stray(self, lane: str) -> None:
+        self.stats.stray += 1
+        self.stray_lanes[lane] = self.stray_lanes.get(lane, 0) + 1
+
+    def _score(self, index: int, judgement: Judgement) -> None:
+        self.results[index] = judgement
         self.gauge.apply(judgement)
         s = self.stats
         if judgement is Judgement.PERFECT:
@@ -153,7 +171,6 @@ class Judge:
         s.score += SCORE[judgement]
         s.combo += 1
         s.max_combo = max(s.max_combo, s.combo)
-        return JudgeResult(judgement, lane, t, best, best_delta)
 
     def update(self, now: float) -> list[JudgeResult]:
         """Mark notes whose window has fully passed as misses. Call after

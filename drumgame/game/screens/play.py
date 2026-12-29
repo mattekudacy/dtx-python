@@ -41,6 +41,7 @@ from drumgame.input.keyboard_in import KeyboardInput
 
 END_PAD_S = 1.5  # after the last note: the stage clear window opens then
 SILENCE = 300  # of 32767: quieter than this at the end of a song is silence
+CHORD_S = 0.005  # notes this close together are played together
 HAT_LANES = ("hihat", "hh_open", "hh_pedal")
 CLEAR_S = 3.0  # how long the STAGE CLEAR window stays before the score
 RESULTS_LEVEL = 0.7  # of the music volume: the results track is mastered loud
@@ -61,6 +62,7 @@ MAP_BIN = 6  # height of one song-map row, including its 2 px gap
 PRACTICE_KEYS = frozenset(
     (
         pygame.K_LEFTBRACKET,
+        pygame.K_h,
         pygame.K_RIGHTBRACKET,
         pygame.K_1,
         pygame.K_2,
@@ -97,12 +99,14 @@ class PlayScreen(Screen):
         trainer: bool = False,
         video_path: Path | None = None,
         kit: dict | None = None,
+        wait: bool = False,
     ) -> None:
         """`audio` plays the click and `music` (decoded PCM, see
         `audio.load_music`); without it the game runs silent on the CPU clock.
         `speed` (0.5 to 1) starts in practice mode at that fraction of full speed.
         `start_paused` opens on the pause screen, which lists the practice keys.
-        `trainer` arms the speed trainer (T switches it on and off)."""
+        `trainer` arms the speed trainer (T switches it on and off).
+        `wait` starts in wait mode (H switches it on and off)."""
         self.start_paused = start_paused
         self.chart = chart
         self.config = config  # arrange() needs it before Screen.__init__ runs
@@ -144,6 +148,10 @@ class PlayScreen(Screen):
         self.notice = ""  # a line shown under the practice status, e.g. after a speed-up
         if trainer:
             self.practice.trainer = SpeedTrainer()
+        self.practice.wait = wait
+        self.holding: float | None = None  # wait mode: the song time it is stopped at
+        self._held: set[int] = set()  # the notes it is waiting for
+        self._hold_menu = False  # the player paused while it was waiting
         self._stretched: dict[float, object] = {}
         self._prep: tuple[float, threading.Thread] | None = None  # a speed being prepared
         self._prep_error: str | None = None
@@ -341,6 +349,7 @@ class PlayScreen(Screen):
         self.judge.restart(window)
         self.deltas.clear()
         self.highway.hits.clear()
+        self.holding, self._hold_menu = None, False
         self.finished = False
         self._finish_wall = None
         self._report = None
@@ -362,7 +371,62 @@ class PlayScreen(Screen):
 
     @property
     def practising(self) -> bool:
-        return self.practice.speed < 1.0 or self.practice.window is not None
+        p = self.practice
+        return p.wait or p.speed < 1.0 or p.window is not None
+
+    @property
+    def paused(self) -> bool:
+        """Paused by the player (or for a stretch), not just waiting for a note."""
+        return self.clock.paused and (self.holding is None or self._hold_menu)
+
+    # -- practice: wait mode -------------------------------------------------
+
+    def _check_wait(self, now: float) -> float:
+        """Stop the song if the next note's time to be played has run out.
+        Returns the (possibly earlier) song time."""
+        if not self.practice.wait or self.holding is not None or self._prep is not None:
+            return now
+        if self.clock.paused or self.finished:
+            return now
+        i = self.judge.next_note()
+        if i is None:
+            return now
+        due = self.judge.notes[i].time
+        window = self.practice.window  # a loop must not wrap past an unplayed note
+        if now <= due + self.config.windows.good_s and not (window and now >= window[1]):
+            return now
+        self.holding = due
+        self._held = {
+            k
+            for k, n in enumerate(self.judge.notes)
+            if abs(n.time - due) < CHORD_S and self.judge.results[k] is None
+        }
+        self.clock.hold(due)
+        if self.audio is not None:
+            self.audio.pause()
+        return due
+
+    def _held_hit(self, lane: str, wall: float) -> None:
+        for i in sorted(self._held):
+            if self.judge.notes[i].lane == lane:
+                self._held.remove(i)
+                self.judge.waited_hit(i)
+                self.highway.register(lane, Judgement.GOOD, wall)
+                break
+        else:
+            self.judge.stray(lane)
+            self.highway.register(lane, Judgement.STRAY, wall)
+        if not self._held:
+            self._go_on()
+
+    def _go_on(self) -> None:
+        """Carry the song on from the note it was waiting at."""
+        assert self.holding is not None
+        begin = self.holding - self.clock.offset_s * self.clock.rate
+        self.holding = None
+        if self.audio is not None:
+            self.audio.play(self._frame_at(begin))
+        self.clock.start(begin)
 
     def _practice_key(self, key: int) -> bool:
         """[ and ] change the speed, 1 and 2 mark a loop, 3 clears it, W loops a weak spot."""
@@ -380,6 +444,10 @@ class PlayScreen(Screen):
             p.mark_start(now)
         elif key == pygame.K_2:
             p.mark_end(now)
+        elif key == pygame.K_h:
+            p.wait = not p.wait
+            if not p.wait and self.holding is not None and not self._hold_menu:
+                self._go_on()
         elif key == pygame.K_w:
             self._practise_weak_spot()
         elif key == pygame.K_t:
@@ -456,7 +524,7 @@ class PlayScreen(Screen):
             else:
                 self._switch_speed(speed)
             return self.clock.now()
-        if self.clock.paused or self.finished:
+        if self.paused or self.finished:
             return now
         due = self.practice.due_speed(wall)
         if due is not None:
@@ -540,6 +608,11 @@ class PlayScreen(Screen):
     def toggle_pause(self) -> None:
         if self.finished:
             return
+        if self.holding is not None:  # the song is stopped already
+            self._hold_menu = not self._hold_menu
+            if not self._hold_menu and not self.practice.wait:
+                self._go_on()  # wait mode was switched off from the menu
+            return
         if self.clock.paused:
             self.clock.resume()
             if self.audio is not None:
@@ -581,7 +654,7 @@ class PlayScreen(Screen):
                     pass  # the reveal jumped to its end
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                     # Esc never throws a run away in one press: it pauses first.
-                    if self.finished or self.clock.paused:
+                    if self.finished or self.paused:
                         running = False
                     else:
                         self.toggle_pause()
@@ -610,7 +683,7 @@ class PlayScreen(Screen):
             self.diagnostics.frame(wall)
             self._sync_audio()
             self._drain_hits(wall)
-            now = self._check_practice(wall, self.clock.now())
+            now = self._check_practice(wall, self._check_wait(self.clock.now()))
             self.used_practice = self.used_practice or self.practising
             if not self.finished and self._prep is None:
                 for res in self.judge.update(now):
@@ -642,8 +715,11 @@ class PlayScreen(Screen):
             lane = self.layout.resolve(hit.lane)
             if lane is None:
                 continue
-            if self.clock.paused or self.finished:
+            if self.paused or self.finished:
                 self.highway.register(lane, Judgement.STRAY, wall)  # pads still light up
+                continue
+            if self.holding is not None:
+                self._held_hit(lane, wall)
                 continue
             res = self.judge.hit(lane, self.clock.to_song_time(hit.time))
             self.highway.register(lane, res.judgement, wall, res.delta_s)
@@ -659,7 +735,8 @@ class PlayScreen(Screen):
         lane = self.layout.resolve(hit.lane)
         pcm = None
         if lane is not None and self.config.drum_kit == "song":
-            pcm = self.kit.sound(lane, self.clock.to_song_time(hit.time))
+            at = self.holding if self.holding is not None else self.clock.to_song_time(hit.time)
+            pcm = self.kit.sound(lane, at)
         if pcm is None:
             self.audio.play_sound(hit.lane, gain)
         else:  # a closing hi-hat cuts off the open one
@@ -676,7 +753,9 @@ class PlayScreen(Screen):
             return
         # What is on screen runs ahead of the judging by the visual offset, to
         # make up for a display that lags.
-        seen = now + self.config.visual_offset_s * self.clock.rate
+        # A stopped picture has no lag to make up: the awaited note sits on the line.
+        lead = 0.0 if self.holding is not None else self.config.visual_offset_s
+        seen = now + lead * self.clock.rate
         self._frame = self._video_frame(seen)
         behind = self._frame is not None and self.config.song_video == "background"
         if behind:
@@ -685,7 +764,7 @@ class PlayScreen(Screen):
             self.backdrop.draw(screen, 0.0)  # still while playing: the notes are what moves
         hw.see_through = behind
         # The combo number would sit right under the pause and results overlays.
-        combo = 0 if self.finished or self.clock.paused else self.judge.stats.combo
+        combo = 0 if self.finished or self.paused else self.judge.stats.combo
         hw.draw(screen, seen, wall, self.judge.results, self.grid, combo)
         self._draw_gauge()
         self._draw_panel(now)
@@ -698,7 +777,7 @@ class PlayScreen(Screen):
                 screen, self.text, self.chart.title, wall - (self._finish_wall or wall),
                 self.config.reduce_motion,
             )  # fmt: skip
-        elif self.clock.paused:
+        elif self.paused:
             self._draw_paused()
         elif seen < 0:
             self._draw_count_in(seen)
@@ -946,7 +1025,7 @@ class PlayScreen(Screen):
             return r.bottom + px(12)
         if self.finished:
             hints = "Backspace retry    Esc quit"
-        elif self.clock.paused:
+        elif self.paused:
             hints = "Enter resume    Backspace restart    Esc quit"
         else:
             hints = "Esc pause    Backspace restart    F11 fullscreen"
@@ -1056,7 +1135,7 @@ class PlayScreen(Screen):
         px, text = self.px, self.text
         lines = (
             "Enter resume    Backspace restart    Esc quit",
-            "[ ] speed    1 2 loop start and end    3 clear loop    T speed trainer"
+            "[ ] speed    1 2 loop start and end    3 clear loop    T speed trainer    H wait mode"
             + ("    W weak spot" if self._weak else ""),
         )
         width = self._overlay_w() - px(60)

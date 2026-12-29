@@ -63,6 +63,7 @@ class Practice:
         self.loop_end: float | None = None
         self.passes = 0
         self.trainer: SpeedTrainer | None = None
+        self.wait = False  # wait mode: the song stops until the next note is played
 
     # -- speed ---------------------------------------------------------------
 
@@ -127,6 +128,8 @@ class Practice:
     def describe(self) -> str:
         """One line for the screen: the speed and the loop, whichever are in play."""
         parts: list[str] = []
+        if self.wait:
+            parts.append("wait mode")
         if self.trainer is not None:
             parts.append(self.trainer.describe(self.speed))
         if self.pending is not None:
