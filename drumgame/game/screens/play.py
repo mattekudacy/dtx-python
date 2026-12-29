@@ -41,6 +41,8 @@ from drumgame.input.keyboard_in import KeyboardInput
 
 END_PAD_S = 1.5  # after the last note: the stage clear window opens then
 SILENCE = 300  # of 32767: quieter than this at the end of a song is silence
+COUNT_BEATS = 4  # the count back in after a wait
+COUNT_CHANNEL = "count"
 CHORD_S = 0.005  # notes this close together are played together
 HAT_LANES = ("hihat", "hh_open", "hh_pedal")
 CLEAR_S = 3.0  # how long the STAGE CLEAR window stays before the score
@@ -152,6 +154,7 @@ class PlayScreen(Screen):
         self.holding: float | None = None  # wait mode: the song time it is stopped at
         self._held: set[int] = set()  # the notes it is waiting for
         self._hold_menu = False  # the player paused while it was waiting
+        self._count_from: float | None = None  # wall time the count back in began
         self._stretched: dict[float, object] = {}
         self._prep: tuple[float, threading.Thread] | None = None  # a speed being prepared
         self._prep_error: str | None = None
@@ -350,6 +353,7 @@ class PlayScreen(Screen):
         self.deltas.clear()
         self.highway.hits.clear()
         self.holding, self._hold_menu = None, False
+        self._stop_count()
         self.finished = False
         self._finish_wall = None
         self._report = None
@@ -417,11 +421,43 @@ class PlayScreen(Screen):
             self.judge.stray(lane)
             self.highway.register(lane, Judgement.STRAY, wall)
         if not self._held:
-            self._go_on()
+            self._start_count(wall)
+
+    def _beat_s(self) -> float:
+        """One beat where it is stopped, in real seconds at the practice speed."""
+        assert self.holding is not None
+        bpm = self.tempo_bpms[max(bisect_right(self.tempo_times, self.holding) - 1, 0)]
+        return 60.0 / bpm / self.clock.rate
+
+    def _start_count(self, wall: float) -> None:
+        """Count a bar in at the song's tempo before carrying on."""
+        self._count_from = wall
+        if self.audio is not None and self.config.metronome:
+            beat = self._beat_s()
+            clip = build_program(
+                self.audio.sample_rate,
+                0.0,
+                [(i * beat, i == 0) for i in range(COUNT_BEATS)],
+                click_gain=self.config.click_volume / 100,
+            )
+            self.audio.play_pcm(clip, channel=COUNT_CHANNEL)
+
+    def _stop_count(self) -> None:
+        if self._count_from is not None and self.audio is not None:
+            self.audio.cut(COUNT_CHANNEL)
+        self._count_from = None
+
+    def _check_count(self, wall: float) -> None:
+        """Carry on once the count is over."""
+        if self._count_from is None or wall - self._count_from < COUNT_BEATS * self._beat_s():
+            return
+        self._count_from = None  # it has played out: nothing to cut
+        self._go_on()
 
     def _go_on(self) -> None:
         """Carry the song on from the note it was waiting at."""
         assert self.holding is not None
+        self._stop_count()
         begin = self.holding - self.clock.offset_s * self.clock.rate
         self.holding = None
         if self.audio is not None:
@@ -446,6 +482,7 @@ class PlayScreen(Screen):
             p.mark_end(now)
         elif key == pygame.K_h:
             p.wait = not p.wait
+            self.notice = "Stops if you miss a note" if p.wait else ""
             if not p.wait and self.holding is not None and not self._hold_menu:
                 self._go_on()
         elif key == pygame.K_w:
@@ -610,8 +647,12 @@ class PlayScreen(Screen):
             return
         if self.holding is not None:  # the song is stopped already
             self._hold_menu = not self._hold_menu
-            if not self._hold_menu and not self.practice.wait:
+            if self._hold_menu:
+                self._stop_count()
+            elif not self.practice.wait:
                 self._go_on()  # wait mode was switched off from the menu
+            elif not self._held:
+                self._start_count(time.perf_counter())  # paused part way through it
             return
         if self.clock.paused:
             self.clock.resume()
@@ -683,6 +724,7 @@ class PlayScreen(Screen):
             self.diagnostics.frame(wall)
             self._sync_audio()
             self._drain_hits(wall)
+            self._check_count(wall)
             now = self._check_practice(wall, self._check_wait(self.clock.now()))
             self.used_practice = self.used_practice or self.practising
             if not self.finished and self._prep is None:
@@ -717,6 +759,9 @@ class PlayScreen(Screen):
                 continue
             if self.paused or self.finished:
                 self.highway.register(lane, Judgement.STRAY, wall)  # pads still light up
+                continue
+            if self._count_from is not None:
+                self.highway.register(lane, Judgement.STRAY, wall)  # warming up: not judged
                 continue
             if self.holding is not None:
                 self._held_hit(lane, wall)
@@ -779,6 +824,8 @@ class PlayScreen(Screen):
             )  # fmt: skip
         elif self.paused:
             self._draw_paused()
+        elif self.holding is not None:
+            self._draw_waiting(wall)
         elif seen < 0:
             self._draw_count_in(seen)
         if self.diagnostics.visible:
@@ -1089,7 +1136,9 @@ class PlayScreen(Screen):
 
     def _draw_count_in(self, now: float) -> None:
         """Count the clicks as they sound: 1, 2, 3, 4."""
-        counted = sum(1 for t in self.count_in if t <= now + 0.02)
+        self._draw_count(sum(1 for t in self.count_in if t <= now + 0.02))
+
+    def _draw_count(self, counted: int) -> None:
         center = self._highway_point(0.42)
         words = str(counted) if counted else "READY"
         band = pygame.Rect(0, 0, self.highway.rect.width - self.px(16), self.px(150))
@@ -1099,6 +1148,27 @@ class PlayScreen(Screen):
         )
         size = ui.DISPLAY + 40 if counted else 110
         ui.fancy(self.text, self.screen, words, size, center, ui.CHROME_FILL, "center")
+
+    def _draw_waiting(self, wall: float) -> None:
+        """Stopped for a note: say so plainly, then count back in."""
+        dim = pygame.Surface(self.highway.rect.size, pygame.SRCALPHA)
+        dim.fill((0, 0, 24, 110))
+        # Down to the hit line only: the awaited note and the pads stay bright.
+        above = pygame.Rect(0, 0, dim.get_width(), self.highway.hit_y - self.px(30))
+        self.screen.blit(dim, self.highway.rect.topleft, above)
+        if self._count_from is not None:
+            beats = int((wall - self._count_from) / self._beat_s()) + 1
+            self._draw_count(max(1, min(beats, COUNT_BEATS)))
+            return
+        px = self.px
+        band = pygame.Rect(0, 0, self.highway.rect.width - px(16), px(150))
+        band.center = self._highway_point(0.42)
+        art.button(self.screen, band, art.BLUE, self.text.scale, True, 40)
+        ui.fancy(self.text, self.screen, "WAITING", ui.SCORE, (band.centerx, band.top + px(58)),
+                 ui.CHROME_FILL, "center")  # fmt: skip
+        words = self.text.fit("Hit the note on the line", ui.BODY, band.width - px(24))
+        self.text.draw(self.screen, words, ui.BODY, (band.centerx, band.bottom - px(34)),
+                       ui.TEXT, "center")  # fmt: skip
 
     def _overlay_w(self) -> int:
         return min(self.px(720), self.screen.get_width() - self.px(60))

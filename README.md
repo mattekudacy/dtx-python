@@ -407,8 +407,8 @@ by the end of a 4-minute song; `drumgame/game/stretch.py` explains the fix.)
 
 Press `H` while playing (or pick **Training > Wait mode**) and the song waits for
 you. Play on time and it runs as usual; let a note's window pass and the music stops
-with that note on the line until you hit it (every pad of it, for a chord), then
-carries on from there. A note it waited for counts as GOOD and is left out of the
+with that note on the line until you hit it (every pad of it, for a chord). It then
+counts four beats at the song's tempo and carries on from there. A note it waited for counts as GOOD and is left out of the
 timing figures, and a run with wait mode on sets no best score.
 
 ### Speed trainer

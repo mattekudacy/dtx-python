@@ -51,6 +51,12 @@ def at(screen, time, song_time):
     return screen._check_wait(screen.clock.now())
 
 
+def count_out(screen, time):
+    """Let the count back in run to its end."""
+    time.now += 4 * screen._beat_s() + 0.001
+    screen._check_count(time.now)
+
+
 def first_chord(screen):
     due = screen.judge.notes[0].time
     return due, [n.lane for n in screen.judge.notes if abs(n.time - due) < 0.005]
@@ -79,6 +85,14 @@ def test_it_stops_on_the_note_and_goes_on_when_all_of_it_is_played(offset):
     assert screen.holding == due  # the rest of the chord is still wanted
     for lane in lanes[1:]:
         play(screen, hits, time, lane)
+    assert screen.holding == due  # counting back in first
+    screen.draw(screen.clock.now(), time.now)
+    time.now += 3 * screen._beat_s()
+    screen._check_count(time.now)
+    play(screen, hits, time, lanes[0])  # a warm-up tap is not judged
+    assert screen.holding == due and screen.judge.stats.stray == 0
+    screen.draw(screen.clock.now(), time.now)
+    count_out(screen, time)
     assert screen.holding is None and screen.clock.running
     assert screen.clock.now() == pytest.approx(due)
     s = screen.judge.stats
@@ -131,6 +145,57 @@ def test_switched_off_from_the_pause_menu_it_goes_on_at_resume():
     assert screen.paused
     screen.toggle_pause()
     assert screen.holding is None and screen.clock.running
+
+
+def test_pausing_during_the_count_starts_it_over():
+    screen, time, hits = make()
+    due, lanes = first_chord(screen)
+    at(screen, time, due + 0.2)
+    for lane in lanes:
+        play(screen, hits, time, lane)
+    screen.toggle_pause()
+    time.now += 60.0
+    screen._check_count(time.now)
+    assert screen.paused and screen.holding == due
+    screen.toggle_pause()
+    assert not screen.paused and screen._count_from is not None
+    screen._count_from = time.now  # toggle_pause stamps the real clock
+    count_out(screen, time)
+    assert screen.holding is None and screen.clock.running
+
+
+def test_the_count_follows_the_tempo_and_the_practice_speed():
+    screen, time, _hits = make()
+    due, _ = first_chord(screen)
+    at(screen, time, due + 0.2)
+    assert screen._beat_s() == pytest.approx(0.6)  # 100 BPM
+    screen.clock.rate = 0.5
+    assert screen._beat_s() == pytest.approx(1.2)
+
+
+def test_the_clicks_are_played_and_cut():
+    played, cut = [], []
+
+    class Audio:
+        sample_rate = 44100
+
+        def play_pcm(self, clip, gain=1.0, duck=False, channel=None):
+            played.append((len(clip) / self.sample_rate, channel))
+
+        def cut(self, channel):
+            cut.append(channel)
+
+        def pause(self):
+            pass
+
+    screen, time, _hits = make()
+    due, _ = first_chord(screen)
+    at(screen, time, due + 0.2)
+    screen.audio = Audio()
+    screen._start_count(time.now)
+    assert played[0][1] == "count" and played[0][0] > 3 * 0.6
+    screen._stop_count()
+    assert cut == ["count"]
 
 
 def test_restart_forgets_the_wait_and_h_switches_it_on():
