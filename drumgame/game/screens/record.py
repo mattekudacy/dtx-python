@@ -37,9 +37,11 @@ class RecordScreen(Screen):
         audio: AudioEngine | None = None,
         backing: Path | None = None,
         music=None,
-        bpm: int = 100,
+        bpm: float = 100,
+        first_beat_s: float | None = None,
     ) -> None:
-        """`backing` is an audio file to play along to, `music` its decoded PCM."""
+        """`backing` is an audio file to play along to, `music` its decoded PCM,
+        and `first_beat_s` where its first bar starts (None: at the very start)."""
         self.hits = hits
         self.keyboard = keyboard
         self.midi_status = midi_status
@@ -48,6 +50,7 @@ class RecordScreen(Screen):
         self.audio = audio
         self.backing = backing
         self.music = music
+        self.first_beat_s = first_beat_s
         self.bpm = max(recorder.MIN_BPM, min(recorder.MAX_BPM, bpm))
         self.snap = recorder.DEFAULT_SNAP
         self.click = music is None  # over a backing track the click is off unless asked for
@@ -68,10 +71,17 @@ class RecordScreen(Screen):
         return 60.0 / self.bpm
 
     @property
+    def audio_start(self) -> float:
+        """Song time at which the backing track starts; follows the tempo."""
+        if self.first_beat_s is None:
+            return 0.0
+        return recorder.audio_start(self.first_beat_s, self.bpm)
+
+    @property
     def length_s(self) -> float:
         if self.music is not None:
             rate = self.audio.sample_rate if self.audio else self.config.sample_rate
-            return len(self.music) / rate + TAIL_S
+            return self.audio_start + len(self.music) / rate + TAIL_S
         return MAX_MINUTES * 60.0
 
     # -- recording ----------------------------------------------------------
@@ -88,7 +98,7 @@ class RecordScreen(Screen):
             clicks = [(k * self.beat_s, k % COUNT_IN == 0) for k in range(-COUNT_IN, beats)]
             self.audio.load(
                 build_program(
-                    self.audio.sample_rate, lead_in, clicks, self.music, 0.0,
+                    self.audio.sample_rate, lead_in, clicks, self.music, self.audio_start,
                     self.config.music_volume / 100, self.config.click_volume / 100,
                 ),
                 lead_in,
@@ -131,7 +141,12 @@ class RecordScreen(Screen):
             return
         try:
             self.saved = recorder.save(
-                self.takes, self.songs_dir, self.bpm, recorder.SNAPS[self.snap][1], self.backing
+                self.takes,
+                self.songs_dir,
+                self.bpm,
+                recorder.SNAPS[self.snap][1],
+                self.backing,
+                audio_start_s=self.audio_start,
             )
         except OSError as exc:
             self.message = f"Could not save: {exc}"
@@ -265,7 +280,7 @@ class RecordScreen(Screen):
     def _draw_setup(self, content: pygame.Rect) -> None:
         screen, text, px = self.screen, self.text, self.px
         values = {
-            "tempo": f"{self.bpm} BPM",
+            "tempo": f"{self.bpm:g} BPM",
             "snap": recorder.SNAPS[self.snap][0],
             "click": "On" if self.click else "Off",
         }
