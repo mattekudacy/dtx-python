@@ -1,0 +1,39 @@
+# The source of the LGPL code in the installers. The release workflow downloads
+# these, checks them and attaches them to the draft release.
+
+# The locked packages that bring that code in. A test fails when uv.lock moves past
+# them: check what the new wheels carry, then update this file.
+[packages]
+pygame-ce = "2.5.8"  # FluidSynth, libsndfile and mpg123 arrive inside it
+pyguitarpro = "0.11"
+python-rtmidi = "1.5.8"  # the JACK client library arrives inside it
+
+[[source]]
+file = "pygame_ce-2.5.8.tar.gz"
+url = "https://files.pythonhosted.org/packages/26/2d/0f942ec31d558a6a1f2fd0df9965ff0055f165ed5b8d36f6509b1f3768a2/pygame_ce-2.5.8.tar.gz"
+sha256 = "3c8e69088ead310037972c391306ea58e74d7296b35d1890067749235fd554ba"
+
+[[source]]
+file = "pyguitarpro-0.11.tar.gz"
+url = "https://files.pythonhosted.org/packages/0f/79/24754b4088a0647dc6dbc641534991fc5cb25acb8bdd65654bef42c3da81/pyguitarpro-0.11.tar.gz"
+sha256 = "d8692f9510a80a7c22b43b1c40fcd5ff32ae861241ef95a51cc607c3610f9f01"
+
+[[source]]
+file = "fluidsynth-2.5.7.tar.gz"
+url = "https://github.com/FluidSynth/fluidsynth/archive/v2.5.7.tar.gz"
+sha256 = "ce27840221ab00dd59bf27e85ecbba480c6c2a7c9fbec4243658f68f59c07f4a"
+
+[[source]]
+file = "jack2-1.9.22.tar.gz"
+url = "https://codeload.github.com/jackaudio/jack2/tar.gz/refs/tags/v1.9.22"
+sha256 = "1e42b9fc4ad7db7befd414d45ab2f8a159c0b30fcd6eee452be662298766a849"
+
+[[source]]
+file = "libsndfile-1.2.2.tar.xz"
+url = "https://github.com/libsndfile/libsndfile/releases/download/1.2.2/libsndfile-1.2.2.tar.xz"
+sha256 = "3799ca9924d3125038880367bf1468e53a1b7e3686a934f098b7e1d286cdb80e"
+
+[[source]]
+file = "mpg123-1.33.7.tar.bz2"
+url = "https://downloads.sourceforge.net/sourceforge/mpg123/mpg123-1.33.7.tar.bz2"
+sha256 = "31d0e35a4ca567ec9b5ebda6c3062bb4435d6d3eacd6ef0d95cadd7854dc03ee"

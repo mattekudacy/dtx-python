@@ -594,7 +594,8 @@ for files with nothing on channel 10.
 1. Set `version` in `pyproject.toml` and merge it.
 2. Tag that commit and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
 3. The **Installers** workflow builds the three downloads (Windows, Intel Mac, Linux), starts each one to check it,
-   and puts them in a draft release.
+   and puts them in a draft release, with the source of the LGPL code they contain
+   (listed in `packaging/sources.toml`; update it when those packages are upgraded).
 4. Try them, then press **Publish** on the draft.
 
 There is no Apple silicon download for now: GitHub rarely had a machine free to build it.

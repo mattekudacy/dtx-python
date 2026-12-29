@@ -132,6 +132,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4 # first: it empties the folder
       - uses: actions/download-artifact@v4
         with:
           path: files
@@ -142,6 +143,8 @@ jobs:
             [ -f "files/DrumFreaks-$f" ] || { echo "::error::no DrumFreaks-$f"; exit 1; }
           done
       - run: cd files && sha256sum DrumFreaks-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Add the source of the LGPL code
+        run: python3 packaging/fetch_sources.py files
       - name: Create the draft, or add to the release that is there
         env:
           GH_TOKEN: ${{ github.token }}
