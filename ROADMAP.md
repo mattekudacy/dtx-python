@@ -21,7 +21,7 @@ tests, tick it off here. IDs are stable, so "do B2" always means the same thing.
 - [x] **A2** Lint and format with ruff, a type check, both in CI
 - [x] **A3** Diagnostics overlay (F3): frame time, audio callback jitter, clock error, input delay
 - [x] **A4** README with screenshots and a short GIF of play (made by `tools/make_screenshots.py`); an architecture diagram
-- [x] **A5** Installable with one command: `uv tool install git+https://github.com/mattekudacy/dtx-python`; CI installs the built wheel on all three systems. PyPI publishing is wired (`publish.yml`, runs when a release is published) but needs a one-time trusted-publisher setup on pypi.org by the owner
+- [x] **A5** Installable with one command: `uv tool install git+https://github.com/mattekudacy/dtx-python`; CI installs the built wheel on all three systems. PyPI publishing is wired (`publish.yml`, run by hand from the Actions tab) but needs a one-time trusted-publisher setup on pypi.org by the owner
 - [x] **A6** Test coverage report in CI (table in the run summary, `coverage.xml` kept), and a floor (`fail_under = 90`, branch coverage, currently about 93%) so it cannot quietly fall
 - [ ] **A7** Replay-based timing regression test from a recorded MIDI session (**kit** to record)
 
@@ -86,5 +86,5 @@ warm-ups into Training), M4 and M5 filled in as their parts exist, M6, M8.
 
 ## Notes
 
-- Only Arch Linux has been tested so far. A1 will say what breaks elsewhere.
+- CI runs the tests on Linux, Windows and Intel macOS. The released installers have been tried by hand on Windows and Linux, not on a Mac.
 - Keep the project pure Python: no native extensions of our own.
