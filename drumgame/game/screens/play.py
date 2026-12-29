@@ -674,7 +674,10 @@ class PlayScreen(Screen):
             if self.diagnostics.visible:
                 self._draw_diagnostics()
             return
-        self._frame = self._video_frame(now)
+        # What is on screen runs ahead of the judging by the visual offset, to
+        # make up for a display that lags.
+        seen = now + self.config.visual_offset_s * self.clock.rate
+        self._frame = self._video_frame(seen)
         behind = self._frame is not None and self.config.song_video == "background"
         if behind:
             screen.blit(self._frame, (0, 0))  # type: ignore[arg-type]
@@ -683,7 +686,7 @@ class PlayScreen(Screen):
         hw.see_through = behind
         # The combo number would sit right under the pause and results overlays.
         combo = 0 if self.finished or self.clock.paused else self.judge.stats.combo
-        hw.draw(screen, now, wall, self.judge.results, self.grid, combo)
+        hw.draw(screen, seen, wall, self.judge.results, self.grid, combo)
         self._draw_gauge()
         self._draw_panel(now)
         self._draw_song_map(now)
@@ -697,8 +700,8 @@ class PlayScreen(Screen):
             )  # fmt: skip
         elif self.clock.paused:
             self._draw_paused()
-        elif now < 0:
-            self._draw_count_in(now)
+        elif seen < 0:
+            self._draw_count_in(seen)
         if self.diagnostics.visible:
             self._draw_diagnostics()
 

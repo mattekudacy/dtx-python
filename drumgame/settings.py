@@ -35,6 +35,7 @@ class Settings:
     drum_kit: str = "song"
     song_video: str = "background"
     video_brightness: int = 55
+    visual_offset_ms: int = 0
 
     @classmethod
     def from_config(cls, config: Config) -> Settings:
@@ -53,6 +54,7 @@ class Settings:
             config.drum_kit,
             config.song_video,
             config.video_brightness,
+            round(config.visual_offset_s * 1000),
         )
 
     def copy(self) -> Settings:
@@ -71,11 +73,17 @@ class Settings:
             self.drum_kit,
             self.song_video,
             self.video_brightness,
+            self.visual_offset_ms,
         )
 
     def step_offset(self, direction: int, big: bool = False) -> None:
         lo, hi = OFFSET_RANGE
         self.offset_ms = max(lo, min(hi, self.offset_ms + direction * (10 if big else 1)))
+
+    def step_visual_offset(self, direction: int, big: bool = False) -> None:
+        lo, hi = OFFSET_RANGE
+        value = self.visual_offset_ms + direction * (10 if big else 1)
+        self.visual_offset_ms = max(lo, min(hi, value))
 
     def step_scroll(self, direction: int, big: bool = False) -> None:
         lo, hi = SCROLL_RANGE
@@ -162,7 +170,7 @@ class Settings:
             video["reduce_motion"] = self.reduce_motion
         if self.diagnostics != original.diagnostics:
             video["diagnostics"] = self.diagnostics
-        for key in ("song_video", "video_brightness"):
+        for key in ("song_video", "video_brightness", "visual_offset_ms"):
             if getattr(self, key) != getattr(original, key):
                 video[key] = getattr(self, key)
         if video:

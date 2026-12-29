@@ -95,7 +95,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--calibrate",
         action="store_true",
-        help="measure input and audio latency against a click and offer to save audio.offset_ms",
+        help="measure latency against a click (and optionally the screen) and offer to save it",
     )
     p.add_argument("--list-ports", action="store_true", help="list MIDI input ports and exit")
     p.add_argument(
@@ -415,16 +415,26 @@ class Session:
         pygame.quit()
 
 
-def calibrate(config: Config, args) -> int:
+def save_calibration(offset_ms: int, visual_offset_ms: int | None) -> Path:
+    """Save what was measured; a screen pass that was skipped changes nothing."""
     from drumgame import saved
+
+    path = saved.save_section("audio", {"offset_ms": offset_ms})
+    if visual_offset_ms is not None:
+        saved.save_section("video", {"visual_offset_ms": visual_offset_ms})
+    return path
+
+
+def calibrate(config: Config, args) -> int:
     from drumgame.game.screens.calibrate import CalibrateScreen
 
     session = Session(config, args, f"{brand.TITLE} - calibration")
     try:
-        result, accepted = CalibrateScreen(
+        screen = CalibrateScreen(
             session.surface, config, session.hits, session.keyboard, session.status,
             session.connected, session.audio,
-        ).run()  # fmt: skip
+        )  # fmt: skip
+        result, accepted = screen.run()
     finally:
         session.close()
 
@@ -439,12 +449,14 @@ def calibrate(config: Config, args) -> int:
         print("not saved")
         return 0 if result.reliable else 1
     try:
-        path = saved.save_section("audio", {"offset_ms": result.offset_ms})
+        path = save_calibration(result.offset_ms, screen.visual_offset_ms)
     except OSError as exc:
         print(f"could not save: {exc}", file=sys.stderr)
         print(f"set it by hand: [audio] offset_ms = {result.offset_ms}", file=sys.stderr)
         return 1
     print(f"saved offset_ms = {result.offset_ms} to {path}")
+    if screen.visual_offset_ms is not None:
+        print(f"saved visual_offset_ms = {screen.visual_offset_ms}")
     return 0
 
 
@@ -472,24 +484,27 @@ def status_of(session: Session):
 
 def run_calibration(session: Session) -> str:
     """Calibrate inside the menu session. Returns a line to show afterwards."""
-    from drumgame import saved
     from drumgame.game.screens.calibrate import CalibrateScreen
 
     session.caption(f"{brand.TITLE} - calibration")
-    result, accepted = CalibrateScreen(
+    screen = CalibrateScreen(
         session.surface, session.config, session.hits, session.keyboard, session.status,
         session.connected, session.audio,
-    ).run()  # fmt: skip
+    )  # fmt: skip
+    result, accepted = screen.run()
     if result is None:
         return "Calibration did not finish. Nothing was saved."
     if not accepted:
         return "Calibration not saved."
     try:
-        saved.save_section("audio", {"offset_ms": result.offset_ms})
+        save_calibration(result.offset_ms, screen.visual_offset_ms)
     except OSError as exc:
         return f"Could not save the calibration: {exc}"
     session.reload_config()
-    return f"Saved: timing offset {result.offset_ms:+d} ms."
+    message = f"Saved: timing offset {result.offset_ms:+d} ms."
+    if screen.visual_offset_ms is not None:
+        message += f" Visual offset {screen.visual_offset_ms:+d} ms."
+    return message
 
 
 def run_learn(session: Session) -> str:
