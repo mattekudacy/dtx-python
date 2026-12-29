@@ -33,7 +33,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # No Apple silicon build: GitHub rarely had a machine free for it.
+          # Apple silicon is built by apple-silicon.yml, which nothing waits for.
           - { name: Windows, os: windows-latest, file: DrumFreaks-windows-x64-setup.exe }
           - { name: macOS (Intel), os: macos-15-intel, file: DrumFreaks-macos-x64.dmg }
           # The oldest Ubuntu on offer: an AppImage needs a system at least this new.

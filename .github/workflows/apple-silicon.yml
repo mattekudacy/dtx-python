@@ -1,0 +1,131 @@
+name: Apple silicon
+
+# Builds the Apple silicon download apart from the others, so that no release ever
+# waits for it: GitHub often has no such Mac free. It starts when the installers of
+# a version tag have made their draft release, adds its file to that release, and
+# tries twice more if it gets no machine. To try again by hand: Actions > Apple
+# silicon > Run workflow, with the tag.
+on:
+  workflow_run:
+    workflows: [Installers]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The version tag to build and add to its release, such as v0.1.2
+        required: true
+      attempt:
+        description: Leave this alone
+        default: "1"
+  pull_request:
+    paths:
+      - ".github/workflows/apple-silicon.yml" # try the build; nothing is attached
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+  FILE: DrumFreaks-macos-arm64.dmg
+
+jobs:
+  build:
+    name: Build
+    # After the installers: only those of a tag, and only when they made the draft.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      startsWith(github.event.workflow_run.head_branch, 'v'))
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }} # empty on a pull request: its own code
+      - uses: astral-sh/setup-uv@v7
+      - run: uv sync --extra installer --no-editable --python 3.12
+      - name: Icons
+        run: |
+          mkdir -p build release
+          uv run --no-sync python packaging/make_icon.py build/icon.png 1024
+          uv run --no-sync python packaging/make_icon.py build/icon-256.png 256
+          uv run --no-sync python -c "from PIL import Image; Image.open('build/icon-256.png').save('build/icon.ico')"
+      - name: Freeze the app
+        run: uv run --no-sync pyinstaller --noconfirm packaging/drumfreaks.spec
+      - name: macOS disk image
+        run: |
+          mkdir build/dmg
+          cp -R dist/DrumFreaks.app build/dmg/
+          ln -s /Applications build/dmg/Applications
+          # hdiutil sometimes reports "Resource busy" on build machines
+          for try in 1 2 3; do
+            hdiutil create -volname DrumFreaks -srcfolder build/dmg -ov -format UDZO \
+              "release/$FILE" && break
+            [ "$try" -lt 3 ] && sleep 10 || exit 1
+          done
+      - name: Mount it and check the app inside
+        run: |
+          hdiutil attach "release/$FILE" -mountpoint "$RUNNER_TEMP/dmg" -nobrowse
+          codesign --verify --deep --strict "$RUNNER_TEMP/dmg/DrumFreaks.app"
+          "$RUNNER_TEMP/dmg/DrumFreaks.app/Contents/MacOS/DrumFreaks" --self-check
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.FILE }}
+          path: release/${{ env.FILE }}
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+  attach:
+    name: Add it to the release
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.FILE }}
+      - name: Upload it, and list it in SHA256SUMS.txt
+        run: |
+          gh release download "$TAG" --pattern SHA256SUMS.txt
+          sed -i "/  $FILE\$/d" SHA256SUMS.txt
+          sha256sum "$FILE" >> SHA256SUMS.txt
+          gh release upload "$TAG" "$FILE" SHA256SUMS.txt --clobber
+
+  again:
+    name: Try again if there was no machine
+    needs: build
+    if: >-
+      !cancelled() && needs.build.result != 'success' && needs.build.result != 'skipped' &&
+      github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ATTEMPT: ${{ inputs.attempt || '1' }}
+    steps:
+      - name: Start another run, up to three in all
+        run: |
+          # A job that never got a machine has no steps. A build that failed has
+          # some, and running it again would only fail again.
+          steps="$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.name == "Build") | .steps | length')"
+          if [ "$steps" != "0" ]; then
+            echo "The build itself failed; not trying again."
+          elif [ "$ATTEMPT" -ge 3 ]; then
+            echo "::warning::No Apple silicon machine in three tries. Run this workflow by hand with tag $TAG."
+          else
+            gh workflow run apple-silicon.yml --ref "${{ github.event.repository.default_branch }}" \
+              -f tag="$TAG" -f attempt="$((ATTEMPT + 1))"
+          fi
