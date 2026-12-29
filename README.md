@@ -621,6 +621,26 @@ assumes one steady tempo. It can be out by half or double (a 208 BPM song reads 
 `--bpm` and `--first-beat`. With `--bpm` and no `--first-beat`, the first bar is
 taken to be at the very start of the file.
 
+## Editing a chart
+
+**Setup > Edit a chart** and choose a song (or `drumgame song.dtx --edit`). Each
+drum has a row, two bars at a time.
+
+| Keys | |
+|---|---|
+| Arrows, PageUp/PageDown, Home/End | move the cursor |
+| Enter, or a click | add or remove a note |
+| G, or a right click | ghost note |
+| S | snap: 1/8 to 1/32, and triplets |
+| Space | play from the cursor; L loops the two bars, C turns the click off |
+| [ and ] | tempo, by 1 BPM (Shift: 0.1) |
+| - and = | start the audio sooner or later, by 10 ms (Shift: 1) |
+| Ctrl+Z, Ctrl+Y | undo, redo |
+| Ctrl+S | save |
+
+Saving writes `Title (edited).json` beside the original, which is never changed.
+The editor cannot yet add tempo changes, change time signatures or copy bars.
+
 ## Exporting a chart
 
 ```bash
