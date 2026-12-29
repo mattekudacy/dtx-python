@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -31,6 +32,13 @@ GM_DRUM_MAP: dict[int, str] = {
 class MidiImport:
     chart: Chart
     warnings: list[str] = field(default_factory=list)
+
+
+def _text(value: str) -> str:
+    """mido reads text as Latin-1; take it as UTF-8 where it is valid UTF-8."""
+    with contextlib.suppress(UnicodeError):
+        value = value.encode("latin-1").decode("utf-8")
+    return value.strip()
 
 
 def import_midi(
@@ -68,9 +76,9 @@ def import_midi(
             elif msg.type == "time_signature":
                 sigs[tick] = TimeSigEvent(tick, msg.numerator, msg.denominator)
             elif msg.type == "marker":
-                sections.append(Section(tick, msg.text.strip()))
+                sections.append(Section(tick, _text(msg.text)))
             elif msg.type == "track_name" and index == 0 and not title:
-                title = msg.name.strip()
+                title = _text(msg.name)
             elif msg.type == "note_on" and msg.velocity > 0:
                 hits.append((tick, msg.note, msg.velocity, msg.channel))
 
