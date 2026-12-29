@@ -33,8 +33,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # No Apple silicon build: GitHub rarely had a machine free for it.
           - { name: Windows, os: windows-latest, file: DrumFreaks-windows-x64-setup.exe }
-          - { name: macOS (Apple silicon), os: macos-latest, file: DrumFreaks-macos-arm64.dmg }
           - { name: macOS (Intel), os: macos-15-intel, file: DrumFreaks-macos-x64.dmg }
           # The oldest Ubuntu on offer: an AppImage needs a system at least this new.
           - { name: Linux, os: ubuntu-22.04, file: DrumFreaks-linux-x86_64.AppImage }
@@ -125,23 +125,26 @@ jobs:
   release:
     name: Draft release
     needs: build
-    # Runs even when a build failed or got no machine: GitHub often has none free for
-    # Apple silicon. Re-running that job later adds its file to the same release.
+    # Runs even when a build failed or got no machine. Re-running that job later adds
+    # its file to the same release.
     if: always() && github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4 # first: it empties the folder
       - uses: actions/download-artifact@v4
         with:
           path: files
           merge-multiple: true
-      - name: The other three downloads are all there
+      - name: All three downloads are there
         run: |
           for f in windows-x64-setup.exe macos-x64.dmg linux-x86_64.AppImage; do
             [ -f "files/DrumFreaks-$f" ] || { echo "::error::no DrumFreaks-$f"; exit 1; }
           done
       - run: cd files && sha256sum DrumFreaks-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Add the source of the LGPL code
+        run: python3 packaging/fetch_sources.py files
       - name: Create the draft, or add to the release that is there
         env:
           GH_TOKEN: ${{ github.token }}
