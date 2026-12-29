@@ -45,7 +45,7 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: The tag matches the version in pyproject.toml
         if: github.ref_type == 'tag'
         run: |
@@ -57,7 +57,7 @@ jobs:
       - name: ALSA headers, and the checker appimagetool uses
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev desktop-file-utils
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
       - run: uv sync --extra installer --no-editable --python 3.12
       - name: Icons
         run: |
@@ -114,7 +114,7 @@ jobs:
         if: runner.os == 'Linux'
         run: APPIMAGE_EXTRACT_AND_RUN=1 "release/${{ matrix.file }}" --self-check
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.file }}
           path: release/${{ matrix.file }}
@@ -132,8 +132,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4 # first: it empties the folder
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7 # first: it empties the folder
+      - uses: actions/download-artifact@v8
         with:
           path: files
           merge-multiple: true

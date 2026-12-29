@@ -18,8 +18,8 @@ jobs:
     name: Lint and types
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
       - run: uv sync --extra dev --python 3.12
@@ -37,18 +37,18 @@ jobs:
         include: >-
           ${{ fromJSON(github.event_name == 'pull_request'
           && '[{"os":"ubuntu-latest","python":"3.13"}]'
-          || '[{"os":"ubuntu-latest","python":"3.11"},{"os":"ubuntu-latest","python":"3.13"},{"os":"macos-latest","python":"3.13"},{"os":"windows-latest","python":"3.13"}]') }}
+          || '[{"os":"ubuntu-latest","python":"3.11"},{"os":"ubuntu-latest","python":"3.13"},{"os":"macos-15-intel","python":"3.13"},{"os":"windows-latest","python":"3.13"}]') }}
     env:
       # No screen, sound card or MIDI device on a CI runner: the tests use
       # SDL's dummy drivers and miniaudio's null backend.
       SDL_VIDEODRIVER: dummy
       SDL_AUDIODRIVER: dummy
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: ALSA headers (python-rtmidi builds from source where it has no wheel)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
       - run: uv sync --extra dev --python ${{ matrix.python }}
@@ -66,7 +66,7 @@ jobs:
           uv run coverage report --format=markdown --skip-covered >> "$GITHUB_STEP_SUMMARY" || true
       - name: Keep the coverage report
         if: ${{ always() && matrix.os == 'ubuntu-latest' && matrix.python == '3.13' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-xml
           path: coverage.xml
