@@ -664,7 +664,7 @@ note is written as closed.
    (listed in `packaging/sources.toml`; update it when those packages are upgraded).
 4. Try them, then press **Publish** on the draft.
 
-There is no Apple silicon download for now: GitHub rarely had a machine free to build it.
+The Apple silicon download is built separately and can arrive a little after a release. It has not been tried on a real Mac.
 
 PyPI is separate and optional: once a trusted publisher is set up on pypi.org
 (workflow `publish.yml`, environment `pypi`), run **Publish to PyPI** from the Actions tab.
