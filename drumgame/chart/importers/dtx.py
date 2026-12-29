@@ -172,7 +172,7 @@ def import_dtx(path: str | Path) -> DtxImport:
 
     # Measure lengths and where each measure starts.
     last_measure = max((m for m, _, _ in chips), default=0)
-    lengths = {m: 1.0 for m in range(last_measure + 1)}
+    changes: dict[int, float] = {}
     for measure, channel, data in chips:
         if channel == MEASURE_LENGTH_CHANNEL:
             try:
@@ -180,9 +180,16 @@ def import_dtx(path: str | Path) -> DtxImport:
             except ValueError:
                 value = 0.0
             if value > 0:
-                lengths[measure] = value
+                changes[measure] = value
             else:
-                warnings.append(f"measure {measure}: bad length {data!r}; using 4/4")
+                warnings.append(f"measure {measure}: bad length {data!r}; ignored")
+    # A length holds until the next one, as in DTXMania (CDTX.cs resets it each
+    # measure only for BMS files).
+    lengths: dict[int, float] = {}
+    length = 1.0
+    for mi in range(last_measure + 1):
+        length = changes.get(mi, length)
+        lengths[mi] = length
     starts: dict[int, int] = {}
     measure_ticks: dict[int, int] = {}
     tick = 0
