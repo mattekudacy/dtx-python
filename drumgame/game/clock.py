@@ -56,6 +56,13 @@ class SongClock:
         self._observed.clear()
         self.last_error_s = 0.0
 
+    def hold(self, song_time: float) -> None:
+        """Stand still with `now()` at `song_time` (wait mode)."""
+        t = self._time_fn()
+        self._anchor = t - (song_time / self.rate - self.offset_s)
+        self._paused_at = t
+        self._observed.clear()
+
     def to_song_time(self, perf_time: float) -> float:
         """Convert a perf_counter stamp (e.g. a HitEvent time) to song time."""
         if self._anchor is None:

@@ -233,16 +233,25 @@ class AudioEngine:
             return
         with self._lock:
             if channel is not None:
-                for voice in self._voices:
-                    if voice[4] == channel:  # a quick fade, so the cut makes no click
-                        n = int(self.sample_rate * CUT_S)
-                        rest = voice[0][voice[1] : voice[1] + n]
-                        ramp = np.linspace(1.0, 0.0, len(rest))[:, None]
-                        voice[0], voice[1] = (rest * ramp).astype(np.int16), 0
-                        voice[4] = None
+                self._cut(channel)
             if len(self._voices) >= MAX_VOICES:
                 del self._voices[0]
             self._voices.append([samples, 0, gain, duck, channel])
+
+    def cut(self, channel: str) -> None:
+        """Stop the clip playing on `channel`."""
+        with self._lock:
+            self._cut(channel)
+
+    def _cut(self, channel: str) -> None:
+        """Called with the lock held."""
+        for voice in self._voices:
+            if voice[4] == channel:  # a quick fade, so the cut makes no click
+                n = int(self.sample_rate * CUT_S)
+                rest = voice[0][voice[1] : voice[1] + n]
+                ramp = np.linspace(1.0, 0.0, len(rest))[:, None]
+                voice[0], voice[1] = (rest * ramp).astype(np.int16), 0
+                voice[4] = None
 
     def pause(self) -> None:
         with self._lock:

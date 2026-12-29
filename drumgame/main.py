@@ -367,6 +367,7 @@ class Session:
         practice: bool = False,
         trainer: bool = False,
         weak: list[tuple[int, int]] | None = None,
+        wait: bool = False,
     ):
         """Play `chart` to the end or until the player quits. Returns the screen
         (for what happened) and the stats. Records a best score if `scores` is given.
@@ -388,6 +389,7 @@ class Session:
             self.connected, self.audio, music, banner, speed, practice, trainer,
             find_chart_video(chart, chart_path),
             load_chart_kit(chart, chart_path, self.config) if self.audio else None,
+            wait,
         )  # fmt: skip
         if weak:
             screen.set_weak_spots(weak)
@@ -690,7 +692,7 @@ def menu(config: Config, args) -> int:
             screen.set_screen(session.surface)
         return screen
 
-    def pick_and_play(practice: bool, trainer: bool = False) -> None:
+    def pick_and_play(practice: bool, trainer: bool = False, wait: bool = False) -> None:
         songs = song_screen()
         while (choice := songs.run()) is not None:
             _song, entry = choice
@@ -703,14 +705,15 @@ def menu(config: Config, args) -> int:
                     f"Could not load {entry.path.name if entry.path else 'chart'}: {exc}"
                 )
                 continue
-            mode = "SPEED TRAINER" if trainer else "PRACTICE" if practice else ""
+            mode = "PRACTICE" if practice else ""
+            mode = "SPEED TRAINER" if trainer else "WAIT MODE" if wait else mode
             go = show_intro(session, songs, scores, choice, mode)
             if session.quit_requested:
                 state["quit"] = True
                 break
             if not go:
                 continue  # back to the song list
-            session.play_chart(chart, path, scores, practice, trainer)
+            session.play_chart(chart, path, scores, practice, trainer, wait=wait)
             if songs.screen is not session.surface:
                 songs.set_screen(session.surface)
             session.caption(brand.TITLE)
@@ -751,6 +754,8 @@ def menu(config: Config, args) -> int:
                 pick_and_play(practice=True)
             elif item.action == "trainer":
                 pick_and_play(practice=True, trainer=True)
+            elif item.action == "wait":
+                pick_and_play(practice=True, wait=True)
             elif item.action == "weakspots":
                 message = run_weak_spots(session, scores)
             elif item.action == "timingtest":

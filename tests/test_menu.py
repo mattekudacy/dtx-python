@@ -307,7 +307,7 @@ def test_menu_loop_plays_what_is_chosen_and_survives_a_broken_chart(
 
     played = []
 
-    def fake_play(self, chart, chart_path, scores=None, practice=False, trainer=False):
+    def fake_play(self, chart, chart_path, scores=None, practice=False, trainer=False, wait=False):
         played.append((chart.title, practice))
         return SimpleNamespace(), SimpleNamespace()
 
@@ -523,7 +523,7 @@ def test_trainer_and_warmups_start_what_they_say(quiet_main, monkeypatch, tmp_pa
     monkeypatch.setattr(WarmupScreen, "run", lambda self, max_seconds=None: next(asks))
     played = []
 
-    def fake_play(self, chart, chart_path, scores=None, practice=False, trainer=False):
+    def fake_play(self, chart, chart_path, scores=None, practice=False, trainer=False, wait=False):
         played.append((chart.title, chart_path, practice, trainer))
         return SimpleNamespace(), SimpleNamespace()
 
