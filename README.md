@@ -411,6 +411,15 @@ with that note on the line until you hit it (every pad of it, for a chord). It t
 counts four beats at the song's tempo and carries on from there. A note it waited for counts as GOOD and is left out of the
 timing figures, and a run with wait mode on sets no best score.
 
+### Replays and ghost runs
+
+Finish a song at full speed (no loop, no wait mode) and the hits of your
+highest-scoring run are kept. The next time you play it, the score panel shows
+**BEST +250** or **BEST -250**: how far ahead or behind that run you are at this
+point in the song. **Training > Watch best run** plays it back. Replays live beside
+the scores, in `replays/`. One stops counting if the chart, lane layout or judging
+windows change.
+
 ### Speed trainer
 
 Press `T` in practice mode (or pick **Training > Speed trainer**, which starts at 60%)

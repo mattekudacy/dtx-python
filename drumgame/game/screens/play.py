@@ -38,6 +38,7 @@ from drumgame.game.stretch import stretch
 from drumgame.game.video import VideoPlayer
 from drumgame.input.events import HitEvent
 from drumgame.input.keyboard_in import KeyboardInput
+from drumgame.replay import Ghost, Replay
 
 END_PAD_S = 1.5  # after the last note: the stage clear window opens then
 SILENCE = 300  # of 32767: quieter than this at the end of a song is silence
@@ -102,13 +103,17 @@ class PlayScreen(Screen):
         video_path: Path | None = None,
         kit: dict | None = None,
         wait: bool = False,
+        replay: Replay | None = None,
+        watch: bool = False,
     ) -> None:
         """`audio` plays the click and `music` (decoded PCM, see
         `audio.load_music`); without it the game runs silent on the CPU clock.
         `speed` (0.5 to 1) starts in practice mode at that fraction of full speed.
         `start_paused` opens on the pause screen, which lists the practice keys.
         `trainer` arms the speed trainer (T switches it on and off).
-        `wait` starts in wait mode (H switches it on and off)."""
+        `wait` starts in wait mode (H switches it on and off).
+        `replay` is the best stored run: raced as a ghost score, or, with
+        `watch`, played back in place of your own hits."""
         self.start_paused = start_paused
         self.chart = chart
         self.config = config  # arrange() needs it before Screen.__init__ runs
@@ -172,6 +177,11 @@ class PlayScreen(Screen):
 
         self.clock = SongClock(config.audio_offset_s, rate=self.practice.speed)
         self.judge = Judge(self.notes, config.windows)
+        self.replay = replay
+        self.watching = watch and replay is not None
+        self.ghost: Ghost | None = None
+        self.recorded: list[tuple[float, str]] = []  # this run's hits, for its own replay
+        self._watch_i = 0
         self.deltas: deque[float] = deque(maxlen=TIMING_HISTORY)
         self.diagnostics = Diagnostics()
         self.diagnostics.visible = config.diagnostics
@@ -351,6 +361,11 @@ class PlayScreen(Screen):
         begin = window[0] if window else -self.lead_in
         self.judge.restart(window)
         self.deltas.clear()
+        self.recorded.clear()
+        self._watch_i = 0
+        if self.replay is not None and not self.watching:
+            self.ghost = Ghost(self.replay, self.notes, self.config.windows)
+        self.used_practice = self.used_practice or self.watching  # no record for watching
         self.highway.hits.clear()
         self.holding, self._hold_menu = None, False
         self._stop_count()
@@ -466,7 +481,7 @@ class PlayScreen(Screen):
 
     def _practice_key(self, key: int) -> bool:
         """[ and ] change the speed, 1 and 2 mark a loop, 3 clears it, W loops a weak spot."""
-        if key not in PRACTICE_KEYS:
+        if key not in PRACTICE_KEYS or self.watching:
             return False
         if self._prep is not None:
             return True  # busy; the keys are ours, but ignored
@@ -727,6 +742,7 @@ class PlayScreen(Screen):
             self._check_count(wall)
             now = self._check_practice(wall, self._check_wait(self.clock.now()))
             self.used_practice = self.used_practice or self.practising
+            self._play_replay(now, wall)
             if not self.finished and self._prep is None:
                 for res in self.judge.update(now):
                     self.highway.register(res.lane, res.judgement, wall)
@@ -752,6 +768,8 @@ class PlayScreen(Screen):
                 hit = self.hits.get_nowait()
             except queue.Empty:
                 return
+            if self.watching:
+                continue  # the replay is playing; your hits are not part of it
             self.diagnostics.input_delay(wall - hit.time)
             self._hit_sound(hit)
             lane = self.layout.resolve(hit.lane)
@@ -766,10 +784,27 @@ class PlayScreen(Screen):
             if self.holding is not None:
                 self._held_hit(lane, wall)
                 continue
-            res = self.judge.hit(lane, self.clock.to_song_time(hit.time))
-            self.highway.register(lane, res.judgement, wall, res.delta_s)
-            if res.delta_s is not None:
-                self.deltas.append(res.delta_s)
+            t = self.clock.to_song_time(hit.time)
+            self.recorded.append((t, lane))
+            self._judge_hit(lane, t, wall)
+
+    def _judge_hit(self, lane: str, t: float, wall: float) -> None:
+        res = self.judge.hit(lane, t)
+        self.highway.register(lane, res.judgement, wall, res.delta_s)
+        if res.delta_s is not None:
+            self.deltas.append(res.delta_s)
+
+    def _play_replay(self, now: float, wall: float) -> None:
+        """Make the stored hits that are due by `now`, with their drum sounds."""
+        if not self.watching or self.paused or self.finished:
+            return
+        assert self.replay is not None
+        hits = self.replay.hits
+        while self._watch_i < len(hits) and hits[self._watch_i][0] <= now:
+            t, lane = hits[self._watch_i]
+            self._watch_i += 1
+            self._hit_sound(HitEvent(lane=lane, velocity=100, time=wall, source="keyboard"))
+            self._judge_hit(lane, t, wall)
 
     def _hit_sound(self, hit: HitEvent) -> None:
         """The drum sound for a hit, if the settings ask for one for this source."""
@@ -953,6 +988,21 @@ class PlayScreen(Screen):
         lead = len(score) - len(str(stats.score)) if stats.score else len(score) - 1
         ui.fancy(self.text, self.screen, score, 66, (well.centerx, well.centery), ui.CHROME_FILL,
                  anchor="center", tabular=True, faint=lead, outline=ui.WELL)  # fmt: skip
+        ahead = self.ahead_of_best(now)
+        if self.watching:
+            words, color = "REPLAY", ui.ACCENT
+        elif ahead is not None:
+            words, color = f"BEST {ahead:+d}", ui.OK if ahead >= 0 else ui.WARN
+        else:
+            return
+        self.text.draw(self.screen, words, ui.CAPTION, (inner.right, inner.top), color,
+                       "topright", display=True)  # fmt: skip
+
+    def ahead_of_best(self, now: float) -> int | None:
+        """Points ahead of (or behind) the best run at the same moment, if racing it."""
+        if self.ghost is None or self.used_practice:
+            return None
+        return self.judge.stats.score - self.ghost.score_at(now)
 
     def _draw_tiles(self, y: int, height: int, now: float, stats: Stats) -> None:
         """Accuracy, then the best combo so far, each a big number in a black box."""

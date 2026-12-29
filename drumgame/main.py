@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from drumgame import brand
+from drumgame import brand, replay
 from drumgame.chart.model import Chart
 from drumgame.config import Config, load_config
 from drumgame.game.ui_sounds import UiSounds
@@ -368,6 +368,7 @@ class Session:
         trainer: bool = False,
         weak: list[tuple[int, int]] | None = None,
         wait: bool = False,
+        watch: bool = False,
     ):
         """Play `chart` to the end or until the player quits. Returns the screen
         (for what happened) and the stats. Records a best score if `scores` is given.
@@ -384,12 +385,16 @@ class Session:
         speed = self.args.speed
         if trainer and speed >= 1.0:
             speed = TRAINER_START_SPEED  # the trainer starts slow and climbs
+        path = Path(chart_path) if chart_path else None
+        # Only songs that keep records keep replays (not warm-ups or the timing test).
+        matching = replay_fingerprint(chart, self.config)
+        stored = replay.load(path, matching) if scores is not None else None
         screen = PlayScreen(
             self.surface, chart, self.config, self.hits, self.keyboard, self.status,
             self.connected, self.audio, music, banner, speed, practice, trainer,
             find_chart_video(chart, chart_path),
             load_chart_kit(chart, chart_path, self.config) if self.audio else None,
-            wait,
+            wait, stored, watch,
         )  # fmt: skip
         if weak:
             screen.set_weak_spots(weak)
@@ -403,8 +408,9 @@ class Session:
         counts = screen.finished and not screen.used_practice
         if scores is not None and counts and stats.total > 0:
             best = Best(stats.score, stats.accuracy, grade(stats.accuracy), stats.max_combo)
-            if scores.record(Path(chart_path) if chart_path else None, best):
+            if scores.record(path, best):
                 print(f"new best: {best.grade}, {best.accuracy * 100:.1f}%")
+            replay.keep(path, replay.Replay(stats.score, matching, tuple(screen.recorded)))
         return screen, stats
 
     def close(self) -> None:
@@ -415,6 +421,15 @@ class Session:
         if self.midi is not None:
             self.midi.close()
         pygame.quit()
+
+
+def replay_fingerprint(chart: Chart, config: Config) -> str:
+    """The notes as they are played with these settings, and how they are judged."""
+    from drumgame.chart.simplify import collapse_lanes
+    from drumgame.chart.timing import chart_tempo_map, resolve_notes
+
+    notes = resolve_notes(collapse_lanes(chart.notes, config.layout), chart_tempo_map(chart))
+    return replay.fingerprint(notes, config.windows)
 
 
 def save_calibration(offset_ms: int, visual_offset_ms: int | None) -> Path:
@@ -692,7 +707,9 @@ def menu(config: Config, args) -> int:
             screen.set_screen(session.surface)
         return screen
 
-    def pick_and_play(practice: bool, trainer: bool = False, wait: bool = False) -> None:
+    def pick_and_play(
+        practice: bool, trainer: bool = False, wait: bool = False, watch: bool = False
+    ) -> None:
         songs = song_screen()
         while (choice := songs.run()) is not None:
             _song, entry = choice
@@ -707,13 +724,19 @@ def menu(config: Config, args) -> int:
                 continue
             mode = "PRACTICE" if practice else ""
             mode = "SPEED TRAINER" if trainer else "WAIT MODE" if wait else mode
+            if watch:
+                mode = "REPLAY"
+                matching = replay_fingerprint(chart, session.config)
+                if replay.load(entry.path, matching) is None:
+                    songs.show_message("No replay of this one yet: play it all the way through")
+                    continue
             go = show_intro(session, songs, scores, choice, mode)
             if session.quit_requested:
                 state["quit"] = True
                 break
             if not go:
                 continue  # back to the song list
-            session.play_chart(chart, path, scores, practice, trainer, wait=wait)
+            session.play_chart(chart, path, scores, practice, trainer, wait=wait, watch=watch)
             if songs.screen is not session.surface:
                 songs.set_screen(session.surface)
             session.caption(brand.TITLE)
@@ -756,6 +779,8 @@ def menu(config: Config, args) -> int:
                 pick_and_play(practice=True, trainer=True)
             elif item.action == "wait":
                 pick_and_play(practice=True, wait=True)
+            elif item.action == "watch":
+                pick_and_play(practice=False, watch=True)
             elif item.action == "weakspots":
                 message = run_weak_spots(session, scores)
             elif item.action == "timingtest":
