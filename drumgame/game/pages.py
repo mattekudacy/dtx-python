@@ -108,6 +108,13 @@ PAGES: dict[str, Page] = {
                 color="green",
             ),
             Item(
+                "Watch best run",
+                "Pick a song and watch your highest-scoring run of it played back. While you "
+                "play that song, the score shows how far ahead or behind that run you are.",
+                action="watch",
+                color="blue",
+            ),
+            Item(
                 "Weak spots",
                 "Loop the bars you missed most in your last full run, slowed down if you like. "
                 "Play a song through first so there is a run to look at.",

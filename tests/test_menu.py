@@ -307,7 +307,9 @@ def test_menu_loop_plays_what_is_chosen_and_survives_a_broken_chart(
 
     played = []
 
-    def fake_play(self, chart, chart_path, scores=None, practice=False, trainer=False, wait=False):
+    def fake_play(
+        self, chart, chart_path, scores=None, practice=False, trainer=False, wait=False, watch=False
+    ):
         played.append((chart.title, practice))
         return SimpleNamespace(), SimpleNamespace()
 
@@ -423,7 +425,7 @@ def test_a_score_is_recorded_only_for_an_ordinary_finished_run(
     class FakePlay:
         def __init__(self, *a, **k):
             self.finished, self.used_practice = finished, practised
-            self.weak_spots = []
+            self.weak_spots, self.recorded = [], []
 
         def run(self):
             return stats
@@ -523,7 +525,9 @@ def test_trainer_and_warmups_start_what_they_say(quiet_main, monkeypatch, tmp_pa
     monkeypatch.setattr(WarmupScreen, "run", lambda self, max_seconds=None: next(asks))
     played = []
 
-    def fake_play(self, chart, chart_path, scores=None, practice=False, trainer=False, wait=False):
+    def fake_play(
+        self, chart, chart_path, scores=None, practice=False, trainer=False, wait=False, watch=False
+    ):
         played.append((chart.title, chart_path, practice, trainer))
         return SimpleNamespace(), SimpleNamespace()
 
