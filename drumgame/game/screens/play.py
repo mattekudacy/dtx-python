@@ -30,6 +30,7 @@ from drumgame.game.highway import Highway
 from drumgame.game.judge import Judge, Judgement, Stats, grade
 from drumgame.game.kit import Kit
 from drumgame.game.metronome import click_schedule
+from drumgame.game.overlay import ExportPanel, Run
 from drumgame.game.practice import Practice, SpeedTrainer
 from drumgame.game.report import Report, build_report
 from drumgame.game.results_view import REVEAL_END, draw_results, draw_stage_clear
@@ -132,6 +133,8 @@ class PlayScreen(Screen):
         self.last_note_time = self.notes[-1].time if self.notes else 0.0
         self.end_time = self.last_note_time + END_PAD_S
         self.kit = Kit(kit or {}, self.notes)
+        self._kit_sounds = kit
+        self.export_panel: ExportPanel | None = None  # the results screen's Make video
         # The stage is cleared when the song is over, not at its last note.
         self.finish_time = self.end_time
         if music is not None:
@@ -690,7 +693,7 @@ class PlayScreen(Screen):
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     running = False
-                elif self.system_event(event):
+                elif self.system_event(event) or self._export_event(event):
                     pass
                 elif (
                     (
@@ -708,6 +711,13 @@ class PlayScreen(Screen):
                     or (event.type == pygame.MOUSEBUTTONDOWN and event.button == 1)
                 ) and self.skip_reveal(time.perf_counter()):
                     pass  # the reveal jumped to its end
+                elif (
+                    event.type == pygame.KEYDOWN
+                    and event.key == pygame.K_v
+                    and self.can_export
+                    and not self._clearing(time.perf_counter())
+                ):
+                    self.open_export()
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                     # Esc never throws a run away in one press: it pauses first.
                     if self.finished or self.paused:
@@ -752,11 +762,15 @@ class PlayScreen(Screen):
                     self._say_stage_clear()
 
             self._results_audio(wall)
+            if self.export_panel is not None:
+                self.export_panel.step()
             self.draw(now, wall)
             self.present(idle_hide=True)
             frame_clock.tick(self.config.fps)
             if max_seconds is not None and wall - started >= max_seconds:
                 running = False
+        if self.export_panel is not None:
+            self.export_panel.close()  # a half-made video is removed
         self.close_video()
         if self.audio is not None:
             self.audio.stop()
@@ -828,6 +842,8 @@ class PlayScreen(Screen):
         screen, hw = self.screen, self.highway
         if self.finished and self._prep is None and not self._clearing(wall):
             self._draw_results(self._reveal_time(wall))  # it covers the whole screen
+            if self.export_panel is not None:
+                self.export_panel.draw(screen, self.text)
             if self.diagnostics.visible:
                 self._draw_diagnostics()
             return
@@ -1275,8 +1291,42 @@ class PlayScreen(Screen):
                                        "center", ui.TEXT, always=True)  # fmt: skip
             y += n * px(36)
 
+    @property
+    def can_export(self) -> bool:
+        """A finished run can be made into a video if it went straight through at
+        full speed, or is the best run being watched."""
+        return self.finished and (self.watching or not self.used_practice)
+
+    def open_export(self) -> None:
+        if not self.can_export:
+            return
+        hits = self.replay.hits if self.watching and self.replay else tuple(self.recorded)
+        run = Run(
+            self.chart, self.notes, self.grid, self.layout, hits, self.lead_in,
+            self.finish_time, [(t, a) for t, a in self._clicks if t < 0], self.music,
+            self._kit_sounds,
+        )  # fmt: skip
+        self.export_panel = ExportPanel(run, self.config)
+
+    def _export_event(self, event: pygame.event.Event) -> bool:
+        """While the Make video card is up it takes the keys and the mouse."""
+        panel = self.export_panel
+        if panel is None:
+            return False
+        if event.type == pygame.KEYDOWN:
+            panel.key(event.key)
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            panel.click(event.pos)
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 3:
+            panel.key(pygame.K_ESCAPE)
+        if panel.closed:
+            self.export_panel = None
+        return True
+
     def _results_hints(self) -> str:
         hints = "Backspace retry    Esc quit"
+        if self.can_export:
+            hints = "V make video    " + hints
         if self._weak:
             hints = f"W practise {self._spot_name(self._weak[0])}    " + hints
         return hints
