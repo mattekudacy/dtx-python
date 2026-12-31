@@ -440,6 +440,8 @@ class Session:
         if weak:
             screen.set_weak_spots(weak)
         stats = screen.run()
+        if screen.offset_saved:
+            self.reload_config()
         if screen.weak_spots:
             self.last_run = LastRun(chart, chart_path, screen.weak_spots)
         print(

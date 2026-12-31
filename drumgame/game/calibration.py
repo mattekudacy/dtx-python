@@ -21,6 +21,8 @@ WINDOW_S = 0.300  # a hit further than this from every click is not a try at one
 MIN_HITS = 12
 MAX_SPREAD_MS = 35.0  # beyond this the hits are too uneven to trust a median
 MAD_TO_SIGMA = 1.4826  # scales a median absolute deviation to a standard deviation
+RUN_MIN_HITS = 20  # a run with fewer hits says too little to change a setting
+RUN_MIN_SHIFT_MS = 10.0  # closer to the beat than this is not worth correcting
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,3 +99,16 @@ def analyze(
         reliable=problem is None,
         problem=problem,
     )
+
+
+def suggest_shift(deltas: Sequence[float]) -> int | None:
+    """What to add to `audio.offset_ms` after a run whose hits landed `deltas`
+    seconds from their notes (positive = late), or None if the run does not show
+    a steady habit worth correcting."""
+    if len(deltas) < RUN_MIN_HITS:
+        return None
+    median = statistics.median(deltas)
+    mad = statistics.median(abs(d - median) for d in deltas)
+    if abs(median) * 1000 < RUN_MIN_SHIFT_MS or mad * MAD_TO_SIGMA * 1000 > MAX_SPREAD_MS:
+        return None
+    return -round(median * 1000)
