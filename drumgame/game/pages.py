@@ -129,6 +129,13 @@ PAGES: dict[str, Page] = {
                 color="orange",
             ),
             Item(
+                "Today's practice",
+                "Three drills picked for the drums you have been missing, different each day, "
+                "then the weak bars of the last song you played.",
+                action="today",
+                color="green",
+            ),
+            Item(
                 "Warm-ups",
                 "Rudiments, grooves, fills, kick patterns and a pad-by-pad check at a tempo you "
                 "choose, marked with the hand for each note. No chart needed.",

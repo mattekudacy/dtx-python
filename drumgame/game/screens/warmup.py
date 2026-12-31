@@ -47,6 +47,8 @@ class WarmupScreen(Screen):
         self._top = 0  # the first row of the group that is in view
         self.bpm = START_BPM  # one for the whole set
         self.checked: list[str] = []  # in the order they were checked, which they play in
+        self.title, self.note = "WARM-UPS", ""
+        self.once = False  # leave after one set, not back to the list
         self.quit_requested = False
         self._sliding = False  # the mouse is holding the tempo slider
         super().__init__(screen, config)
@@ -77,6 +79,13 @@ class WarmupScreen(Screen):
         if bpm != self.bpm:
             self.bpm = bpm
             self.sounds.move()
+
+    def choose(self, names: tuple[str, ...], bpm: int) -> None:
+        """Start with `names` checked at `bpm`, and the first of them on screen."""
+        self.checked, self.bpm = list(names), bpm
+        first = next(e for e in EXERCISES if e.name == names[0])
+        self.group = GROUPS.index(first.group)
+        self.row = self.listed.index(first)
 
     def toggle(self) -> None:
         """Check the highlighted exercise, last in the order, or uncheck it."""
@@ -364,7 +373,8 @@ class WarmupScreen(Screen):
             "Left Right tempo    Shift 10 BPM    Up Down exercise    Space add    Tab group    "
             "Enter start    Esc back"
         )
-        plate, content = chrome.screen_frame(screen, text, "WARM-UPS", hint)
+        notice = (self.note, ui.LABEL) if self.note else None
+        plate, content = chrome.screen_frame(screen, text, self.title, hint, notice=notice)
         self.zones.add(plate, "back")
         gap = px(GAP)
         left = pygame.Rect(content.left, content.top, min(px(LIST_W), content.width // 2),

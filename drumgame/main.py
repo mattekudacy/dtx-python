@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import datetime
+import itertools
 import queue
 import sys
 import time
@@ -13,7 +15,7 @@ from drumgame import brand, replay
 from drumgame.chart.model import Chart
 from drumgame.config import Config, load_config
 from drumgame.game.ui_sounds import UiSounds
-from drumgame.history import History, charts_played
+from drumgame.history import History, charts_played, lane_misses
 from drumgame.input.mapping import Debouncer
 from drumgame.input.midi_in import MidiInput, list_input_ports
 
@@ -727,8 +729,9 @@ def run_learn(session: Session) -> str:
         session.reopen_midi()  # with the new map, if there is one
 
 
-def weak_spots_from_history(config: Config) -> LastRun | None:
-    """The latest song played, from any session, that has something to practise."""
+def played_songs(config: Config):
+    """The songs with a history, the latest played first: each chart's path and
+    chart, its notes and bar starts as they are played now, and its History."""
     from drumgame.chart.simplify import collapse_lanes
     from drumgame.chart.timing import beat_grid, chart_tempo_map, resolve_notes
 
@@ -744,10 +747,24 @@ def weak_spots_from_history(config: Config) -> LastRun | None:
             for b in beat_grid(chart.resolution, chart.time_signatures, chart.end_tick)
             if b.beat == 0
         ]
-        weak = History(path, replay_fingerprint(chart, config)).weak_spots(notes, bars)
+        yield path, chart, notes, bars, History(path, replay_fingerprint(chart, config))
+
+
+def weak_spots_from_history(config: Config) -> LastRun | None:
+    """The latest song played, from any session, that has something to practise."""
+    for path, chart, notes, bars, past in played_songs(config):
+        weak = past.weak_spots(notes, bars)
         if weak:
             return LastRun(chart, None if path is None else str(path), weak)
     return None
+
+
+def recent_lane_misses(config: Config, songs: int = 8) -> dict[str, tuple[int, int]]:
+    """For each drum, how often it was asked for and missed in the latest songs."""
+    misses: dict[str, tuple[int, int]] = {}
+    for _, _, notes, _, past in itertools.islice(played_songs(config), songs):
+        lane_misses(past.recent(), notes, misses)
+    return misses
 
 
 def run_weak_spots(session: Session, scores) -> str:
@@ -760,11 +777,30 @@ def run_weak_spots(session: Session, scores) -> str:
     return ""
 
 
+def run_today(session: Session, scores) -> str:
+    """Today's practice: the warm-ups screen with three drills already checked,
+    picked for the drums you miss, then the weak bars of your latest song."""
+    from drumgame.chart.today import plan
+    from drumgame.game.results_view import LANE_NAMES
+    from drumgame.game.screens.warmup import WarmupScreen
+
+    today = plan(recent_lane_misses(session.config), datetime.date.today().toordinal())
+    picker = WarmupScreen(session.surface, session.config)
+    picker.sounds = session.sounds
+    picker.title, picker.once = "TODAY'S PRACTICE", True  # on to the song afterwards
+    picker.choose(today.names, today.bpm)
+    if today.weak:
+        drums = " and ".join(LANE_NAMES[lane].lower() for lane in today.weak)
+        picker.note = f"For your {drums}"
+    if run_sets(session, picker) and weak_spots_from_history(session.config):
+        session.last_run = None  # the latest song's, from its history
+        run_weak_spots(session, scores)
+    return ""
+
+
 def run_warmups(session: Session, state: dict) -> str:
     """Pick warm-ups and play them through, as often as the player likes. Returns a
     line to show afterwards (empty if there is nothing to say)."""
-    from drumgame.chart.warmups import build_set
-    from drumgame.game.screens.round import RoundScreen
     from drumgame.game.screens.warmup import WarmupScreen
 
     picker = state.get("warmups")
@@ -774,6 +810,17 @@ def run_warmups(session: Session, state: dict) -> str:
     else:
         picker.config = session.config  # the settings may have changed since
         picker.set_screen(session.surface)
+    run_sets(session, picker)
+    return ""
+
+
+def run_sets(session: Session, picker) -> bool:
+    """Play what `picker` offers until the player leaves it. True if a set was
+    played to the end and the window is still open."""
+    from drumgame.chart.warmups import build_set
+    from drumgame.game.screens.round import RoundScreen
+
+    finished = False
     while (choice := picker.run()) is not None:
         names, bpm = choice
         number = 1
@@ -783,6 +830,7 @@ def run_warmups(session: Session, state: dict) -> str:
                 picker.quit_requested = True
             if screen.closed or not screen.finished:
                 break
+            finished = True
             after = RoundScreen(session.surface, session.config)
             after.sounds = session.sounds
             after.offer(number, bpm, stats.accuracy)
@@ -794,9 +842,11 @@ def run_warmups(session: Session, state: dict) -> str:
         if picker.screen is not session.surface:
             picker.set_screen(session.surface)
         session.caption(brand.TITLE)
+        if finished and picker.once:
+            break
     if picker.quit_requested:
         session.quit_requested = True
-    return ""
+    return finished and not picker.quit_requested
 
 
 def run_settings(session: Session) -> str:
@@ -1014,6 +1064,10 @@ def menu(config: Config, args) -> int:
 
                 session.play_chart(build("Timing test"), None)
                 session.caption(brand.TITLE)
+            elif item.action == "today":
+                message = run_today(session, scores)
+                if session.quit_requested:
+                    break
             elif item.action == "warmups":
                 message = run_warmups(session, state)
                 if session.quit_requested:

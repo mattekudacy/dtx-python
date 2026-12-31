@@ -514,6 +514,12 @@ When a set is finished, leave its results (`Esc`) and you are offered another ro
 5 BPM faster. Left and Right change that tempo, `Enter` goes again and `Esc` stops.
 Quitting part way does not ask.
 
+**Training > Today's practice** is the same screen with three drills already checked
+and a tempo set: a rudiment to warm up, then drills for the drums you have missed
+most in your latest songs, changing from day to day. Change anything, then `Enter`.
+When the set is over and you stop, it goes on to loop the weak bars of the last song
+you played.
+
 ## Calibrating latency
 
 ```bash
