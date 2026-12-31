@@ -151,7 +151,7 @@ def test_warmup_screen_leaves_wraps_and_draws(env):
     screen, press, pg = env
     press(pg.K_UP, pg.K_ESCAPE)
     assert screen.run(max_seconds=5) is None
-    assert screen.row == len(EXERCISES) - 1  # Up from the top wraps to the last
+    assert screen.row == len(screen.listed) - 1  # Up from the top wraps to the last
     for _ in range(60):
         screen.change_bpm(10)
     assert screen.bpm[screen.exercise.name] == MAX_BPM

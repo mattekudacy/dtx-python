@@ -46,7 +46,10 @@ class TempoMap:
 
 def resolve_notes(notes: Iterable[Note], tempo_map: TempoMap) -> list[TimedNote]:
     """Convert notes to seconds, sorted by time."""
-    out = [TimedNote(tempo_map.tick_to_seconds(n.tick), n.lane, n.ghost, n.sample) for n in notes]
+    out = [
+        TimedNote(tempo_map.tick_to_seconds(n.tick), n.lane, n.ghost, n.sample, n.hand)
+        for n in notes
+    ]
     out.sort(key=lambda n: n.time)
     return out
 

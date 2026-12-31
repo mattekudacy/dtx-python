@@ -89,7 +89,7 @@ warm-ups into Training), M4 and M5 filled in as their parts exist, M6, M8.
 ## E. Practice
 
 - [x] **E1** Offer the suggested offset on the results screen: when a run is consistently early or late, one key applies the correction
-- [ ] **E2** More drills, grouped (rudiments, grooves, fills, kick patterns), well beyond the current seven warm-ups
+- [x] **E2** More drills, grouped (rudiments, grooves, fills, kick patterns), well beyond the current seven warm-ups
 - [ ] **E3** Today's practice: a short set picked from your weak spots and the drills, played one after another
 
 ## F. Playing without a screen in front of you
