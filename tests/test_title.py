@@ -116,7 +116,7 @@ def test_the_drums_are_heard_on_their_beats(pg):
         t += 1 / 60
     played = screen.sounds.played
     assert played[: len(CLICKS)] == ["hh_pedal"] * 4
-    assert played[4:] == ["kick", "snare", "tom_mid", "tom_mid", "tom_floor",
+    assert played[4:] == ["kick", "snare", "tom_hi", "tom_mid", "tom_floor",
                           "kick", "crash_l", "crash_r"]  # fmt: skip
 
 
@@ -266,6 +266,41 @@ def test_the_prompt_mentions_pads_only_with_a_kit(pg, monkeypatch):
         said.clear()
         screen.draw(100.0)
         assert said == ["PRESS ENTER OR HIT A PAD" if connected else "PRESS ENTER"]
+
+
+@pytest.mark.parametrize("size", [(640, 360), (1280, 720), (1920, 1080), (900, 800)])
+def test_the_whole_kit_is_inside_the_window(pg, size):
+    screen = make(size)
+    window = pg.Rect((0, 0), size)
+    for piece in screen.kit.pieces:
+        for part in (piece.stand, piece.moving[len(piece.moving) // 2]):
+            if part is not None:
+                seen = part.face.get_bounding_rect(min_alpha=40)
+                seen.move_ip(piece.at[0] - part.anchor[0], piece.at[1] - part.anchor[1])
+                assert window.contains(seen), piece.spot
+
+
+def test_the_kit_has_a_piece_for_everything_the_band_plays(pg):
+    lanes = {piece.spot.lane for piece in make().kit.pieces}
+    played = {lane for step in range(-8, title.PHRASE) for lane in struck(step)}
+    assert played <= lanes
+
+
+def test_a_struck_piece_moves_and_the_others_do_not(pg):
+    from drumgame.game import kit_art
+
+    screen = make((1280, 720), with_hub=False)
+
+    def drawn(hit):
+        screen.screen.fill((0, 0, 0))
+        screen.kit.draw(screen.screen, lambda p: (0.03 if p.spot.lane == hit else 99.0, 0, 0))
+        return pg.surfarray.array3d(screen.screen).astype(np.int16)
+
+    rest = drawn(None)
+    for lane in ("crash_l", "hihat", "snare"):  # all on the left
+        moved = np.abs(drawn(lane) - rest).max(axis=2) > 30
+        assert moved[:640].any() and not moved[640:].any()
+    assert kit_art.swing(5.0) == 0.0 and kit_art.dip(5.0) == 0.0
 
 
 def test_no_mascot_and_no_menu_behind_still_work(pg, monkeypatch):

@@ -1,6 +1,6 @@
 """The pieces of the title screen, drawn once for a window size so that a frame
-only blits: the dark stage and its spotlights, the drum kit, the big cymbal
-behind the mascot, the drumsticks of the count-in and the confetti.
+only blits: the dark stage and its spotlights, the big cymbal behind the mascot,
+the drumsticks of the count-in and the confetti. (The drum kit is in kit_art.py.)
 
 Confetti flies by formula: where a piece is depends only on how long ago it was
 fired, so nothing is stepped from frame to frame and any moment can be drawn.
@@ -10,111 +10,13 @@ from __future__ import annotations
 
 import math
 import random
-import re
 from dataclasses import dataclass
 
 import pygame
 
 from drumgame.game import art, svg, theme, ui
+from drumgame.game.kit_art import Kit
 from drumgame.game.ui import LANE_COLORS, Color
-
-STEEL_DARK: Color = (52, 56, 104)
-STEEL_LIGHT: Color = (190, 200, 240)
-
-
-# -- the kit ---------------------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Spot:
-    """A piece of the kit: where it stands and what it is. Distances are design
-    pixels: `x` from the middle of the window, `y` from its bottom edge."""
-
-    lane: str
-    icon: str  # an SVG asset
-    x: float
-    y: float
-    size: float
-    lit: int  # which count of the count-in turns its light on, 1 to 4
-
-
-KIT: tuple[Spot, ...] = (
-    Spot("crash_l", "cymbal", -488, 470, 272, 1),
-    Spot("ride", "cymbal", 488, 470, 272, 2),
-    Spot("hihat", "hihat", -532, 280, 210, 2),
-    Spot("tom_mid", "drum", 540, 268, 200, 1),
-    Spot("snare", "drum", -486, 108, 250, 3),
-    Spot("tom_floor", "drum", 486, 108, 268, 3),
-)
-SWING = tuple(range(-14, 15, 2))  # degrees a struck cymbal is drawn at
-
-
-def swing(age: float) -> float:
-    """How far a cymbal struck `age` seconds ago leans, in degrees."""
-    return 14 * math.exp(-3.2 * age) * math.cos(13 * age) if 0 <= age < 2 else 0.0
-
-
-def dip(age: float) -> float:
-    """How far down a drum struck `age` seconds ago is pushed, 0 to 1."""
-    return math.exp(-13 * age) if 0 <= age < 0.6 else 0.0
-
-
-def _cymbal_svg(name: str) -> str:
-    """A cymbal without its stand, in the middle of its picture so it can turn."""
-    text = re.sub(r'<line [^>]*y2="94"[^>]*/>|<path d="M50,94[^>]*/>', "", svg.text_of(name))
-    middle = 40 if name == "cymbal" else 44
-    return text.replace('viewBox="0 0 100 100"', f'viewBox="0 {middle - 50} 100 100"')
-
-
-class Kit:
-    """The drums at the sides of the stage."""
-
-    def __init__(self, size: tuple[int, int], text: ui.Text) -> None:
-        px = text.px
-        w, h = size
-        self.px = px
-        self.floor = h
-        self.at: dict[str, tuple[int, int]] = {}
-        self._pictures: dict[str, list[pygame.Surface]] = {}
-        widest = w / 2 - px(84)
-        for spot in KIT:
-            x = math.copysign(min(px(abs(spot.x)), widest), spot.x)
-            self.at[spot.lane] = (round(w / 2 + x), h - px(spot.y))
-            side = px(spot.size)
-            colors = art.icon_colors(LANE_COLORS[spot.lane])
-            if spot.icon == "drum":
-                self._pictures[spot.lane] = [svg.load("drum", (side, side), colors)]
-            else:
-                flat = svg.render(svg.recolor(_cymbal_svg(spot.icon), colors), (side, side))
-                lean = -7 if spot.x < 0 else 7  # set up facing the player
-                self._pictures[spot.lane] = [
-                    pygame.transform.rotozoom(flat, a - lean, 1.0) for a in SWING
-                ]
-
-    def draw(self, screen: pygame.Surface, spot: Spot, age: float, drop: int, dx: int) -> None:
-        """One piece, struck `age` seconds ago, `drop` pixels below its place."""
-        px = self.px
-        x, y = self.at[spot.lane]
-        x, y = x + dx, y + drop
-        pictures = self._pictures[spot.lane]
-        if spot.icon == "drum":
-            y += round(px(12) * dip(age))
-            for side in (-1, 1):  # its legs
-                leg = x + side * px(spot.size * 0.33)
-                self._rod(screen, (leg, y), (leg + side * px(8), self.floor + drop), 9)
-            picture = pictures[0]
-        else:
-            self._rod(screen, (x, y), (x, self.floor + drop), 11)
-            turn = swing(age) * (1 if spot.x < 0 else -1)
-            step = min(range(len(SWING)), key=lambda i: abs(SWING[i] - turn))
-            picture = pictures[step]
-        screen.blit(picture, picture.get_rect(center=(x, y)))
-
-    def _rod(self, screen: pygame.Surface, a, b, width: float) -> None:
-        thick = max(2, self.px(width))
-        pygame.draw.line(screen, STEEL_DARK, a, b, thick)
-        pygame.draw.line(screen, STEEL_LIGHT, a, b, max(1, thick // 3))
-
 
 # -- the stage -------------------------------------------------------------------
 
@@ -143,13 +45,13 @@ def dark_stages(size: tuple[int, int], text: ui.Text, kit: Kit, lit: pygame.Surf
     stages = [dark]
     for count in (1, 2, 3, 4):
         stage = stages[-1].copy()
-        for spot in KIT:
-            if spot.lit != count:
+        for piece in kit.pieces:
+            spot = piece.spot
+            if spot.lit != count or spot.kind == "rack":  # the toms share the kicks' light
                 continue
-            x, _y = kit.at[spot.lane]
+            x = piece.at[0]
             start = x + (px(230) if x < w / 2 else -px(230))
-            foot = h - px(34)
-            cone = _cone_svg(w, h, start, x, foot, px(spot.size * 0.55), LANE_COLORS[spot.lane])
+            cone = _cone_svg(w, h, start, x, h - px(30), px(130), LANE_COLORS[spot.lane])
             stage.blit(svg.rasterise(cone, size), (0, 0))
         if count == 4:  # the last one falls on the empty middle: someone is coming
             cone = _cone_svg(w, h, w / 2, w / 2, h - px(70), px(300), theme.ICE)

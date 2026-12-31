@@ -22,10 +22,10 @@ import pygame
 
 from drumgame.config import Config
 from drumgame.game import art, menu_music, svg, theme, title_art, ui
+from drumgame.game.kit_art import Kit, Piece
 from drumgame.game.menu_music import BEAT_S, FIRST_HIT_S
 from drumgame.game.screens.base import Screen
 from drumgame.game.screens.hub import STATUS_H, HubScreen, logo_size, make_logo
-from drumgame.game.title_art import KIT
 from drumgame.lanes import LANES
 
 # The entrance, in seconds from the start. The two words of the spoken name are
@@ -45,7 +45,7 @@ STALE_S = 0.12  # a drum sound later than this is left out
 
 # What the kit plays, by half beats counted from the landing.
 FILL: dict[int, tuple[str, ...]] = {
-    -6: ("kick",), -4: ("snare",), -3: ("tom_mid",), -2: ("tom_mid",), -1: ("tom_floor",),
+    -6: ("kick",), -4: ("snare",), -3: ("tom_hi",), -2: ("tom_mid",), -1: ("tom_floor",),
 }  # fmt: skip
 PHRASE = 32  # half beats before the pattern comes round again
 
@@ -68,7 +68,7 @@ def struck(step: int) -> tuple[str, ...]:
     if at == 0:
         return ("kick", "crash_l", "ride")
     if at >= PHRASE - 4:
-        return (("snare",), ("tom_mid",), ("tom_mid",), ("tom_floor",))[at - PHRASE + 4]
+        return (("snare",), ("tom_hi",), ("tom_mid",), ("tom_floor",))[at - PHRASE + 4]
     if at % 2:
         return ()
     if at % 4 == 0:
@@ -127,7 +127,7 @@ class TitleScreen(Screen):
         px, text = self.px, self.text
         self.middle = (w // 2, h - px(420))  # of the big cymbal, and of the lights
         self.backdrop = theme.Backdrop(size, stage=(0.5, self.middle[1] / h))
-        self.kit = title_art.Kit(size, text)
+        self.kit = Kit(size, text)
         self.confetti = title_art.Confetti(size, text)
         self.shade = title_art.shade(size, px(250))
 
@@ -140,9 +140,9 @@ class TitleScreen(Screen):
         if picture is not None:
             self.sway = [pygame.transform.rotozoom(picture, a, 1.0) for a in SWAY]
 
-        big = logo_size(text, min(px(900), w - px(60)), 330)
+        big = logo_size(text, min(px(800), w - px(60)), 330)
         whole = make_logo(text, big)
-        self.logo_center = (w // 2, h - px(196))
+        self.logo_center = (w // 2, h - px(222))
         box = whole.get_bounding_rect()
         middle = (box.centerx, box.centery)
         self.logo = whole.subsurface(box).copy()
@@ -416,30 +416,43 @@ class TitleScreen(Screen):
                 pygame.draw.circle(self.screen, color, self.logo_center, r, thick)
 
     def _draw_kit(self, t: float, beat: float, still: bool, shake: tuple[int, int]) -> None:
-        for spot in KIT:
+        hits = []
+
+        def state(piece: Piece) -> tuple[float, int, int] | None:
+            spot = piece.spot
             k = 1.0 if still else (t - CLICKS[spot.lit - 1]) / 0.32
             if k <= 0:
-                continue
-            drop = round(self.px(spot.y + spot.size) * (1 - back_out(k)))
+                return None
+            # each comes up from below the stage, so nothing is seen without its foot
+            drop = round(self.px(spot.y + spot.size) * (1 - back_out(k))) if k < 1 else 0
             age = 99.0 if still else since(spot.lane, beat)
-            self.kit.draw(self.screen, spot, age, drop, shake[0])
             if age < 0.3:
-                self._draw_hit(self.kit.at[spot.lane], ui.LANE_COLORS[spot.lane], spot.size, age)
+                hits.append((piece, age))
+            return age, shake[0], max(0, drop)
 
-    def _draw_hit(self, at: tuple[int, int], color: ui.Color, size: float, age: float) -> None:
-        """Strokes thrown out from a drum that was just hit."""
+        self.kit.draw(self.screen, state)
+        for piece, age in hits:
+            self._draw_hit(piece, age)
+
+    def _draw_hit(self, piece: Piece, age: float) -> None:
+        """Strokes thrown out from what was just hit."""
+        spot = piece.spot
+        if spot.kind == "kick":  # its head lights up; the rest of it is behind other things
+            return
         k = ui.ease_out(age / 0.3)
         px = self.px
-        x, y = at[0], at[1] - px(size * 0.1)
-        inner, outer = size * (0.34 + 0.3 * k), size * (0.46 + 0.3 * k)
-        width = max(1, round(px(10) * (1 - k)))
+        x, y = piece.at
+        width = max(1, round(px(9) * (1 - k)))
+        wide = spot.size * 0.5
+        color = ui.LANE_COLORS[spot.lane]
         for i in range(9):
             a = math.pi * (1 + (i + 0.5) / 9)  # over the top half
-            ca, sa = math.cos(a), math.sin(a) * 0.7
+            ca, sa = math.cos(a), math.sin(a)
+            inner, outer = 14 + 26 * k, 34 + 34 * k  # how far off its edge
             pygame.draw.line(
                 self.screen, art.WHITE if i % 2 else color,
-                (x + px(inner * ca), y + px(inner * sa)),
-                (x + px(outer * ca), y + px(outer * sa)), width,
+                (x + px((wide + inner) * ca), y + px((wide * 0.34 + inner) * sa)),
+                (x + px((wide + outer) * ca), y + px((wide * 0.34 + outer) * sa)), width,
             )  # fmt: skip
 
     def _draw_mascot(
@@ -562,15 +575,15 @@ class TitleScreen(Screen):
         slide = 1.0 if still else ui.ease_out(age / 0.3)
         words = "PRESS ENTER OR HIT A PAD" if self.kit_connected() else "PRESS ENTER"
         lift = 0 if still else round(px(4) * math.sin(age * math.tau / 1.52))
-        y = h - px(48) + round(px(110) * (1 - slide)) - lift
-        size = 58
-        plate = pygame.Rect(0, 0, self.text.width(words, size, True) + px(90), px(62))
+        y = h - px(42) + round(px(110) * (1 - slide)) - lift
+        size = 50
+        plate = pygame.Rect(0, 0, self.text.width(words, size, True) + px(74), px(54))
         plate.center = (w // 2, y)
         art.button(screen, plate, theme.VERMILION, self.text.scale, True, 20)
         ui.fancy(self.text, screen, words, size, (w // 2, y), ui.CHROME_FILL, "center")
         if self.version:
-            self.text.draw(screen, self.version, ui.CAPTION, (w - px(16), h - px(12)),
-                           ui.TEXT_DIM, "bottomright")  # fmt: skip
+            self.text.draw(screen, self.version, ui.CAPTION, (w - px(16), px(10)),
+                           ui.TEXT_DIM, "topright")  # fmt: skip
 
     def _draw_wipe(self, now: float, gone: float) -> None:
         """The main menu's stage coming in from the right behind slanted bands."""
