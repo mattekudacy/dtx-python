@@ -540,6 +540,13 @@ calibrating and learning pads still need the keyboard or mouse.
 **Favourites:** `F2` (or the floor tom) marks the chosen song with a star. The
 **Favourite** sort, on `Tab`, lists those first.
 
+## New versions
+
+Once a day the game asks GitHub for the number of the latest release, and if it is
+newer the main menu says so: `U` or a click opens the download page. Nothing about
+you or your songs is sent, and nothing is downloaded by itself. **Settings > Check
+for updates** turns it off.
+
 ## Calibrating latency
 
 ```bash

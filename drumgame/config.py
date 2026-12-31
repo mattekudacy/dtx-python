@@ -58,6 +58,7 @@ class Config:
     reduce_motion: bool
     layout: Layout
     diagnostics: bool = False
+    check_updates: bool = True
     music_volume: int = 100
     click_volume: int = 100
     hit_volume: int = 80
@@ -143,6 +144,7 @@ class Config:
             song_video=song_video,
             video_brightness=brightness,
             visual_offset_s=float(video.get("visual_offset_ms", 0)) / 1000,
+            check_updates=bool(d.get("updates", {}).get("check", True)),
         )
 
 
@@ -186,6 +188,9 @@ def _apply_saved_settings(data: dict[str, Any], saved: dict[str, Any]) -> None:
             data["audio"]["drum_kit"] = audio["drum_kit"]
         if audio.get("hit_sounds") in HIT_SOUND_MODES:
             data["audio"]["hit_sounds"] = audio["hit_sounds"]
+    updates = saved.get("updates")
+    if isinstance(updates, dict) and isinstance(updates.get("check"), bool):
+        data.setdefault("updates", {})["check"] = updates["check"]
     video = saved.get("video")
     if isinstance(video, dict):
         scroll = video.get("scroll_seconds")

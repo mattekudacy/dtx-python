@@ -6,11 +6,13 @@ from __future__ import annotations
 
 import math
 import time
+import webbrowser
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import pygame
 
-from drumgame import brand
+from drumgame import brand, updates
 from drumgame.config import Config
 from drumgame.game import art, chrome, pads, theme, ui
 from drumgame.game.chrome import wrap
@@ -52,6 +54,7 @@ class HubScreen(Screen):
         self.status_fn = status_fn
         self.selected = page.first_enabled()
         self.quit_requested = False  # the window was closed
+        self.new_version: Callable[[], str] = lambda: ""  # a newer release, once known
         self._message = ""
         self._message_until = 0.0
         self._born: float | None = None  # when the page opened, for the slide-in
@@ -82,6 +85,16 @@ class HubScreen(Screen):
         if isinstance(tag, tuple) and tag[0] == "item" and tag[1] != self.selected:
             self.selected = tag[1]
             self.sounds.move()
+
+    @property
+    def _offering(self) -> str:
+        """The newer version the main menu is telling the player about, or ""."""
+        return self.new_version() if self.page.id == "main" else ""
+
+    def open_download(self) -> None:
+        webbrowser.open(updates.DOWNLOAD_PAGE)
+        self.show_message(f"Opening {updates.DOWNLOAD_PAGE}")
+        self.sounds.select()
 
     def show_message(self, message: str, seconds: float = MESSAGE_S) -> None:
         self._message = message
@@ -122,6 +135,8 @@ class HubScreen(Screen):
                     elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
                         result = self.choose()
                         running = result is None
+                    elif key == pygame.K_u and self._offering:
+                        self.open_download()
                     elif key == pygame.K_UP:
                         self.move(-1)
                     elif key == pygame.K_DOWN:
@@ -132,7 +147,9 @@ class HubScreen(Screen):
                     self.move(-1 if event.y > 0 else 1)
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button in (1, 3):
                     tag = self.hover(event)
-                    if event.button == 3 or tag == "back":
+                    if tag == "update":
+                        self.open_download()
+                    elif event.button == 3 or tag == "back":
                         running = False
                         self.sounds.back()
                     elif isinstance(tag, tuple) and tag[0] == "item":
@@ -396,6 +413,12 @@ class HubScreen(Screen):
         if self._message and time.perf_counter() < self._message_until:
             chrome.message(screen, text, self._message, (px(MARGIN), inner.top - px(46)),
                            w - px(2 * MARGIN))  # fmt: skip
+        elif self._offering:
+            words = f"U  Version {self._offering} is out: get it"
+            box = chrome.message(  # top left, clear of the logo
+                screen, text, words, (px(16), px(16)), w // 2, anchor="topleft"
+            )
+            self.zones.add(box, "update")
 
     def _draw_dialog(self, question: str, detail: str) -> None:
         self.zones.clear()

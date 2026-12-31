@@ -20,7 +20,7 @@ ROW_W = 720
 SLIDE = 18  # how far the chosen row moves in
 ROWS = (
     "offset", "visual", "scroll", "layout", "motion", "video", "bright", "diag",
-    "music", "click", "hits", "hitmode", "kit", "menu", "keys",
+    "music", "click", "hits", "hitmode", "kit", "menu", "updates", "keys",
 )  # fmt: skip
 VOLUME_ROWS = {
     "music": "music_volume",
@@ -34,6 +34,7 @@ LABELS = {
     "scroll": "Scroll speed",
     "layout": "Lane layout",
     "motion": "Reduce motion",
+    "updates": "Check for updates",
     "diag": "Diagnostics overlay",
     "video": "Song video",
     "bright": "Video brightness",
@@ -53,6 +54,8 @@ HELP = {
     "scroll": "Seconds a note takes to fall to the hit line. Lower is faster. "
     "Hold Shift for bigger steps.",
     "layout": "Full shows all ten lanes. Compact folds them into six.",
+    "updates": "On: once a day the game asks GitHub for the number of the latest version "
+    "and says so on the main menu. Nothing about you is sent.",
     "motion": "On: no hit beams, and judgement text and pad targets stay still.",
     "video": "A song's video while you play. Background: behind the lanes. Window: small, "
     "beside them. Off: the usual stage.",
@@ -116,6 +119,8 @@ class SettingsScreen(Screen):
             self.values.toggle_motion()
         elif name == "diag":
             self.values.toggle_diagnostics()
+        elif name == "updates":
+            self.values.toggle_updates()
         elif name == "video":
             self.values.step_song_video(direction)
         elif name == "bright":
@@ -217,7 +222,7 @@ class SettingsScreen(Screen):
             elif ROWS[i] == "keys":
                 self.keys_open = True
                 self.sounds.select()
-            elif ROWS[i] in ("motion", "diag"):
+            elif ROWS[i] in ("motion", "diag", "updates"):
                 self.adjust(1)
         return False
 
@@ -292,6 +297,7 @@ class SettingsScreen(Screen):
             "layout": v.layout.title(),
             "motion": "On" if v.reduce_motion else "Off",
             "diag": "On" if v.diagnostics else "Off",
+            "updates": "On" if v.check_updates else "Off",
             "video": v.song_video.title(),
             "bright": f"{v.video_brightness}%",
             "music": f"{v.music_volume}%",
@@ -361,7 +367,7 @@ class SettingsScreen(Screen):
             text.draw(screen, LABELS[name].upper(), size, (x, rect.centery), color, "midleft",
                       display=True)  # fmt: skip
             value = self.value_text(name)
-            arrows = name not in ("motion", "diag", "keys")
+            arrows = name not in ("motion", "diag", "updates", "keys")
             vx = rect.right - px(22)
             shown = text.draw(
                 screen,

@@ -121,7 +121,7 @@ warm-ups into Training), M4 and M5 filled in as their parts exist, M6, M8.
 - [ ] **H6** Progress over time: practice minutes, and how each song has improved
 - [x] **H7** Favourite songs
 - [ ] **H8** Warn before a tempo change, with the next BPM and a countdown
-- [ ] **H9** Tell the player when a new version is out
+- [x] **H9** Tell the player when a new version is out
 - [ ] **H10** Show rim shots and cross-sticks on the notes (**kit**)
 
 Order of work for F to H: H1, H2, G1 (with C3), G3 (may solve part of C1), G4, then F1.

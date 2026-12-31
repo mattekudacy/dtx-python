@@ -4,6 +4,17 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
+def _no_update_check(monkeypatch):
+    """No test asks the real GitHub for the latest release."""
+    from drumgame import updates
+
+    def offline(*args, **kwargs):
+        raise OSError("tests stay offline")
+
+    monkeypatch.setattr(updates, "_urlopen", offline)
+
+
+@pytest.fixture(autouse=True)
 def _key_hints_showing():
     """The hints are one switch for the whole program: put it back between tests."""
     from drumgame.game import chrome

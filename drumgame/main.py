@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from drumgame import brand, replay
+from drumgame import brand, replay, updates
 from drumgame.chart.model import Chart
 from drumgame.config import Config, load_config
 from drumgame.game import pads
@@ -1021,6 +1021,7 @@ def menu(config: Config, args) -> int:
             state["quit"] = True
         return ""
 
+    newer = updates.Check(version())
     try:
         nav = Navigator()
         while not state.get("quit"):
@@ -1032,10 +1033,13 @@ def menu(config: Config, args) -> int:
                     session.surface, session.config, page, lambda: state["status"]
                 )
                 hub.sounds = session.sounds
+                hub.new_version = lambda: newer.newer if session.config.check_updates else ""
                 if first and "hints" not in saved.load_saved().get("video", {}):
                     hub.show_message("Press F1 to show or hide the controls")  # until used once
             elif hub.screen is not session.surface:
                 hub.set_screen(session.surface)
+            if session.config.check_updates:
+                newer.start()
             item = hub.run()
             if hub.quit_requested:
                 break
