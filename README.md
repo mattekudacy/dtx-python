@@ -126,12 +126,13 @@ along the foot of the highway fills on hits and drains on misses; it is a
 display of recent form, and the song always plays to the end.
 
 On screen, left to right: the score column (score, accuracy, best combo, the
-judgement counts and the timing meter), the highway, the song map, and the
-song itself. Judgements appear in the lane you hit (with EARLY or LATE on a
-"good"), and the combo counter sits behind the notes. The song map stands on
-end, start at the bottom: longer rows are busier moments, and the ticks are
-section starts. The timing meter shows your recent hits on an early-to-late
-scale with their average, which is the number to watch when calibrating.
+judgement counts and the timing meter), the highway, the song map, and the song
+itself. Judgements pop up in the lane you hit (with EARLY or LATE on a "good")
+and fold away again, and the combo counter sits behind the notes. The song map
+stands on end, start at the bottom: longer rows are busier moments, and the
+ticks are section starts. The timing meter shows your recent hits on an
+early-to-late scale with their average, which is the number to watch when
+calibrating.
 
 Keyboard hits are timestamped once per frame, so they are less precise than
 MIDI hits, which are stamped on arrival in the rtmidi callback thread. Do not
@@ -409,7 +410,7 @@ by the end of a 4-minute song; `drumgame/game/stretch.py` explains the fix.)
 
 To learn one limb at a time, pause, press `A` and hit the pads (or their keys)
 you want the game to play; Enter starts over with them. Their notes are sounded
-for you and are not scored, hitting those pads costs nothing, and the other drums
+for you, say AUTO and are not scored, hitting those pads costs nothing, and the other drums
 are judged as usual. A run with auto-play sets no best score.
 
 ### Wait mode

@@ -1,6 +1,7 @@
 """The flat highway: where lanes and notes are, and drawing."""
 
 import itertools
+import math
 import queue
 
 import pygame
@@ -12,10 +13,15 @@ from drumgame.game.highway import (
     CYMBALS,
     HOP_H,
     HOP_STAGGER_S,
+    POPUP_S,
     SPARK_S,
+    WORD_EXIT,
+    WORD_OUT,
+    WORD_POP,
     Highway,
     beat_phase,
     wedge_points,
+    word_scale,
 )
 from drumgame.game.judge import Judgement
 from drumgame.lanes import LAYOUTS, PEDAL_LANES
@@ -338,3 +344,88 @@ def test_nothing_is_rasterised_while_playing(text):
         hw.hits["snare"] = (Judgement.GOOD, i // 20 / 3, 0.01)
         hw.draw(surface, i / 60, i / 60, [None] * 60, GRID)
     assert svg.stats["rasterised"] == 0
+
+
+def test_a_word_lands_large_holds_still_then_collapses():
+    last = WORD_OUT + len(WORD_EXIT) - 1
+    for judgement in (Judgement.PERFECT, Judgement.GOOD, Judgement.MISS):
+        life = [word_scale(judgement, i) for i in range(last + 1)]
+        assert set(life[len(WORD_POP) : WORD_OUT]) == {(1.0, 1.0)}
+        for before, after in itertools.pairwise(life[WORD_OUT - 1 :]):
+            assert after[0] <= before[0] and after[1] <= before[1] and after != before
+        flat = next(size for size in life[WORD_OUT:] if size[1] < 0.5)
+        assert flat[0] == 1.0  # pressed flat before it closes up
+        assert life[-1][0] < 0.1
+    sizes = [word_scale(j, 0)[0] for j in (Judgement.PERFECT, Judgement.GOOD, Judgement.MISS)]
+    assert sizes[0] > sizes[1] > sizes[2] == 1.0  # the better the hit, the bigger the landing
+
+
+def word_box(hw, wall):
+    """Where the words are at `wall`, told apart from the road by their pixels."""
+    surface = pygame.Surface((1100, 1100), pygame.SRCALPHA)
+    hw._draw_popups(surface, wall)
+    return surface.get_bounding_rect()
+
+
+@pytest.mark.parametrize("layout", ["full", "compact"])
+@pytest.mark.parametrize("scale", [0.5, 1.0, 1.5])
+def test_words_stay_on_the_road_and_off_the_line(text, layout, scale):
+    hw = make(ui.Text(scale), (round(600 * scale), round(720 * scale)), layout, notes=[])
+    above = pygame.Rect(hw.road.left, hw.rect.top, hw.road.width, hw.hit_y - hw.rect.top)
+    for judgement in (Judgement.PERFECT, Judgement.GOOD, Judgement.MISS):
+        for lane in hw.layout.lanes:
+            hw.register(lane, judgement, 0.0, 0.01)
+        for i in (0, WORD_OUT - 1, WORD_OUT + 4, WORD_OUT + len(WORD_EXIT) - 1):
+            box = word_box(hw, (i + 0.5) / 60)
+            assert box.width and above.contains(box), (judgement, i)
+
+
+def test_a_new_hit_in_the_lane_pops_its_word_again(text):
+    hw = make(text, notes=[])
+    hw.register("snare", Judgement.PERFECT, 0.0)
+    landed, held = word_box(hw, 0.001), word_box(hw, 0.15)
+    assert landed.width > 1.4 * held.width
+    assert word_box(hw, 0.2) == held  # it does not drift
+    hw.register("snare", Judgement.PERFECT, 0.2)
+    assert word_box(hw, 0.201) == landed
+    assert word_box(hw, 0.2 + POPUP_S).size == (0, 0)
+    # the very last instant still has a frame to show, whatever rounding does
+    hw.register("snare", Judgement.PERFECT, 0.0)
+    assert word_box(hw, math.nextafter(POPUP_S, 0)).width
+
+
+def test_the_newest_word_is_drawn_over_its_neighbours(text):
+    hw = make(text, notes=[])
+    for lane in ("snare", "tom_hi", "snare"):
+        hw.register(lane, Judgement.PERFECT, 0.0)
+    assert list(hw.hits) == ["tom_hi", "snare"]
+
+
+def test_reduced_motion_keeps_the_word_still_and_fades_it(text):
+    hw = make(text, reduce_motion=True, notes=[])
+    hw.register("snare", Judgement.PERFECT, 0.0)
+    boxes = {tuple(word_box(hw, i / 60)) for i in range(20)}
+    assert len(boxes) == 1
+    assert len(hw._popups) == 1  # only ever its own size
+    faint = hw._popup(Judgement.PERFECT).get_alpha()
+    assert faint is not None and faint < 255
+
+
+def test_a_words_frames_are_made_once(text, monkeypatch):
+    hw = make(text, notes=[])
+    made = []
+    scale = pygame.transform.smoothscale
+    monkeypatch.setattr(pygame.transform, "smoothscale", lambda *a: made.append(a) or scale(*a))
+    surface = pygame.display.get_surface()
+
+    def cycle():
+        for lane in hw.layout.lanes:
+            hw.register(lane, Judgement.PERFECT, 0.0)
+        for i in range(30):
+            hw._draw_popups(surface, i / 60)
+
+    cycle()
+    assert 0 < len(made) <= len(WORD_POP) + len(WORD_EXIT)
+    made.clear()
+    cycle()
+    assert not made
