@@ -43,8 +43,9 @@ copyrighted charts are in the repository.)
 - A live-show look: stage lights fan out behind the drummer over a cheering
   crowd, drawn like a pop-art poster in cobalt, orange and yellow, with white
   song cards and heavy italic type. Notes fall straight down a flat highway
-  onto a yellow line, with footprints on the pedal notes, cymbal shapes on the
-  cymbal notes and the kit glowing underneath.
+  onto a yellow line, with footprints on the pedal notes and cymbal shapes on the
+  cymbal notes, all rocking to the beat, and the kit glowing underneath. A hit
+  bursts into light in its lane's colour. `reduce_motion` keeps it all still.
 
 Not built yet: see [ROADMAP.md](ROADMAP.md).
 
@@ -752,7 +753,8 @@ Icons are painted in key colours (`#ff00ff`, with `#ff80ff` for highlights and
 pytest tests/test_art.py` checks that every asset still loads.
 
 Notes move at a steady speed (`Highway.y_at`), and the middle of a note's bar
-reaches the hit line exactly at its time.
+reaches the hit line exactly at its time. The shape riding the bar is animated by
+the beat of the song's own time, from pictures drawn when the highway is built.
 
 ## Credits
 

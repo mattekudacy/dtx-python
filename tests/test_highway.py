@@ -7,8 +7,16 @@ import pygame
 import pytest
 
 from drumgame.chart.model import TimedNote
-from drumgame.game import ui
-from drumgame.game.highway import CYMBALS, HOP_H, HOP_STAGGER_S, Highway, wedge_points
+from drumgame.game import svg, ui
+from drumgame.game.highway import (
+    CYMBALS,
+    HOP_H,
+    HOP_STAGGER_S,
+    SPARK_S,
+    Highway,
+    beat_phase,
+    wedge_points,
+)
 from drumgame.game.judge import Judgement
 from drumgame.lanes import LAYOUTS, PEDAL_LANES
 
@@ -77,9 +85,9 @@ def test_pads_stay_inside_the_frame_and_under_the_line(text):
 
 def test_cymbals_and_pedals_carry_a_shape_so_lanes_read_without_colour(text):
     hw = make(text)
-    plain = hw._note_sprites[("snare", False)].get_height()
+    plain = hw._note_sprites["snare", False][0].get_height()
     for lane in CYMBALS | PEDAL_LANES:
-        assert hw._note_sprites[(lane, False)].get_height() > 1.8 * plain, lane
+        assert hw._note_sprites[lane, False][0].get_height() > 1.8 * plain, lane
     points = wedge_points(50, 40, 30, 20, 0.3)
     xs, ys = [p[0] for p in points], [p[1] for p in points]
     assert (min(xs) + max(xs)) / 2 == pytest.approx(50)
@@ -236,3 +244,97 @@ def test_reduced_motion_keeps_the_combo_still(text):
     surface = pygame.display.get_surface()
     hw.draw(surface, 1.0, 0.0, [], [], combo=5)
     assert hw._hop_height(0.05, 0) == 0
+
+
+GRID = [(i * 0.5, i % 4 == 0) for i in range(9)]  # 120 bpm
+
+
+def test_the_beat_phase_follows_the_tempo_and_carries_on_past_the_ends():
+    grid = [(1.0, True), (1.5, False), (2.5, False)]  # the tempo halves at 1.5 s
+    for now, phase in ((1.0, 0.0), (1.25, 0.5), (1.5, 0.0), (1.75, 0.25), (2.5, 0.0), (3.0, 0.5)):
+        assert beat_phase(grid, now) == pytest.approx(phase), now
+    assert beat_phase(grid, 0.875) == pytest.approx(0.75)  # the count-in, at the first tempo
+    assert beat_phase([], 3.0) == beat_phase(grid[:1], 3.0) == 0
+    assert beat_phase([(1.0, True), (1.0, True)], 3.0) == 0
+
+
+def picture(hw, now, wall=99.0, grid=GRID):
+    """The first note's surroundings, as drawn at song time `now`."""
+    surface = pygame.display.get_surface()
+    surface.fill((0, 0, 0))
+    hw._background.fill((0, 0, 0))  # no lane pattern: only the note moves
+    hw.draw(surface, now, wall, [None] * len(hw.notes), grid)
+    note = hw.notes[0]
+    box = pygame.Rect(0, 0, hw.lane_rect(note.lane).width, 60)
+    box.center = (hw.lane_x(note.lane), round(hw.y_at(note.time, now)))
+    return pygame.image.tobytes(surface.subsurface(box), "RGB")
+
+
+@pytest.mark.parametrize("lane", ["hihat", "kick", "hh_pedal", "ride"])
+def test_shapes_rock_once_a_beat_with_song_time(text, lane):
+    hw = make(text, notes=[TimedNote(2.1, lane)])
+    beat, between = picture(hw, 1.0), picture(hw, 1.25)
+    assert beat != between
+    assert picture(hw, 1.5) == beat  # the same again one beat later
+    assert picture(hw, 1.25, wall=123.0) == between  # a paused song stands still
+
+
+@pytest.mark.parametrize("lane", ["hihat", "kick", "snare"])
+def test_reduced_motion_keeps_the_notes_still(text, lane):
+    hw = make(text, reduce_motion=True, notes=[TimedNote(2.1, lane)])
+    assert picture(hw, 1.0) == picture(hw, 1.25)
+
+
+@pytest.mark.parametrize("scale", [0.5, 0.75, 1.0, 1.25, 1.5])
+@pytest.mark.parametrize("ghost", [False, True])
+def test_the_bar_never_moves_whatever_rides_on_it(text, scale, ghost):
+    hw = make(ui.Text(scale), (round(600 * scale), round(720 * scale)))
+    for lane in hw.layout.lanes:
+        plain = hw._note_sprites["snare", ghost][0].get_rect(center=(0, 100))
+        for sprite in hw._note_sprites[lane, ghost]:
+            # the middle of the bar, brightest at its centre, is where a plain bar has it
+            box = sprite.get_rect(center=(0, 100))
+            assert box.height % 2 == plain.height % 2
+            x = box.width // 2
+            white = [min(sprite.get_at((x, y))[:3]) for y in range(box.height)]
+            rows = [y for y, value in enumerate(white) if value >= max(white) - 3]
+            middle = box.top + (rows[0] + rows[-1]) / 2
+            assert middle == pytest.approx(plain.top + (plain.height - 1) / 2, abs=1.0), lane
+
+
+def test_a_burst_adds_light_in_the_lanes_colour_then_goes(text):
+    hw = make(text, notes=[])
+    surface = pygame.display.get_surface()
+
+    def around(wall):
+        surface.fill((0, 0, 0))
+        hw.draw(surface, 0.0, wall, [], [])
+        x, y = hw.lane_x("tom_hi"), hw.hit_y
+        return [surface.get_at((x + dx, y + dy))[:3] for dx in (-20, 0, 20) for dy in (-9, 9)]
+
+    idle = around(5.0)
+    hw.register("tom_hi", Judgement.STRAY, 4.8, None)  # its pad is lit no more
+    assert around(5.0) == idle  # a stray hit does not burst
+    hw.register("tom_hi", Judgement.PERFECT, 5.0, 0.0)
+    hit = around(5.02)
+    assert all(
+        b >= a for old, new in zip(idle, hit, strict=True) for a, b in zip(old, new, strict=True)
+    )
+    assert sum(map(sum, hit)) > sum(map(sum, idle)) * 1.3
+    assert around(5.01 + SPARK_S) == idle
+    spark = hw._spark("tom_hi", 2)
+    r, g, b = spark.get_at((spark.get_width() // 2 + 25, spark.get_height() // 2 + 5))[:3]
+    assert g > r and g > b  # a green lane
+
+
+def test_nothing_is_rasterised_while_playing(text):
+    lanes = LAYOUTS["full"].lanes
+    hw = make(text, notes=[TimedNote(0.1 * i, lanes[i % len(lanes)]) for i in range(60)])
+    surface = pygame.display.get_surface()
+    svg.stats["rasterised"] = 0
+    for i in range(120):
+        for lane in lanes:
+            hw.register(lane, Judgement.STRAY if i % 2 else Judgement.MISS, i / 60)
+        hw.hits["snare"] = (Judgement.GOOD, i // 20 / 3, 0.01)
+        hw.draw(surface, i / 60, i / 60, [None] * 60, GRID)
+    assert svg.stats["rasterised"] == 0

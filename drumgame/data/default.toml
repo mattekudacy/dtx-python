@@ -107,8 +107,8 @@ scroll_seconds = 1.5
 song_video = "background"
 # How bright the video is behind the lanes, 20 to 100.
 video_brightness = 55
-# true = no hit beams, and judgement text and pad targets stay still. Pads
-# still light up when struck.
+# true = no hit beams or bursts, and notes' shapes, judgement text and pad
+# targets stay still. Pads still light up when struck.
 reduce_motion = false
 # true = show the timing overlay (frame times, input delay, clock error) from the
 # start of every song. F3 switches it on and off while playing either way.
