@@ -92,6 +92,40 @@ warm-ups into Training), M4 and M5 filled in as their parts exist, M6, M8.
 - [ ] **E2** More drills, grouped (rudiments, grooves, fills, kick patterns), well beyond the current seven warm-ups
 - [ ] **E3** Today's practice: a short set picked from your weak spots and the drills, played one after another
 
+## F. Playing without a screen in front of you
+
+- [ ] **F1** Tablet view: open an address in a tablet's browser and see the lanes there; the computer keeps the sound, MIDI and scoring (**kit**)
+- [ ] **F2** Android app: play with only a tablet and a kit. Decide after F1; the one goal that could justify Rust
+
+## G. What DTXManiaNX has
+
+- [ ] **G1** Separate open and closed hi-hat notes, kept from the chart instead of merged
+- [ ] **G2** Separate left and right bass drum notes, for double-pedal charts
+- [ ] **G3** Minimum hit strength per pad, so light accidental hits are ignored (**kit**)
+- [ ] **G4** Auto-play for chosen pads, to learn one limb at a time
+- [ ] **G5** Play all of a chart's own samples, not just the backing track
+- [ ] **G6** More judgement levels than Perfect and Good
+- [ ] **G7** Optional stage failure when the gauge empties
+- [ ] **G8** Hidden, sudden and random note options
+- [ ] **G9** Skill points across all songs
+- [ ] **G10** Skins
+- [ ] **G11** Editor: add tempo changes and time signatures, and copy bars
+
+## H. Worth taking from DTXManiaST
+
+- [ ] **H1** Run every menu from the pads, ignoring hits for a moment after a screen changes (**kit**)
+- [ ] **H2** Keep every hit from every run, so weak spots come from all your plays, not just the last one
+- [ ] **H3** More practice modes: build up (one bar, then longer), fills only, section changes, and watch then play
+- [ ] **H4** An offset per song, for charts whose music is slightly off
+- [ ] **H5** Kit presets beyond the TD-17, with settings kept per device (**kit**)
+- [ ] **H6** Progress over time: practice minutes, and how each song has improved
+- [ ] **H7** Favourite songs
+- [ ] **H8** Warn before a tempo change, with the next BPM and a countdown
+- [ ] **H9** Tell the player when a new version is out
+- [ ] **H10** Show rim shots and cross-sticks on the notes (**kit**)
+
+Order of work for F to H: H1, H2, G1 (with C3), G3 (may solve part of C1), G4, then F1.
+
 ## Notes
 
 - CI runs the tests on Linux, Windows and Intel macOS. The released installers have been tried by hand on Windows and Linux, not on a Mac.
