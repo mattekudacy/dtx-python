@@ -103,7 +103,7 @@ warm-ups into Training), M4 and M5 filled in as their parts exist, M6, M8.
 - [ ] **G2** Separate left and right bass drum notes, for double-pedal charts
 - [ ] **G3** Minimum hit strength per pad, so light accidental hits are ignored (**kit**)
 - [ ] **G4** Auto-play for chosen pads, to learn one limb at a time
-- [ ] **G5** Play all of a chart's own samples, not just the backing track
+- [ ] **G5** Play the rest of a chart's own samples: short effect sounds and later backing chips (the backing track, long extra tracks and drum sounds on a hit already play)
 - [ ] **G6** More judgement levels than Perfect and Good
 - [ ] **G7** Optional stage failure when the gauge empties
 - [ ] **G8** Hidden, sudden and random note options
@@ -116,7 +116,7 @@ warm-ups into Training), M4 and M5 filled in as their parts exist, M6, M8.
 - [ ] **H1** Run every menu from the pads, ignoring hits for a moment after a screen changes (**kit**)
 - [ ] **H2** Keep every hit from every run, so weak spots come from all your plays, not just the last one
 - [ ] **H3** More practice modes: build up (one bar, then longer), fills only, section changes, and watch then play
-- [ ] **H4** An offset per song, for charts whose music is slightly off
+- [ ] **H4** A quick offset per song, for charts whose music is slightly off, without saving an edited copy as the chart editor does
 - [ ] **H5** Kit presets beyond the TD-17, with settings kept per device (**kit**)
 - [ ] **H6** Progress over time: practice minutes, and how each song has improved
 - [ ] **H7** Favourite songs
