@@ -84,6 +84,7 @@ warm-ups into Training), M4 and M5 filled in as their parts exist, M6, M8.
 - [x] **D3** Export to MIDI and DTX
 - [x] **D4** Tempo and beat detection for audio with no chart
 - [x] **D5** Chart editor
+- [x] **D6** Make a video of a run: the lanes, notes and score on a transparent or black background, to lay over your own footage
 
 ## E. Practice
 

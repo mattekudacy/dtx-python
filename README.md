@@ -420,6 +420,26 @@ point in the song. **Training > Watch best run** plays it back. Replays live bes
 the scores, in `replays/`. One stops counting if the chart, lane layout or judging
 windows change.
 
+### Make a video of a run
+
+To put what the game showed on top of a video of you drumming, press `V` on the
+results screen. It draws the run again from your hits (lanes, notes, combo and
+score, nothing else) as a 1920x1080, 60 fps file in `DrumFreaks/videos` in your
+home folder. It needs FFmpeg.
+
+| Choice | |
+|---|---|
+| Lanes on the | right, left or middle |
+| Background | **Transparent (.mov):** put it on a track above your footage. **Black (.mp4):** for editors that cannot read transparency; put it above and blend with *Screen* (it washes out over bright footage) |
+| Sound | song and drums, drums only, song only, or the count-in only |
+
+Line it up with your footage by the count-in clicks, which are always there.
+Transparent files are large, roughly 0.5 GB a minute, and a song takes about two
+to three times its length to write. It works for a finished run at full speed
+with no loop or wait mode; for your best run, watch it (**Training > Watch best
+run**) and press `V` at the end. Songs are usually copyrighted, and video sites
+may flag them.
+
 ### Speed trainer
 
 Press `T` in practice mode (or pick **Training > Speed trainer**, which starts at 60%)
