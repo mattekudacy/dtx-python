@@ -10,7 +10,7 @@ import queue
 import sys
 import threading
 import time
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import deque
 from collections.abc import Callable
 from dataclasses import replace
@@ -37,6 +37,7 @@ from drumgame.game.overlay import ExportPanel, Run
 from drumgame.game.practice import Practice, SpeedTrainer
 from drumgame.game.report import Report, build_report
 from drumgame.game.results_view import (
+    LANE_NAMES,
     REVEAL_END,
     STATUS_H,
     draw_results,
@@ -50,6 +51,7 @@ from drumgame.input.keyboard_in import KeyboardInput
 from drumgame.replay import Ghost, Replay
 from drumgame.settings import OFFSET_RANGE
 
+PICK_BOUNCE_S = 0.25  # one strike on a pad toggles auto-play once, however it rattles
 END_PAD_S = 1.5  # after the last note: the stage clear window opens then
 SILENCE = 300  # of 32767: quieter than this at the end of a song is silence
 COUNT_BEATS = 4  # the count back in after a wait
@@ -76,6 +78,7 @@ PRACTICE_KEYS = frozenset(
     (
         pygame.K_LEFTBRACKET,
         pygame.K_h,
+        pygame.K_a,
         pygame.K_RIGHTBRACKET,
         pygame.K_1,
         pygame.K_2,
@@ -184,6 +187,7 @@ class PlayScreen(Screen):
         self.used_practice = (
             False  # set once speed or a loop was in play; such a run sets no record
         )
+        self.auto: set[str] = set()  # lanes the game plays for you
         if audio is not None:
             self._load_audio()
 
@@ -199,6 +203,10 @@ class PlayScreen(Screen):
         self.watching = watch and replay is not None
         self.past = past
         self._kept = False  # this pass is in the history already
+        self.picking: set[str] | None = None  # the auto-play card's choice, while it is up
+        self._picked_at: dict[str, float] = {}
+        self._auto_next = 0  # the first note the game has not looked at yet
+        self._pick_rows: list[tuple[pygame.Rect, str]] = []
         self.ghost: Ghost | None = None
         self.recorded: list[tuple[float, str]] = []  # this run's hits, for its own replay
         self._watch_i = 0
@@ -348,7 +356,92 @@ class PlayScreen(Screen):
             self.config.music_volume / 100,
             self.config.click_volume / 100,
         )
-        audio.load(program, self.lead_in / speed, speed)
+        audio.load(self._add_auto(program), self.lead_in / speed, speed)
+
+    def _add_auto(self, program: np.ndarray) -> np.ndarray:
+        """Mix the auto-played drums into the program, where they are exact to
+        the sample rather than to the frame that would have asked for them."""
+        audio = self.audio
+        assert audio is not None
+        if not self.auto or self.config.hit_sounds == "off":
+            return program
+        speed, rate = self.practice.speed, audio.sample_rate
+        sounds = []
+        for note in self.notes:
+            if note.lane not in self.auto:
+                continue
+            pcm = None
+            if self.config.drum_kit == "song":
+                pcm = self.kit.sound(note.lane, note.time)
+            at = max(0, round((note.time + self.lead_in) / speed * rate))
+            sounds.append((at, audio.sound(note.lane) if pcm is None else pcm))
+        length = max([len(program), *(at + len(pcm) for at, pcm in sounds)])
+        mix = np.zeros((length, 2), dtype=np.float32)
+        mix[: len(program)] = program
+        gain = np.float32(self.config.hit_volume / 100)
+        for at, pcm in sounds:
+            mix[at : at + len(pcm)] += pcm * gain
+        return np.clip(np.round(mix), -32768, 32767).astype(np.int16)
+
+    def _play_auto(self, now: float, wall: float) -> None:
+        """Light the pads and clear the notes the game is playing."""
+        while self._auto_next < len(self.notes) and self.notes[self._auto_next].time <= now:
+            i = self._auto_next
+            self._auto_next += 1
+            lane = self.notes[i].lane
+            if lane in self.auto:
+                self.judge.results[i] = Judgement.PERFECT  # off the highway; not scored
+                self.highway.register(lane, Judgement.STRAY, wall)  # lights, no verdict
+
+    # -- practice: auto-play -------------------------------------------------
+
+    def open_auto(self) -> None:
+        """The card for choosing what the game plays; only from pause."""
+        if self.paused and not self.finished and not self.watching and self._prep is None:
+            self.picking = set(self.auto)
+            self._picked_at.clear()
+
+    def _toggle_auto(self, lane: str, wall: float) -> None:
+        assert self.picking is not None
+        if wall - self._picked_at.get(lane, -PICK_BOUNCE_S) >= PICK_BOUNCE_S:
+            self.picking ^= {lane}
+        self._picked_at[lane] = wall
+
+    def close_auto(self, keep: bool) -> None:
+        """Put the card away. A new choice starts the song (or loop) again."""
+        choice, self.picking = self.picking, None
+        if not keep or choice is None or choice == self.auto:
+            return
+        self._keep_run()
+        self._kept = True  # before `auto` changes what its letters would say
+        self.auto = choice
+        self.used_practice = self.used_practice or bool(choice)
+        if self.audio is not None:
+            self._load_audio()
+        self.start()
+
+    def _auto_event(self, event: pygame.event.Event) -> bool:
+        """While the card is up it takes the keys and clicks; drum keys pick."""
+        if self.picking is None:
+            return False
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_ESCAPE:
+                self.close_auto(keep=False)
+            elif event.key == pygame.K_RETURN:
+                self.close_auto(keep=True)
+            else:
+                self.keyboard.handle_event(event)
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            for rect, lane in self._pick_rows:
+                if rect.collidepoint(event.pos):
+                    self.picking ^= {lane}
+        elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 3:
+            self.close_auto(keep=False)
+        elif event.type == pygame.KEYUP:
+            self.keyboard.handle_event(event)
+        else:
+            return event.type != pygame.QUIT
+        return True
 
     def _frame_at(self, song_time: float) -> int:
         """Where in the audio program a song time is."""
@@ -381,7 +474,11 @@ class PlayScreen(Screen):
             return  # nobody played
         letters = []
         for note, result, delta in zip(self.judge.notes, results, deltas, strict=True):
-            if result is None or (not complete and note.time > last):
+            if (
+                note.lane in self.judge.auto
+                or result is None
+                or (not complete and note.time > last)
+            ):
                 letters.append(history.UNPLAYED)
             elif result is Judgement.MISS or delta is None:  # no timing: waited for
                 letters.append(history.MISSED)
@@ -403,7 +500,9 @@ class PlayScreen(Screen):
         begin = window[0] if window else -self.lead_in
         self._keep_run()  # before it is forgotten
         self._kept = False
+        self.judge.auto = frozenset(self.auto)
         self.judge.restart(window)
+        self._auto_next = bisect_left([n.time for n in self.notes], begin)
         self.deltas.clear()
         self.recorded.clear()
         self._watch_i = 0
@@ -437,7 +536,7 @@ class PlayScreen(Screen):
     @property
     def practising(self) -> bool:
         p = self.practice
-        return p.wait or p.speed < 1.0 or p.window is not None
+        return bool(self.auto) or p.wait or p.speed < 1.0 or p.window is not None
 
     @property
     def paused(self) -> bool:
@@ -548,6 +647,8 @@ class PlayScreen(Screen):
                 self._go_on()
         elif key == pygame.K_w:
             self._practise_weak_spot()
+        elif key == pygame.K_a:
+            self.open_auto()
         elif key == pygame.K_t:
             p.trainer = None if p.trainer is not None else SpeedTrainer()
             self.notice = "" if p.trainer is None else "Speed trainer on: loop a section (1, 2)"
@@ -737,7 +838,9 @@ class PlayScreen(Screen):
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
                     running = False
-                elif self.system_event(event) or self._export_event(event):
+                elif (
+                    self.system_event(event) or self._export_event(event) or self._auto_event(event)
+                ):
                     pass
                 elif (
                     (
@@ -804,6 +907,7 @@ class PlayScreen(Screen):
             now = self._check_practice(wall, self._check_wait(self.clock.now()))
             self.used_practice = self.used_practice or self.practising
             self._play_replay(now, wall)
+            self._play_auto(now, wall)
             if not self.finished and self._prep is None:
                 for res in self.judge.update(now):
                     self.highway.register(res.lane, res.judgement, wall)
@@ -845,6 +949,13 @@ class PlayScreen(Screen):
             self._hit_sound(hit)
             lane = self.layout.resolve(hit.lane)
             if lane is None:
+                continue
+            if self.picking is not None:
+                self._toggle_auto(lane, wall)
+                self.highway.register(lane, Judgement.STRAY, wall)
+                continue
+            if lane in self.auto:
+                self.highway.register(lane, Judgement.STRAY, wall)  # the game's: no penalty
                 continue
             if self.paused or self.finished:
                 self.highway.register(lane, Judgement.STRAY, wall)  # pads still light up
@@ -930,6 +1041,8 @@ class PlayScreen(Screen):
                 screen, self.text, self.chart.title, wall - (self._finish_wall or wall),
                 self.config.reduce_motion,
             )  # fmt: skip
+        elif self.picking is not None:
+            self._draw_auto()
         elif self.paused:
             self._draw_paused()
         elif self.holding is not None:
@@ -1172,6 +1285,10 @@ class PlayScreen(Screen):
             self.screen.blit(self._frame, box)
             y = box.bottom + px(16)
         practice = self.practice.describe()
+        if self.auto:
+            count = len(self.auto)
+            played = f"auto-play: {count} drum{'s' if count > 1 else ''}"
+            practice = f"{played}, {practice}" if practice else played
         if practice:
             box = pygame.Rect(r.left, y, r.w, px(72 if self.notice else 44))
             inner = art.panel(self.screen, box, self.text.scale, HUD_FRAME, accent=art.GREEN)
@@ -1296,12 +1413,12 @@ class PlayScreen(Screen):
     def _overlay_w(self) -> int:
         return min(self.px(720), self.screen.get_width() - self.px(60))
 
-    def _overlay_card(self, height: int) -> pygame.Rect:
+    def _overlay_card(self, height: int, middle: bool = False) -> pygame.Rect:
         """Dim everything and put a panel over the lanes. Returns its content area."""
         self.screen.blit(self._shade, (0, 0))
         cx, cy = self._highway_point(0.42)
         card = pygame.Rect(0, 0, self._overlay_w(), height)
-        card.center = (cx, cy)
+        card.center = (cx, self.screen.get_height() // 2 if middle else cy)  # a tall one
         card.clamp_ip(self.screen.get_rect())
         return art.panel(self.screen, card, self.text.scale, accent=art.GOLD)
 
@@ -1324,12 +1441,41 @@ class PlayScreen(Screen):
         self.text.draw(self.screen, f"Stretching the song{dots}", ui.BODY,
                        (inner.centerx - px(90), inner.top + px(92)), ui.TEXT_DIM)  # fmt: skip
 
+    def _draw_auto(self) -> None:
+        """Which drums the game plays: a row each, toggled by hitting the pad."""
+        px, text = self.px, self.text
+        assert self.picking is not None
+        lanes = self.layout.lanes
+        row = min(px(34), (self.screen.get_height() - px(240)) // len(lanes))
+        inner = self._overlay_card(px(190) + len(lanes) * row, middle=True)
+        ui.fancy(text, self.screen, "AUTO-PLAY", ui.SCORE,
+                 (inner.centerx, inner.top + px(44)), anchor="center")  # fmt: skip
+        text.draw(self.screen, "Hit a pad to hand it to the game", ui.CAPTION,
+                  (inner.centerx, inner.top + px(90)), ui.TEXT_DIM, "center")  # fmt: skip
+        self._pick_rows = []
+        y = inner.top + px(108)
+        for lane in lanes:
+            rect = pygame.Rect(inner.left + px(60), y, inner.w - px(120), row - px(2))
+            on = lane in self.picking
+            if on:
+                pygame.draw.rect(self.screen, ui.WELL, rect, border_radius=px(6))
+            color = ui.LANE_COLORS[lane] if on else ui.TEXT_DIM
+            text.draw(self.screen, LANE_NAMES[lane], ui.BODY, (rect.left + px(16), rect.centery),
+                      color, "midleft")  # fmt: skip
+            text.draw(self.screen, "AUTO" if on else "you", ui.BODY,
+                      (rect.right - px(16), rect.centery), color, "midright")  # fmt: skip
+            self._pick_rows.append((rect, lane))
+            y += row
+        chrome.key_hints_block(self.screen, text, "Enter done    Esc cancel",
+                               (inner.centerx, y + px(24)), inner.w, px(30), "center",
+                               ui.TEXT, always=True)  # fmt: skip
+
     def _draw_paused(self) -> None:
         px, text = self.px, self.text
         lines = (
             "Enter resume    Backspace restart    Esc quit",
             "[ ] speed    1 2 loop start and end    3 clear loop    T speed trainer    H wait mode"
-            + ("    W weak spot" if self._weak else ""),
+            "    A auto-play" + ("    W weak spot" if self._weak else ""),
         )
         width = self._overlay_w() - px(60)
         count = sum(len(chrome.hint_lines(text, line, width)) for line in lines)

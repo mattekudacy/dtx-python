@@ -86,6 +86,7 @@ class Judge:
     def __init__(self, notes: Iterable[TimedNote], windows: HitWindows = HitWindows()) -> None:
         self.notes: list[TimedNote] = sorted(notes, key=lambda n: n.time)
         self.windows = windows
+        self.auto: frozenset[str] = frozenset()  # lanes the game plays; set, then restart
         self._by_lane: dict[str, list[int]] = {}
         for i, n in enumerate(self.notes):
             self._by_lane.setdefault(n.lane, []).append(i)
@@ -96,7 +97,7 @@ class Judge:
         time, only the notes from `start` up to `end` count: the rest are neither
         judged nor missed (this is what looping a section uses)."""
         lo, hi = window if window else (float("-inf"), float("inf"))
-        self._active = [lo <= n.time < hi for n in self.notes]
+        self._active = [lo <= n.time < hi and n.lane not in self.auto for n in self.notes]
         self.results: list[Judgement | None] = [None] * len(self.notes)
         # How far from its note each hit landed (seconds, positive = late), and
         # the strays per lane: what the results screen is made from.
