@@ -494,6 +494,11 @@ starts, where you hit each falling note as it reaches the line. That sets
 song video), never the judging. Positive draws earlier. You can also nudge it in
 Setup > Settings.
 
+If a run at full speed is steadily early or late (10 ms or more over at least 20
+hits), the results screen offers to fix it: press `O` to save the corrected
+offset, and `O` again to undo. It is not offered after keyboard hits with a kit
+connected.
+
 ## Configuration
 
 **Setup > Settings** in the menu changes the common ones without editing a file:

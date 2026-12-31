@@ -426,6 +426,7 @@ def test_a_score_is_recorded_only_for_an_ordinary_finished_run(
         def __init__(self, *a, **k):
             self.finished, self.used_practice = finished, practised
             self.weak_spots, self.recorded = [], []
+            self.offset_saved = False
 
         def run(self):
             return stats
@@ -624,6 +625,7 @@ def test_play_chart_remembers_weak_spots_and_hands_them_to_the_screen(
 
     class FakePlay:
         weak_spots: ClassVar[list] = []
+        offset_saved = False
 
         def __init__(self, *a, **k):
             self.finished, self.used_practice = True, False

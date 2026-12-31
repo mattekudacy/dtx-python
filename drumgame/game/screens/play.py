@@ -13,17 +13,20 @@ import time
 from bisect import bisect_right
 from collections import deque
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pygame
 
+from drumgame import saved
 from drumgame.chart.model import Chart
 from drumgame.chart.simplify import collapse_lanes
 from drumgame.chart.timing import beat_grid, chart_tempo_map, resolve_notes
 from drumgame.config import Config
 from drumgame.game import art, chrome, menu_music, theme, ui, voices
 from drumgame.game.audio import AudioEngine, build_program
+from drumgame.game.calibration import suggest_shift
 from drumgame.game.clock import SongClock
 from drumgame.game.diagnostics import Diagnostics
 from drumgame.game.highway import Highway
@@ -33,13 +36,19 @@ from drumgame.game.metronome import click_schedule
 from drumgame.game.overlay import ExportPanel, Run
 from drumgame.game.practice import Practice, SpeedTrainer
 from drumgame.game.report import Report, build_report
-from drumgame.game.results_view import REVEAL_END, draw_results, draw_stage_clear
+from drumgame.game.results_view import (
+    REVEAL_END,
+    STATUS_H,
+    draw_results,
+    draw_stage_clear,
+)
 from drumgame.game.screens.base import Screen
 from drumgame.game.stretch import stretch
 from drumgame.game.video import VideoPlayer
 from drumgame.input.events import HitEvent
 from drumgame.input.keyboard_in import KeyboardInput
 from drumgame.replay import Ghost, Replay
+from drumgame.settings import OFFSET_RANGE
 
 END_PAD_S = 1.5  # after the last note: the stage clear window opens then
 SILENCE = 300  # of 32767: quieter than this at the end of a song is silence
@@ -135,6 +144,10 @@ class PlayScreen(Screen):
         self.kit = Kit(kit or {}, self.notes)
         self._kit_sounds = kit
         self.export_panel: ExportPanel | None = None  # the results screen's Make video
+        self.offset_saved = False  # the results screen changed audio.offset_ms
+        self._offset_before: float | None = None  # in seconds, while that can be undone
+        self._offset_note = ""
+        self._keys_beside_kit = False  # keys and pads lag differently: offer no fix
         # The stage is cleared when the song is over, not at its last note.
         self.finish_time = self.end_time
         if music is not None:
@@ -366,6 +379,8 @@ class PlayScreen(Screen):
         self.deltas.clear()
         self.recorded.clear()
         self._watch_i = 0
+        self._offset_before, self._offset_note = None, ""
+        self._keys_beside_kit = False
         if self.replay is not None and not self.watching:
             self.ghost = Ghost(self.replay, self.notes, self.config.windows)
         self.used_practice = self.used_practice or self.watching  # no record for watching
@@ -718,6 +733,13 @@ class PlayScreen(Screen):
                     and not self._clearing(time.perf_counter())
                 ):
                     self.open_export()
+                elif (
+                    event.type == pygame.KEYDOWN
+                    and event.key == pygame.K_o
+                    and self.finished
+                    and not self._clearing(time.perf_counter())
+                ):
+                    self.toggle_offset_fix()
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                     # Esc never throws a run away in one press: it pauses first.
                     if self.finished or self.paused:
@@ -785,6 +807,8 @@ class PlayScreen(Screen):
             if self.watching:
                 continue  # the replay is playing; your hits are not part of it
             self.diagnostics.input_delay(wall - hit.time)
+            if self.midi_connected and hit.source == "keyboard":
+                self._keys_beside_kit = True
             self._hit_sound(hit)
             lane = self.layout.resolve(hit.lane)
             if lane is None:
@@ -1323,10 +1347,49 @@ class PlayScreen(Screen):
             self.export_panel = None
         return True
 
+    # -- results: the timing offset -------------------------------------------
+
+    @property
+    def offset_shift(self) -> int | None:
+        """The change to `audio.offset_ms` this run argues for, or None."""
+        straight = self.finished and not (self.used_practice or self.watching)
+        if not straight or self._keys_beside_kit or self._offset_before is not None:
+            return None
+        return suggest_shift([d for d in self.judge.deltas if d is not None])
+
+    def toggle_offset_fix(self) -> None:
+        """Save the suggested offset, or put back the one it replaced."""
+        if self._offset_before is not None:
+            offset_ms = round(self._offset_before * 1000)
+        else:
+            shift = self.offset_shift
+            if shift is None:
+                return
+            lo, hi = OFFSET_RANGE
+            offset_ms = max(lo, min(hi, round(self.config.audio_offset_s * 1000) + shift))
+        try:
+            saved.save_section("audio", {"offset_ms": offset_ms})
+        except OSError as exc:
+            print(f"could not save the offset: {exc}", file=sys.stderr)
+            self._offset_note = "Could not save the timing offset"
+        else:
+            undoing = self._offset_before is not None
+            self._offset_before = None if undoing else self.config.audio_offset_s
+            self._offset_note = f"Timing offset is now {offset_ms:+d} ms"
+            self.config = replace(self.config, audio_offset_s=offset_ms / 1000)
+            self.clock.offset_s = self.config.audio_offset_s  # a retry uses it at once
+            self.offset_saved = True
+        self._results_still.clear()
+
     def _results_hints(self) -> str:
         hints = "Backspace retry    Esc quit"
         if self.can_export:
             hints = "V make video    " + hints
+        if self._offset_before is not None:
+            hints = "O undo timing fix    " + hints
+        elif (shift := self.offset_shift) is not None:
+            side = "late" if shift < 0 else "early"
+            hints = f"O fix {abs(shift)} ms {side} timing    " + hints
         if self._weak:
             hints = f"W practise {self._spot_name(self._weak[0])}    " + hints
         return hints
@@ -1342,3 +1405,7 @@ class PlayScreen(Screen):
             GRADE_COLORS[letter], self.config.windows, self._results_hints(),
             self.chart.title, self.backdrop, t, self._results_still,
         )  # fmt: skip
+        if self._offset_note and (t is None or t >= REVEAL_END):
+            y = self.screen.get_height() - self.px(STATUS_H) // 2
+            self.text.draw(self.screen, self._offset_note, ui.BODY, (self.px(24), y), ui.OK,
+                           "midleft")  # fmt: skip
