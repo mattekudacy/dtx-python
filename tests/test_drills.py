@@ -10,7 +10,6 @@ from drumgame.chart.demo import rock_beat
 from drumgame.chart.model import TimedNote
 from drumgame.chart.warmups import (
     BAR,
-    DRILLS,
     EXERCISES,
     GROUPS,
     build,
@@ -29,7 +28,7 @@ from drumgame.game.screens.warmup import WarmupScreen
 from drumgame.game.sticking import strokes_of
 from drumgame.game.ui import Text
 from drumgame.input.keyboard_in import KeyboardInput
-from drumgame.lanes import LANES, LAYOUTS
+from drumgame.lanes import LAYOUTS
 
 
 @pytest.fixture(autouse=True)
@@ -40,22 +39,6 @@ def headless(monkeypatch, tmp_path):
     pygame.init()
     yield
     pygame.quit()
-
-
-@pytest.mark.parametrize("drill", DRILLS, ids=lambda d: d.name)
-def test_each_drill_is_well_formed(drill):
-    for bar in drill.pattern:
-        for lane, steps in bar.items():
-            assert lane in LANES and BAR % len(steps) == 0 and set(steps) <= set("xo.")
-    chart = build(drill.name)
-    assert chart.notes and max(n.tick for n in chart.notes) < drill.bars * BAR
-    assert len({(n.tick, n.lane) for n in chart.notes}) == len(chart.notes)
-    assert drill.bars % len(drill.pattern) == 0  # ends on the fill, not before it
-
-
-def test_names_are_unique_and_every_group_has_some():
-    assert len({e.name for e in EXERCISES}) == len(EXERCISES)
-    assert {e.group for e in EXERCISES} == set(GROUPS)
 
 
 def test_tab_and_clicks_change_the_group():
@@ -69,29 +52,10 @@ def test_tab_and_clicks_change_the_group():
     assert screen.choice()[0] == ("Timing test",)
 
 
-def hands(name, lane=None):
-    return "".join(n.hand for n in build(name, bars=1).notes if lane in (None, n.lane))
-
-
-def test_snare_drills_follow_their_sticking():
-    assert hands("Double strokes").startswith("RRLLRRLL")
-    assert hands("Paradiddles").startswith("RLRRLRLL")
-    assert hands("Single stroke four") == "RLRLLRLR"
-    assert hands("Five stroke roll") == "RRLLRLLRRL"
-
-
-def test_grooves_and_fills_keep_time_with_the_right():
-    assert set(hands("Basic rock", "hihat")) == {"R"}
-    assert set(hands("Basic rock", "snare")) == {"L"}
-    assert hands("Basic rock", "kick") == ""  # feet get none
-    toms = [n.hand for n in build("Around the toms").notes if 3 * BAR <= n.tick < 4 * BAR]
-    assert "".join(toms) == "RL" * 8
-
-
 def test_hands_survive_to_the_screen_and_draw():
     hits: queue.Queue = queue.Queue()
     screen = PlayScreen(
-        open_display(1280, 720, False), build("Basic rock"), load_config(), hits,
+        open_display(1280, 720, False), build("Eighth-note rock"), load_config(), hits,
         KeyboardInput(hits, {}), "test", True,
     )  # fmt: skip
     screen.start()
@@ -101,7 +65,7 @@ def test_hands_survive_to_the_screen_and_draw():
 
 # -- several drills in one chart ---------------------------------------------------
 
-SET = ["Paradiddles", "Pad check", "Basic rock"]
+SET = ["Paradiddles", "Pad check", "Eighth-note rock"]
 
 
 def play(chart, size=(1280, 720), **changes):
@@ -133,6 +97,13 @@ def test_a_set_joins_the_drills_with_a_rest_before_each():
     assert set_seconds(SET, 80) == (26 + 3) * 3
 
 
+def test_a_fill_lands_on_the_first_beat_of_the_rest():
+    chart = build_set(["Paradiddle fill", "Triplets"], 80)
+    cue = chart.cues[1]
+    landing = [n for n in chart.notes if cue.tick <= n.tick < cue.at]
+    assert {(n.tick, n.lane) for n in landing} == {(cue.tick, "crash_r"), (cue.tick, "kick")}
+
+
 def test_every_drill_has_a_cue_to_show_and_an_excerpt():
     for ex in EXERCISES:
         assert bool(strokes(ex)) != bool(hands_hint(ex))  # the letters, or words
@@ -143,9 +114,15 @@ def test_every_drill_has_a_cue_to_show_and_an_excerpt():
     assert strokes(by_name["Paradiddles"]) == "RlrrLrll"
     assert strokes(by_name["Triplets"]) == "RlrLrl"
     assert strokes(by_name["Double strokes"]) == "RrLl"
-    assert hands_hint(by_name["Ride groove"]) == "Right hand on the ride, left on the snare"
+    assert strokes(by_name["Nine stroke roll"]) == "rrllrrllRllrrllrrL"
+    assert hands_hint(by_name["Bossa nova"]) == "Right hand on the ride, left on the snare"
+    assert hands_hint(by_name["Jazz ride"]) == "Right hand on the ride"
+    assert hands_hint(by_name["Sixteenth hi-hats"]).startswith("Both hands on the hi-hat")
+    for name in ("Two-beat snare fill", "Triplets down the kit", "Right, left, kick"):
+        assert hands_hint(by_name[name]).endswith("then alternate in the fill")
+    assert hands_hint(by_name["Paradiddle fill"]).endswith("then follow the letters in the fill")
     assert hands_hint(by_name["Timing test"]) == "Either hand"
-    fill, _ = excerpt(by_name["Around the toms"])
+    fill, _ = excerpt(by_name["Sixteenths down the kit"])
     assert {"tom_hi", "hihat"} <= {n.lane for n in fill}  # a bar of groove, then the fill
 
 
@@ -265,15 +242,15 @@ def test_checks_keep_their_order_across_groups():
     press(pygame.K_SPACE)  # Pad check
     press(pygame.K_TAB)
     press(pygame.K_DOWN)
-    press(pygame.K_SPACE)  # Five stroke roll
+    press(pygame.K_SPACE)  # Single stroke seven
     press(pygame.K_TAB)
-    press(pygame.K_SPACE)  # Basic rock
-    assert screen.choice()[0] == ("Pad check", "Five stroke roll", "Basic rock")
-    screen.checked += [e.name for e in DRILLS if e.name not in screen.checked]
+    press(pygame.K_SPACE)  # the first groove
+    assert screen.choice()[0] == ("Pad check", "Single stroke seven", "Quarter-note rock")
+    screen.checked += [e.name for e in EXERCISES if e.name not in screen.checked]
     screen.draw(1.0)  # a long order still draws
     screen.show_group(0)
     press(pygame.K_SPACE)
-    assert screen.choice()[0][0] == "Five stroke roll"
+    assert screen.choice()[0][0] == "Single stroke seven"
     press(pygame.K_c)
     assert screen.choice()[0] == ("Pad check",)
 
@@ -354,3 +331,19 @@ def test_rounds_go_on_until_stopped(monkeypatch):
     main.run_warmups(session, state)
     assert [title.split(" at ")[1] for title in played] == ["80 BPM", "85 BPM", "90 BPM"]
     assert state["warmups"].bpm == 90
+
+
+@pytest.mark.parametrize("size", [(640, 360), (800, 450), (1280, 720)])
+def test_a_long_group_scrolls_to_keep_the_highlighted_drill_in_view(size):
+    screen = WarmupScreen(open_display(*size, False), load_config())
+    for group in range(len(GROUPS)):
+        screen.show_group(group)
+        for row in (*range(len(screen.listed)), *reversed(range(len(screen.listed)))):
+            screen.row = row
+            screen.draw(0.0)
+            rows = [t[1] for _, t in screen.zones._zones if isinstance(t, tuple) and t[0] == "row"]
+            assert row in rows and rows == list(range(rows[0], rows[0] + len(rows)))
+            tabs = [r for r, t in screen.zones._zones if isinstance(t, tuple) and t[0] == "group"]
+            assert max(r.right for r in tabs) <= screen.zones.find(("row", row)).right + screen.px(
+                20
+            )

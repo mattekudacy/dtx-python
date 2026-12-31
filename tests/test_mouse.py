@@ -361,7 +361,7 @@ def test_warmup_rows_check_and_the_buttons_clear_and_start(pg):
     for row in (3, 1):
         click(pg, center_of(w, ("row", row)))
     assert w.run(max_seconds=0.3) is None
-    assert w.checked == ["Double strokes", "Single strokes (8ths)"] and w.row == 1
+    assert w.checked == ["Triplets", "Single strokes (8ths)"] and w.row == 1
     click(pg, center_of(w, ("row", 3)))  # again: unchecked
     w.run(max_seconds=0.3)
     assert w.checked == ["Single strokes (8ths)"]

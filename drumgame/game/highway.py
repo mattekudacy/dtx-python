@@ -1,7 +1,8 @@
 """Lane and note rendering: a flat highway, as on the arcade machine. Notes are
 thin bars that fall straight down their lane onto a yellow line; cymbals carry
 a cymbal shape on the bar and pedals a footprint, so a lane reads without its
-colour. Sizes are design pixels, scaled through Text.px.
+colour. A note marked for a hand carries an R or an L on that side of its bar.
+Sizes are design pixels, scaled through Text.px.
 
 `y_at` is the whole timing model: a note's middle reaches `hit_y` exactly at
 the note's time, moving `pps` pixels a second. The shapes riding the bars rock
@@ -41,6 +42,12 @@ COMBO_SIZE = 150
 GLASS = 190  # how solid the lanes stay over a video, of 255
 COMBO_Y = 0.2  # where the combo sits, as a share of the way down to the line
 NOTE_H = 11
+# The disc with the hand's letter: its size, the least that can still be read, and how
+# far to its hand's side it sits, as a share of the lane. Hands also differ in shade
+# (R white, L black), so neither colour nor reading the letter is needed to tell them.
+HAND_D = 27
+MIN_HAND_D = 15
+HAND_SIDE = 0.2
 # The combo jumps the way it does in Drummania: each digit hops in turn, left to
 # right, then the word. A new hit starts the wave again from the left.
 HOP_H = 17  # how high each one goes
@@ -223,14 +230,22 @@ def pad_svg(lane: str, w: int, h: int, lit: bool, scale: float) -> str:
 
 
 def hand_badge(text: ui.Text, hand: str, d: int) -> pygame.Surface:
-    """Which hand a drill wants: R in white, L in yellow, on a dark disc `d` across.
-    With no hand named, an empty grey one."""
-    surf = pygame.Surface((d, d), pygame.SRCALPHA)
-    color = art.GOLD if hand == "L" else ui.TEXT if hand else ui.TEXT_FAINT
-    pygame.draw.circle(surf, (10, 8, 30), (d // 2, d // 2), d // 2)
-    pygame.draw.circle(surf, color, (d // 2, d // 2), d // 2, max(1, round(d / 12)))
-    size = round(ui.CAPTION * d / (24 * text.scale))
-    text.draw(surf, hand, size, (d // 2, d // 2), color, "center", display=True)
+    """The disc that says which hand plays a note, `d` across: R dark on white, L
+    white on black. With no hand named, an empty grey ring."""
+    paper, ink = (art.WHITE, ui.INK) if hand == "R" else (ui.INK, art.WHITE)
+    if not hand:
+        ink = ui.TEXT_FAINT
+    lw = max(1.0, d * 0.08)
+    body = (
+        f'<circle cx="{d / 2}" cy="{d / 2}" r="{(d - lw) / 2:.2f}" '
+        f'fill="{art.hexc(paper)}" stroke="{art.hexc(ink)}" stroke-width="{lw:.2f}"/>'
+    )
+    surf = svg.render(art.doc(d, d, body), (d, d)).copy()
+    if hand:
+        letter = text.render(hand, round(d * 0.8 / text.scale), ink)
+        # Centred by its ink: a font leaves more room above a capital than below it.
+        glyph = letter.subsurface(letter.get_bounding_rect())
+        surf.blit(glyph, glyph.get_rect(center=surf.get_rect().center))
     return surf
 
 
@@ -336,7 +351,10 @@ class Highway:
             icons = [self._make_icon(lane, swing) for swing in swings]
             for ghost in (False, True):
                 self._note_sprites[lane, ghost] = self._make_notes(lane, ghost, icons, swings)
-        self._badges = {hand: hand_badge(text, hand, max(12, px(24))) for hand in ("R", "L")}
+        self._hands = {
+            hand: hand_badge(text, hand, max(MIN_HAND_D, px(HAND_D)))
+            for hand in sorted({n.hand for n in notes if n.hand})
+        }
         self._background = self._make_background()
         self._glass: pygame.Surface | None = None  # the same, letting a video through
         self.see_through = False
@@ -362,6 +380,11 @@ class Highway:
         """The middle of a lane. The same at every height: lanes run straight down."""
         left, width = self._span[lane]
         return left + width // 2
+
+    def hand_x(self, lane: str, hand: str) -> int:
+        """Where a hand's mark sits across a lane: right of the middle for R, left for L."""
+        side = round(self._span[lane][1] * HAND_SIDE)
+        return self.lane_x(lane) + (side if hand == "R" else -side)
 
     def pad_center(self, lane: str) -> tuple[int, int]:
         """Where a lane's pad sits: under it, kept clear of the frame."""
@@ -723,10 +746,11 @@ class Highway:
             sprite.set_alpha(55 if res is Judgement.MISS else (165 if note.ghost else 255))
             center = (self.lane_x(note.lane), round(self.y_at(note.time, now)))
             surface.blit(sprite, sprite.get_rect(center=center))
-            if note.hand:
-                badge = self._badges[note.hand]
-                badge.set_alpha(sprite.get_alpha())
-                surface.blit(badge, badge.get_rect(center=center))
+            if note.hand:  # as clear on a ghost note as on any other
+                mark = self._hands[note.hand]
+                mark.set_alpha(55 if res is Judgement.MISS else 255)
+                at = (self.hand_x(note.lane, note.hand), center[1])
+                surface.blit(mark, mark.get_rect(center=at))
 
         self._draw_targets(surface, wall_time)
         self._draw_popups(surface, wall_time)

@@ -130,8 +130,8 @@ PAGES: dict[str, Page] = {
             ),
             Item(
                 "Warm-ups",
-                "Rolls, paradiddles, triplets and a pad-by-pad check at a tempo you choose. "
-                "No chart needed.",
+                "Rudiments, grooves, fills, kick patterns and a pad-by-pad check at a tempo you "
+                "choose, marked with the hand for each note. No chart needed.",
                 action="warmups",
                 color="gold",
             ),

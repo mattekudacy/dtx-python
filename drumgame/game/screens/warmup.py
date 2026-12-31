@@ -25,6 +25,7 @@ LIST_W = 580
 TEMPO_H = 64
 TAB_H = 40
 ROW_H = 48
+MIN_ROW_H = 36  # smaller than this and the list scrolls instead
 FOOT_H = 100  # the summary and the buttons under the list
 GAP = 8
 SLIDE = 14  # how far the highlighted row moves in
@@ -43,6 +44,7 @@ class WarmupScreen(Screen):
     def __init__(self, screen: pygame.Surface, config: Config) -> None:
         self.group = 0
         self.row = 0
+        self._top = 0  # the first row of the group that is in view
         self.bpm = START_BPM  # one for the whole set
         self.checked: list[str] = []  # in the order they were checked, which they play in
         self.quit_requested = False
@@ -240,13 +242,16 @@ class WarmupScreen(Screen):
 
     def _draw_tabs(self, room: pygame.Rect) -> None:
         screen, text, px = self.screen, self.text, self.px
-        width = room.width // len(GROUPS)
+        words = [text.width(name.upper(), ui.CAPTION, True) for name in GROUPS]
+        spare = (room.width - sum(words)) / len(GROUPS)  # shared out, so the longest fits
         for i, name in enumerate(GROUPS):
-            rect = pygame.Rect(room.left + i * width, room.top, width - px(4), room.height)
+            left = room.left + round(sum(words[:i]) + spare * i)
+            rect = pygame.Rect(left, room.top, round(words[i] + spare) - px(4), room.height)
             chosen = i == self.group
             art.button(screen, rect, art.ORANGE if chosen else art.BLUE, text.scale, chosen, 12)
-            words = text.fit(name.upper(), ui.CAPTION, rect.width - px(16), True)
-            text.draw(screen, words, ui.CAPTION, rect.center, ui.TEXT, "center", display=True)
+            text.draw(
+                screen, name.upper(), ui.CAPTION, rect.center, ui.TEXT, "center", display=True
+            )
             count = sum(e.name in self.checked for e in EXERCISES if e.group == name)
             if count:  # how many of this group are in the set
                 at = (rect.right - px(6), rect.top + px(2))
@@ -267,13 +272,24 @@ class WarmupScreen(Screen):
     def _draw_list(self, room: pygame.Rect) -> None:
         screen, text, px = self.screen, self.text, self.px
         listed = self.listed
-        rows = max(len([e for e in EXERCISES if e.group == g]) for g in GROUPS)  # so rows keep
-        step = min(px(ROW_H + GAP), room.height // rows)  # their size from group to group
+        # As many whole rows as fit, the same size in every group; a longer group scrolls.
+        shown = max(1, room.height // px(MIN_ROW_H + 6))
+        step = min(px(ROW_H + GAP), room.height // shown)
         row_h = step - px(6)
-        for i, ex in enumerate(listed):
+        self._top = max(self.row - shown + 1, min(self._top, self.row, len(listed) - shown), 0)
+        width = room.width - px(SLIDE)
+        if shown < len(listed):
+            width -= px(18)
+            track = pygame.Rect(room.right - px(8), room.top, px(8), shown * step - px(6))
+            pygame.draw.rect(screen, ui.WELL, track)
+            thumb = track.copy()
+            thumb.h = track.h * shown // len(listed)
+            thumb.y += (track.h - thumb.h) * self._top // (len(listed) - shown)
+            pygame.draw.rect(screen, art.GOLD, thumb)
+        for i, ex in enumerate(listed[self._top : self._top + shown], self._top):
             chosen = i == self.row
-            rect = pygame.Rect(room.left + (px(SLIDE) if chosen else 0), room.top + i * step,
-                               room.width - px(SLIDE), row_h)  # fmt: skip
+            rect = pygame.Rect(room.left + (px(SLIDE) if chosen else 0),
+                               room.top + (i - self._top) * step, width, row_h)  # fmt: skip
             x = chrome.list_row(screen, text, rect, chosen, art.GREEN)
             self.zones.add(rect, ("row", i))
             side = min(px(28), row_h - px(10))

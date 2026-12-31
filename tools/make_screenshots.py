@@ -257,8 +257,9 @@ def main() -> int:
     settings.draw(2.0)
     save("settings.png")
     warm = WarmupScreen(surface, config)
-    warm.row = 4
-    warm.checked = ["Paradiddles", "Five stroke roll", "Shuffle", "Around the toms"]
+    warm.group = 1
+    warm.row = [e.name for e in warm.listed].index("Paradiddles")
+    warm.checked = ["Paradiddles", "Five stroke roll", "Shuffle", "Paradiddle fill"]
     warm.draw(2.0)
     save("warmups.png")
 

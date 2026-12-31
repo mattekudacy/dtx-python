@@ -10,6 +10,7 @@ from typing import Any
 from drumgame.lanes import LANES
 
 DEFAULT_RESOLUTION = 480  # ticks per quarter note; divisible by 3 and by 8
+HANDS = ("", "L", "R")  # what Note.hand may say
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,7 +19,7 @@ class Note:
     lane: str
     ghost: bool = False
     sample: str = ""  # which of the chart's samples it plays; "" for none
-    hand: str = ""  # "R" or "L" where a drill says which to use
+    hand: str = ""  # the hand to play it with, "L" or "R"; "" when it is up to you
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,7 +53,7 @@ class Section:
 @dataclass(frozen=True, slots=True)
 class Cue:
     """What to say on screen in the rest before a drill. Only built-in drills have
-    these; like `Note.hand` they are not saved with a chart."""
+    these, and they are not saved with a chart."""
 
     tick: int  # when the rest starts: negative for the first, which is the count-in
     at: int  # when the drill starts
@@ -120,6 +121,8 @@ class Chart:
                 raise ValueError(f"unknown lane {n.lane!r} at tick {n.tick}")
             if n.tick < 0:
                 raise ValueError(f"negative tick on note {n}")
+            if n.hand not in HANDS:
+                raise ValueError(f"unknown hand {n.hand!r} at tick {n.tick}")
 
     @property
     def end_tick(self) -> int:
@@ -159,6 +162,7 @@ class Chart:
                 "lane": n.lane,
                 **({"ghost": True} if n.ghost else {}),
                 **({"sample": n.sample} if n.sample else {}),
+                **({"hand": n.hand} if n.hand else {}),
             }
             for n in self.notes
         ]
@@ -186,6 +190,7 @@ class Chart:
                     n["lane"],
                     bool(n.get("ghost", False)),
                     str(n.get("sample", "")),
+                    str(n.get("hand", "")),
                 )
                 for n in d.get("notes", [])
             ],

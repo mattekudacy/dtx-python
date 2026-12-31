@@ -429,3 +429,23 @@ def test_a_words_frames_are_made_once(text, monkeypatch):
     made.clear()
     cycle()
     assert not made
+
+
+def test_a_marked_note_carries_its_hand_on_that_hands_side(text):
+    notes = [TimedNote(1.0, "snare", hand="R"), TimedNote(1.0, "tom_hi", hand="L")]
+    hw = make(text, notes=notes)
+    surface = pygame.display.get_surface()
+    hw.draw(surface, 0.5, 99.0, [None, None], [])
+    y = round(hw.y_at(1.0, 0.5))
+    right, left = hw.hand_x("snare", "R"), hw.hand_x("tom_hi", "L")
+    assert right > hw.lane_x("snare") and left < hw.lane_x("tom_hi")
+    edge = hw._hands["R"].get_width() // 3  # inside the disc, beside the letter, off the bar
+    assert min(surface.get_at((right, y - edge))[:3]) > 200  # R is dark on white
+    assert max(surface.get_at((left, y - edge))[:3]) < 110  # L is white on black
+    for lane, hand in (("snare", "R"), ("tom_hi", "L")):  # the disc stays in its lane
+        disc = hw._hands[hand].get_rect(center=(hw.hand_x(lane, hand), y))
+        assert hw.lane_rect(lane).contains(disc)
+
+
+def test_a_chart_with_no_hands_draws_no_marks(text):
+    assert make(text)._hands == {}

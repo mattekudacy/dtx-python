@@ -252,8 +252,8 @@ class PlayScreen(Screen):
         left = max(px(MARGIN), (w - (panel_w + hw_w + map_w + side_w + 3 * gap)) // 2)
 
         hw_rect = pygame.Rect(left + panel_w + gap, 0, hw_w, h)
-        # Only the built-in drills say which hand to use; they get the sticking
-        # strip, and the pads move up to make room for it.
+        # A chart that says which hand to use (the drills do) gets the sticking strip,
+        # and the pads move up to make room for it.
         strip_h = px(STRIP_H) if any(n.hand for n in self.notes) else 0
         old = self.highway if hasattr(self, "highway") else None
         self.highway: Highway = Highway(

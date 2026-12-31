@@ -1,7 +1,7 @@
 """Sticking, written out: which hand plays each stroke of a drill.
 
-A `Stroke` is everything played at one moment. R is white and L gold, as on the
-notes; an accent is bigger than a ghost note, two hands together stand one above
+A `Stroke` is everything played at one moment. R is a white disc and L a black
+one, as on the notes; an accent is bigger than a ghost note, two hands together stand one above
 the other, and a foot is a dot in its lane's colour along the bottom, so that a
 gap in the hands explains itself. `StickStrip` scrolls the strokes toward a fixed
 mark on the play screen.

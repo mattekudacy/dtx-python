@@ -1,9 +1,21 @@
+from itertools import pairwise
+
 import pytest
 
 from drumgame.chart.timing import TempoMap
-from drumgame.chart.warmups import EXERCISES, MAX_BPM, MIN_BPM, build, clamp_bpm, exercise
+from drumgame.chart.warmups import (
+    BAR,
+    EXERCISES,
+    GROUPS,
+    MAX_BPM,
+    MIN_BPM,
+    RES,
+    build,
+    clamp_bpm,
+    exercise,
+)
 from drumgame.game.practice import CLEAN_PASSES, Practice, SpeedTrainer
-from drumgame.lanes import LANES
+from drumgame.lanes import LANES, PEDAL_LANES
 
 # -- the speed trainer ----------------------------------------------------------
 
@@ -166,3 +178,82 @@ def test_timing_test_is_sixteen_even_bars_of_quarters():
     assert not any(n.ghost for n in chart.notes)
     ts = times(chart)
     assert ts[1] - ts[0] == pytest.approx(60 / 90)
+
+
+# -- drills, by group ---------------------------------------------------------------
+
+
+def sticking(name, bars=None):
+    return "".join(n.hand for n in build(name, bars=bars).notes)
+
+
+def test_the_groups_run_in_order_and_names_are_unique():
+    assert GROUPS == ("Basics", "Rudiments", "Grooves", "Fills", "Kick patterns")
+    assert [e.group for e in EXERCISES] == [
+        g for g in GROUPS for e in EXERCISES if e.group == g
+    ]  # no group is split in two
+    assert len({e.name for e in EXERCISES}) == len(EXERCISES) >= 40
+
+
+@pytest.mark.parametrize(
+    "name, bars, strokes",
+    [
+        ("Single stroke four", 1, "RLRL RLRL"),
+        ("Single stroke seven", 2, "RLRLRLR LRLRLRL"),
+        ("Double strokes", 1, "RRLL RRLL RRLL RRLL"),
+        ("Triple strokes", 1, "RRRLLL RRRLLL"),
+        ("Five stroke roll", 1, "RRLLR LLRRL"),
+        ("Six stroke roll", 1, "RLLRRL RLLRRL"),
+        ("Seven stroke roll", 2, "RRLLRRL LLRRLLR"),
+        ("Nine stroke roll", 2, "RRLLRRLLR LLRRLLRRL"),
+        ("Paradiddles", 1, "RLRRLRLL RLRRLRLL"),
+        ("Double paradiddles", 1, "RLRLRR LRLRLL"),
+        ("Triple paradiddles", 1, "RLRLRLRR LRLRLRLL"),
+        ("Paradiddle-diddles", 1, "RLRRLL RLRRLL"),
+        ("Triplets", 1, "RLR LRL RLR LRL"),
+        # and the ones that spread a sticking over the kit
+        ("Paradiddle groove", 1, "RLRRLRLL RLRRLRLL"),
+    ],
+)
+def test_the_sticking_of_each_rudiment(name, bars, strokes):
+    assert sticking(name, bars) == strokes.replace(" ", "")
+
+
+def test_rolls_end_on_an_accent_on_the_beat():
+    for name in ("Five stroke roll", "Seven stroke roll", "Nine stroke roll"):
+        accents = [n.tick for n in build(name).notes if not n.ghost]
+        assert accents and all(t % RES == 0 for t in accents)
+
+
+@pytest.mark.parametrize("ex", EXERCISES, ids=lambda e: e.name)
+def test_every_drill_can_be_played_with_two_hands(ex):
+    chart = build(ex.name)
+    struck = [(n.tick, n.hand) for n in chart.notes if n.hand]
+    assert len(set(struck)) == len(struck)  # no hand in two places at once
+    assert len({(n.tick, n.lane) for n in chart.notes}) == len(chart.notes)
+    # feet are never given a hand; what the hands play always is, except where any will do
+    assert not any(n.hand for n in chart.notes if n.lane in PEDAL_LANES)
+    if ex.name not in ("Pad check", "Timing test"):
+        assert all(n.hand for n in chart.notes if n.lane not in PEDAL_LANES)
+    # and none has to strike again sooner than a sixteenth at this tempo
+    for hand in "LR":
+        ticks = [n.tick for n in chart.notes if n.hand == hand]
+        assert all(b - a >= RES // 4 for a, b in pairwise(ticks))
+
+
+def test_fills_come_every_fourth_bar_and_land_on_the_crash():
+    for ex in (e for e in EXERCISES if e.group == "Fills"):
+        chart = build(ex.name)
+        assert [s.tick // BAR for s in chart.sections] == [0, 3, 4, 7, 8, 11, 12, 15]
+        crashes = [n.tick // BAR for n in chart.notes if n.lane == "crash_r"]
+        assert crashes == [4, 8, 12, 16]
+        for bar in crashes:
+            assert {n.lane for n in chart.notes if n.tick == bar * BAR} == {"crash_r", "kick"}
+    assert build(ex.name, bars=2).end_tick < 2 * BAR  # no fill yet, so nothing to land on
+
+
+def test_a_row_that_does_not_divide_its_bars_is_refused():
+    from drumgame.chart.warmups import _strokes
+
+    with pytest.raises(ValueError, match="7 strokes"):
+        _strokes((("snare", "RLRLRLR"),), 1, 0)

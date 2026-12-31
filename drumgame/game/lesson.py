@@ -15,11 +15,12 @@ from dataclasses import dataclass
 import pygame
 
 from drumgame.chart.model import Note, TimedNote
-from drumgame.chart.warmups import BAR, FEET, RES, Exercise, excerpt, hands_hint
+from drumgame.chart.warmups import BAR, RES, Exercise, excerpt, hands_hint
 from drumgame.game import art, svg, ui
 from drumgame.game.highway import foot_svg, pad_svg
 from drumgame.game.results_view import LANE_NAMES
 from drumgame.game.sticking import Badges, Stroke, strokes_of
+from drumgame.lanes import PEDAL_LANES
 
 # Where each drum stands, seen from the stool, as shares of the picture.
 SPOTS = {
@@ -53,7 +54,7 @@ def hand_hits(notes: list[Note]) -> dict[str, list[Hit]]:
     out: dict[str, list[Hit]] = {"R": [], "L": []}
     turn = 0
     for n in notes:
-        if n.lane in FEET:
+        if n.lane in PEDAL_LANES:
             continue
         hand = n.hand or "RL"[turn % 2]
         turn += not n.hand
@@ -168,7 +169,7 @@ class Lesson:
                 age = (tick - n.tick) % self._length * tick_s
                 if n.lane not in ages or age < ages[n.lane][0]:
                     ages[n.lane] = (age, n.ghost)
-        for lane in sorted(lanes if solo else SPOTS, key=lambda name: name not in FEET):
+        for lane in sorted(lanes if solo else SPOTS, key=lambda name: name not in PEDAL_LANES):
             pad = svg.render(pad_svg(lane, *pad_size, False, self.text.scale), pad_size)
             box = pad.get_rect(center=spots[lane])
             if lane not in lanes:  # there for the look of a kit
@@ -181,10 +182,10 @@ class Lesson:
                 lit = svg.render(pad_svg(lane, *pad_size, True, self.text.scale), pad_size).copy()
                 lit.set_alpha(round(255 * k * (0.4 if ghost else 1.0)))
                 screen.blit(lit, box)
-                if not ghost and lane not in FEET:  # an accent rings out
+                if not ghost and lane not in PEDAL_LANES:  # an accent rings out
                     ring = box.inflate(round(px(26) * (1 - k)), round(px(18) * (1 - k)))
                     pygame.draw.ellipse(screen, art.mix(ui.WELL, art.WHITE, k), ring, max(1, px(3)))
-        for lane in FEET:
+        for lane in PEDAL_LANES:
             if lane in lanes:
                 age, _ = ages.get(lane, (math.inf, False))
                 self._draw_foot(screen, lane, spots[lane], ui.ease_out(age / UP_S))
