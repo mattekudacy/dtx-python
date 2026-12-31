@@ -490,9 +490,9 @@ strikes which drum, high for an accent and low for a ghost note, over its sticki
 | --- | --- |
 | Basics | Pad check (each pad in turn, one bar each), single strokes in 8ths and 16ths, triplets, timing test |
 | Rudiments | Single stroke four and seven; double and triple strokes; five, six, seven and nine stroke rolls; single, double and triple paradiddles; paradiddle-diddles |
-| Grooves | Quarter-note and eighth-note rock, four on the floor, sixteenth hi-hats, half-time, ghost notes, paradiddle groove, shuffle, half-time shuffle, slow blues, jazz ride, bossa nova |
-| Fills | Three bars of rock and a one-bar fill that lands on the crash: a two-beat snare fill; eighths, sixteenths and triplets down the kit; paradiddles; six stroke rolls; right-left-kick |
-| Kick patterns | Kick on 3-and and 2-and, off-beat, eighths, sixteenth pickups, doubles, shuffle, hands then feet, samba feet |
+| Grooves | Quarter-note and eighth-note rock, ride groove, four on the floor, off-beat hi-hat, sixteenth hi-hats, half-time, ghost notes, paradiddle groove, shuffle, half-time shuffle, slow blues, jazz ride, bossa nova |
+| Fills | Three bars of rock and a one-bar fill that lands on the crash: a two-beat snare fill; eighths, sixteenths and triplets down the kit; paradiddles; six stroke rolls; right-left-kick; and one that ends with the crash on 4-and |
+| Kick patterns | Kick on 3-and and 2-and, off-beat, eighths, quarters and eighths, sixteenth pickups, doubles, syncopated, shuffle, hands then feet, triplet feet, samba feet |
 
 Before each drill there is one bar's rest, with the
 click going on, while the lanes say what is next, its sticking and the beats left. The

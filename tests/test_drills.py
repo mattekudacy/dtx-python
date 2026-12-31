@@ -121,6 +121,7 @@ def test_every_drill_has_a_cue_to_show_and_an_excerpt():
     for name in ("Two-beat snare fill", "Triplets down the kit", "Right, left, kick"):
         assert hands_hint(by_name[name]).endswith("then alternate in the fill")
     assert hands_hint(by_name["Paradiddle fill"]).endswith("then follow the letters in the fill")
+    assert hands_hint(by_name["Triplet feet"]) == "Alternate your hands"
     assert hands_hint(by_name["Timing test"]) == "Either hand"
     fill, _ = excerpt(by_name["Sixteenths down the kit"])
     assert {"tom_hi", "hihat"} <= {n.lane for n in fill}  # a bar of groove, then the fill

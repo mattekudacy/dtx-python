@@ -192,7 +192,7 @@ def test_the_groups_run_in_order_and_names_are_unique():
     assert [e.group for e in EXERCISES] == [
         g for g in GROUPS for e in EXERCISES if e.group == g
     ]  # no group is split in two
-    assert len({e.name for e in EXERCISES}) == len(EXERCISES) >= 40
+    assert len({e.name for e in EXERCISES}) == len(EXERCISES) >= 50
 
 
 @pytest.mark.parametrize(
@@ -242,7 +242,7 @@ def test_every_drill_can_be_played_with_two_hands(ex):
 
 
 def test_fills_come_every_fourth_bar_and_land_on_the_crash():
-    for ex in (e for e in EXERCISES if e.group == "Fills"):
+    for ex in (e for e in EXERCISES if e.group == "Fills" and e.name != "Crash ending"):
         chart = build(ex.name)
         assert [s.tick // BAR for s in chart.sections] == [0, 3, 4, 7, 8, 11, 12, 15]
         crashes = [n.tick // BAR for n in chart.notes if n.lane == "crash_r"]
@@ -250,6 +250,27 @@ def test_fills_come_every_fourth_bar_and_land_on_the_crash():
         for bar in crashes:
             assert {n.lane for n in chart.notes if n.tick == bar * BAR} == {"crash_r", "kick"}
     assert build(ex.name, bars=2).end_tick < 2 * BAR  # no fill yet, so nothing to land on
+
+
+def test_a_fill_with_its_own_crash_does_not_land_on_another():
+    chart = build("Crash ending")
+    crashes = [n.tick for n in chart.notes if n.lane == "crash_r"]
+    assert crashes == [bar * BAR + 7 * RES // 2 for bar in (3, 7, 11, 15)]  # on 4-and
+    assert chart.end_tick == crashes[-1]
+    assert {n.lane for n in chart.notes if n.tick == 4 * BAR} == {"hihat", "kick"}
+
+
+def test_the_syncopated_kick_moves_in_each_of_its_four_bars():
+    notes = build("Syncopated kick").notes
+    kicks = [
+        [
+            (n.tick - bar * BAR) * 4 // RES
+            for n in notes
+            if n.lane == "kick" and n.tick // BAR == bar
+        ]
+        for bar in range(8)
+    ]
+    assert kicks[:4] == [[0, 3, 6], [0, 7, 9, 10], [1, 3, 8, 11], [0, 3, 8, 10]] == kicks[4:]
 
 
 def test_a_row_that_does_not_divide_its_bars_is_refused():

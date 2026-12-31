@@ -215,10 +215,28 @@ def _grooves() -> tuple[Exercise, ...]:
             *ROCK,
         ),
         drill(
+            "Ride groove",
+            "The rock beat with the right hand on the ride and the hi-hat pedal closing on 2 "
+            "and 4.",
+            90,
+            ("ride", "RRRRRRRR"),
+            ("snare", ".L.L"),
+            ("kick", "x.x."),
+            ("hh_pedal", ".x.x"),
+        ),
+        drill(
             "Four on the floor",
             "The kick on every beat, snare on 2 and 4, eighth notes on the hi-hat.",
             110,
             HATS,
+            BACKBEAT,
+            ("kick", "xxxx"),
+        ),
+        drill(
+            "Off-beat hi-hat",
+            "The kick on every beat and the hi-hat only between them, snare on 2 and 4.",
+            110,
+            ("hihat", "..R. ..R. ..R. ..R."),
             BACKBEAT,
             ("kick", "xxxx"),
         ),
@@ -376,12 +394,23 @@ def _fills() -> tuple[Exercise, ...]:
             ("tom_floor", "... ... ... RL."),
             ("kick", "..x ..x ..x ..x"),
         ),
+        drill(
+            "Crash ending",
+            "Two beats of the groove, a fill from the snare to the floor tom, and the crash "
+            "and kick together on 4-and.",
+            80,
+            ("hihat", "R.R. R.R. .... ...."),
+            ("snare", ".... L... RLRL ...."),
+            ("tom_floor", ".... .... .... RL.."),
+            ("crash_r", ".... .... .... ..R."),
+            ("kick", "x... .... .... ..x."),
+        ),
     )
 
 
 def _kicks() -> tuple[Exercise, ...]:
-    def drill(name: str, blurb: str, bpm: int, *rows: tuple[str, str]) -> Exercise:
-        return Exercise(name, blurb, bpm, 8, "Kick patterns", rows)
+    def drill(name: str, blurb: str, bpm: int, *rows: tuple[str, str], span: int = 1) -> Exercise:
+        return Exercise(name, blurb, bpm, 8, "Kick patterns", rows, span)
 
     def under_rock(name: str, blurb: str, bpm: int, kick: str) -> Exercise:
         return drill(name, blurb, bpm, HATS, BACKBEAT, ("kick", kick))
@@ -411,6 +440,15 @@ def _kicks() -> tuple[Exercise, ...]:
             70,
             "xxxxxxxx",
         ),
+        drill(
+            "Quarters and eighths",
+            "A bar of quarter notes on the kick, then a bar of eighths, with the hi-hat keeping "
+            "eighths.",
+            90,
+            ("hihat", "RRRRRRRR RRRRRRRR"),
+            ("kick", "x.x.x.x. xxxxxxxx"),
+            span=2,
+        ),
         under_rock(
             "Sixteenth pickups",
             "A quick kick just before beats 3 and 1, between two hi-hat notes.",
@@ -422,6 +460,19 @@ def _kicks() -> tuple[Exercise, ...]:
             "Two sixteenths in a row on the kick, after the kick on 1 and on 3.",
             65,
             "x.xx .... x.xx ....",
+        ),
+        drill(
+            "Syncopated kick",
+            "The kick moves to new places in each of four bars. The hands do not change.",
+            75,
+            ("hihat", HATS[1] * 4),
+            ("snare", BACKBEAT[1] * 4),
+            (
+                "kick",
+                "x..x ..x. .... ....  x... ...x .xx. ....  "
+                ".x.x .... x..x ....  x..x .... x.x. ....",
+            ),
+            span=4,
         ),
         drill(
             "Shuffle kick",
@@ -438,6 +489,13 @@ def _kicks() -> tuple[Exercise, ...]:
             ("hihat", "R... R... R... R..."),
             ("snare", ".L.. .L.. .L.. .L.."),
             ("kick", "..xx ..xx ..xx ..xx"),
+        ),
+        drill(
+            "Triplet feet",
+            "Kick and snare share the triplets: foot, foot, hand. The hands take turns.",
+            70,
+            ("kick", "xx. xx. xx. xx."),
+            ("snare", "..R ..L ..R ..L"),
         ),
         drill(
             "Samba feet",
@@ -482,7 +540,9 @@ def _strokes(rows: Rows, span: int, start: int) -> list[Note]:
 
 
 def _with_fills(ex: Exercise, bars: int) -> tuple[list[Note], list[Section]]:
-    """The groove with the fill in every fourth bar, each landing on a crash."""
+    """The groove with the fill in every fourth bar, each landing on a crash: on the
+    next first beat, unless the fill has one of its own."""
+    lands = all(lane != "crash_r" for lane, _ in ex.fill)
     notes: list[Note] = []
     sections: list[Section] = []
     for bar in range(bars):
@@ -490,13 +550,15 @@ def _with_fills(ex: Exercise, bars: int) -> tuple[list[Note], list[Section]]:
         if at in (0, PHRASE - 1):
             sections.append(Section(start, "fill" if at else "groove"))
         played = _strokes(ex.fill if at == PHRASE - 1 else ex.rows, 1, start)
-        if bar and at == 0:  # out of a fill: the right hand takes the crash, not the hi-hat
+        if (
+            lands and bar and at == 0
+        ):  # out of a fill: the right hand takes the crash, not the hi-hat
             played = [
                 replace(n, lane="crash_r") if n.tick == start and n.lane == "hihat" else n
                 for n in played
             ]
         notes += played
-    if bars % PHRASE == 0:  # the last fill needs somewhere to land too
+    if lands and bars % PHRASE == 0:  # the last fill needs somewhere to land too
         notes += [Note(bars * BAR, "crash_r", hand="R"), Note(bars * BAR, "kick")]
     return notes, sections
 
@@ -558,7 +620,7 @@ def hands_hint(ex: Exercise) -> str:
     hands = {lane: {c.upper() for c in played} & {"R", "L"} for lane, played in ex.rows}
     keeper = "ride" if "ride" in hands else "hihat"
     if not hands.get(keeper):
-        return "Either hand"
+        return "Alternate your hands" if any(hands.values()) else "Either hand"
     name = "hi-hat" if keeper == "hihat" else keeper
     if len(hands[keeper]) == 2:
         return f"Both hands on the {name}, starting with the right"
