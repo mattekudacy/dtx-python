@@ -764,6 +764,7 @@ def run_warmups(session: Session, state: dict) -> str:
     """Pick warm-ups and play them through, as often as the player likes. Returns a
     line to show afterwards (empty if there is nothing to say)."""
     from drumgame.chart.warmups import build_set
+    from drumgame.game.screens.round import RoundScreen
     from drumgame.game.screens.warmup import WarmupScreen
 
     picker = state.get("warmups")
@@ -775,7 +776,21 @@ def run_warmups(session: Session, state: dict) -> str:
         picker.set_screen(session.surface)
     while (choice := picker.run()) is not None:
         names, bpm = choice
-        session.play_chart(build_set(names, bpm), None)
+        number = 1
+        while bpm is not None:  # round and round, for as long as they want
+            screen, stats = session.play_chart(build_set(names, bpm), None)
+            if screen.closed:
+                picker.quit_requested = True
+            if screen.closed or not screen.finished:
+                break
+            after = RoundScreen(session.surface, session.config)
+            after.sounds = session.sounds
+            after.offer(number, bpm, stats.accuracy)
+            picker.bpm, number = bpm, number + 1
+            bpm = after.run()
+            picker.quit_requested = after.quit_requested
+        if picker.quit_requested:
+            break
         if picker.screen is not session.surface:
             picker.set_screen(session.surface)
         session.caption(brand.TITLE)

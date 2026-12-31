@@ -493,7 +493,7 @@ strikes which drum, high for an accent and low for a ghost note, over its sticki
 | Fills | last beat, eighths, around the toms, triplets, crash ending |
 | Kick | quarters and eighths, off-beats, doubles, syncopation, triplet feet |
 
-Before each drill there is a rest of at least one bar (more at fast tempos), with the
+Before each drill there is one bar's rest, with the
 click going on, while the lanes say what is next, its sticking and the beats left. The
 first one is announced in the count-in.
 
@@ -504,6 +504,10 @@ the drums. It is a guide, and which hand you use is not checked. A strip under t
 pads scrolls the same letters toward a mark: large for an accent, small for a ghost
 note, with a dot for a foot. Feet get no R or L. Drills set no best score and are not
 kept in your history.
+
+When a set is finished, leave its results (`Esc`) and you are offered another round
+5 BPM faster. Left and Right change that tempo, `Enter` goes again and `Esc` stops.
+Quitting part way does not ask.
 
 ## Calibrating latency
 

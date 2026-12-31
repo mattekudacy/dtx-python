@@ -225,6 +225,7 @@ class PlayScreen(Screen):
         self._results_still: dict = {}  # the page under the score's big moment
         self._weak: list[tuple[int, int]] = []  # bars to practise, from the last report
         self._weak_i = 0
+        self.closed = False  # the window was closed, not just the song left
         self.finished = False
         self._finish_wall: float | None = (
             None  # when the song ended: the clear window runs from here
@@ -859,7 +860,7 @@ class PlayScreen(Screen):
         while running:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
-                    running = False
+                    running, self.closed = False, True
                 elif (
                     self.system_event(event) or self._export_event(event) or self._auto_event(event)
                 ):

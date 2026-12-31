@@ -15,7 +15,6 @@ with the left on the drums, and alternate where no hand is keeping time.
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
@@ -25,7 +24,7 @@ from drumgame.lanes import LANES
 RES = 480
 BAR = RES * 4
 MIN_BPM, MAX_BPM = 40, 220
-REST_S = 3.5  # the rest before an exercise is as many whole bars as it takes to reach this
+REST_BARS = 1  # the click carries on for this long before each exercise of a set
 GROUPS = ("Basics", "Rudiments", "Grooves", "Fills", "Kick")
 
 Bar = dict[str, str]  # lane -> its steps
@@ -329,15 +328,9 @@ def excerpt(ex: Exercise) -> tuple[list[Note], int]:
 # -- several exercises in one chart ----------------------------------------------
 
 
-def rest_bars(bpm: float) -> int:
-    """Bars of rest before each exercise: at least one, and long enough to read
-    what is next at a fast tempo."""
-    return max(1, math.ceil(REST_S * clamp_bpm(bpm) / 240))
-
-
 def set_seconds(names: Sequence[str], bpm: float) -> float:
     """How long a set lasts, with the rests before each of its exercises."""
-    bars = sum(exercise(name).bars + rest_bars(bpm) for name in names)
+    bars = sum(exercise(name).bars + REST_BARS for name in names)
     return bars * 240 / clamp_bpm(bpm)
 
 
@@ -345,7 +338,7 @@ def build_set(names: Sequence[str], bpm: float) -> Chart:
     """The exercises `names`, one after another, as one chart at `bpm`. The first
     starts at tick 0, so the rest before it is the count-in."""
     tempo = clamp_bpm(bpm)
-    rest = rest_bars(tempo) * BAR
+    rest = REST_BARS * BAR
     notes: list[Note] = []
     sections: list[Section] = []
     cues: list[Cue] = []

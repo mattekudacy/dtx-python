@@ -17,7 +17,6 @@ from drumgame.chart.warmups import (
     build_set,
     excerpt,
     hands_hint,
-    rest_bars,
     set_seconds,
     strokes,
 )
@@ -25,6 +24,7 @@ from drumgame.config import load_config
 from drumgame.game.display import open_display
 from drumgame.game.lesson import Hit, Lesson, swing
 from drumgame.game.screens.play import PlayScreen
+from drumgame.game.screens.round import RoundScreen
 from drumgame.game.screens.warmup import WarmupScreen
 from drumgame.game.sticking import strokes_of
 from drumgame.game.ui import Text
@@ -111,14 +111,8 @@ def play(chart, size=(1280, 720), **changes):
                       KeyboardInput(hits, {}), "test", True)  # fmt: skip
 
 
-@pytest.mark.parametrize("bpm, bars", [(40, 1), (60, 1), (80, 2), (120, 2), (220, 4)])
-def test_the_rest_is_whole_bars_and_long_enough_to_read(bpm, bars):
-    assert rest_bars(bpm) == bars
-    assert bars * 240 / bpm >= 3.5
-
-
 def test_a_set_joins_the_drills_with_a_rest_before_each():
-    chart, rest = build_set(SET, 80), 2 * BAR
+    chart, rest = build_set(SET, 80), BAR
     assert [c.name for c in chart.cues] == SET
     assert [(c.number, c.count) for c in chart.cues] == [(1, 3), (2, 3), (3, 3)]
     assert [c.at for c in chart.cues] == [0, 8 * BAR + rest, 18 * BAR + 2 * rest]
@@ -136,7 +130,7 @@ def test_a_set_joins_the_drills_with_a_rest_before_each():
         chart.title == "3 drills at 80 BPM"
         and build_set(SET[:1], 80).title == "Paradiddles at 80 BPM"
     )
-    assert set_seconds(SET, 80) == (26 + 6) * 3
+    assert set_seconds(SET, 80) == (26 + 3) * 3
 
 
 def test_every_drill_has_a_cue_to_show_and_an_excerpt():
@@ -157,19 +151,19 @@ def test_every_drill_has_a_cue_to_show_and_an_excerpt():
 
 def test_the_click_counts_in_from_the_first_cue_and_goes_on_through_the_rests():
     screen = play(build_set(SET, 120))
-    assert screen.lead_in == pytest.approx(4.0)  # two bars at 120
-    assert [a for t, a in screen._clicks if t < 0] == [True, False, False, False] * 2
+    assert screen.lead_in == pytest.approx(2.0)  # one bar at 120
+    assert [a for t, a in screen._clicks if t < 0] == [True, False, False, False]
     start, at, _ = screen.cues[1]
     rest = [t for t, _ in screen._clicks if start - 1e-6 <= t < at - 1e-6]
-    assert len(rest) == 8
+    assert len(rest) == 4
 
 
 def test_the_cue_shows_in_the_rests_and_only_there():
     screen = play(build_set(SET, 80))
     assert screen.cue_at(-screen.lead_in)[1].name == "Paradiddles"
     assert screen.cue_at(0.0) is None and screen.cue_at(20.0) is None
-    assert screen.cue_at(24.0)[1].name == "Pad check" and screen.cue_at(29.9) is not None
-    assert screen.cue_at(30.0) is None and screen.cue_at(9999.0) is None
+    assert screen.cue_at(24.0)[1].name == "Pad check" and screen.cue_at(26.9) is not None
+    assert screen.cue_at(27.0) is None and screen.cue_at(9999.0) is None
     drawn = []
     screen._draw_cue = lambda at, cue, now: drawn.append(cue.name)
     screen._draw_count_in = lambda now: drawn.append("count-in")
@@ -309,3 +303,54 @@ def test_playing_a_set_leaves_no_score_history_or_weak_spots(monkeypatch, tmp_pa
     picks = iter([None])
     main.run_warmups(session, state)
     assert state["warmups"].lesson.reduce_motion
+
+
+def test_the_next_round_is_offered_faster_and_can_be_changed():
+    after = RoundScreen(open_display(640, 360, False), load_config())
+    after.offer(1, 80, 0.934)
+    assert after.bpm == 85
+    after.draw(0.0)
+
+    def press(*keys):
+        for code in keys:
+            pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=code, mod=0, scancode=0))
+
+    pygame.event.clear()
+    press(pygame.K_RIGHT, pygame.K_RIGHT, pygame.K_LEFT, pygame.K_RETURN)
+    assert after.run(max_seconds=2) == 86
+    press(pygame.K_ESCAPE)
+    assert after.run(max_seconds=2) is None
+    for tag in ("faster", "go"):
+        after.draw(0.0)
+        at = next(r for r, t in after.zones._zones if t == tag).center
+        pygame.event.post(pygame.event.Event(pygame.MOUSEBUTTONDOWN, pos=at, button=1))
+    assert after.run(max_seconds=2) == 87
+    after.offer(2, 220, 1.0)
+    assert after.bpm == 220  # no faster than the fastest
+    pygame.event.post(pygame.event.Event(pygame.QUIT))
+    assert after.run(max_seconds=2) is None and after.quit_requested
+
+
+def test_rounds_go_on_until_stopped(monkeypatch):
+    from types import SimpleNamespace
+
+    from drumgame import main
+
+    asked = iter([(("Triplets",), 80), None])
+    monkeypatch.setattr(WarmupScreen, "run", lambda self: next(asked))
+    faster = iter([85, 90, None])
+    monkeypatch.setattr(RoundScreen, "run", lambda self: next(faster))
+    played = []
+
+    def play_chart(chart, path):
+        played.append(chart.title)
+        return SimpleNamespace(closed=False, finished=True), SimpleNamespace(accuracy=0.9)
+
+    session = SimpleNamespace(
+        surface=open_display(640, 360, False), config=load_config(), sounds=SimpleNamespace(),
+        play_chart=play_chart, caption=lambda title: None, quit_requested=False,
+    )  # fmt: skip
+    state: dict = {}
+    main.run_warmups(session, state)
+    assert [title.split(" at ")[1] for title in played] == ["80 BPM", "85 BPM", "90 BPM"]
+    assert state["warmups"].bpm == 90
