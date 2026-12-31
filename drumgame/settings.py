@@ -52,6 +52,7 @@ class Settings:
     song_video: str = "background"
     video_brightness: int = 55
     visual_offset_ms: int = 0
+    check_updates: bool = True
 
     @classmethod
     def from_config(cls, config: Config) -> Settings:
@@ -71,6 +72,7 @@ class Settings:
             config.song_video,
             config.video_brightness,
             round(config.visual_offset_s * 1000),
+            config.check_updates,
         )
 
     def copy(self) -> Settings:
@@ -90,6 +92,7 @@ class Settings:
             self.song_video,
             self.video_brightness,
             self.visual_offset_ms,
+            self.check_updates,
         )
 
     def step_offset(self, direction: int, big: bool = False) -> None:
@@ -139,6 +142,9 @@ class Settings:
 
     def toggle_motion(self) -> None:
         self.reduce_motion = not self.reduce_motion
+
+    def toggle_updates(self) -> None:
+        self.check_updates = not self.check_updates
 
     def keys_for(self, lane: str) -> list[str]:
         return sorted(k for k, v in self.keyboard.items() if v == lane)
@@ -191,6 +197,8 @@ class Settings:
                 video[key] = getattr(self, key)
         if video:
             out["video"] = video
+        if self.check_updates != original.check_updates:
+            out["updates"] = {"check": self.check_updates}
         if self.keyboard != original.keyboard:
             out["input"] = {"keyboard": dict(self.keyboard)}
         return out
