@@ -113,13 +113,13 @@ warm-ups into Training), M4 and M5 filled in as their parts exist, M6, M8.
 
 ## H. Worth taking from DTXManiaST
 
-- [ ] **H1** Run every menu from the pads, ignoring hits for a moment after a screen changes (**kit**)
+- [x] **H1** Run every menu from the pads, ignoring hits for a moment after a screen changes (**kit**)
 - [x] **H2** Keep every hit from every run, so weak spots come from all your plays, not just the last one
 - [ ] **H3** More practice modes: build up (one bar, then longer), fills only, section changes, and watch then play
 - [ ] **H4** A quick offset per song, for charts whose music is slightly off, without saving an edited copy as the chart editor does
 - [ ] **H5** Kit presets beyond the TD-17, with settings kept per device (**kit**)
 - [ ] **H6** Progress over time: practice minutes, and how each song has improved
-- [ ] **H7** Favourite songs
+- [x] **H7** Favourite songs
 - [ ] **H8** Warn before a tempo change, with the next BPM and a countdown
 - [ ] **H9** Tell the player when a new version is out
 - [ ] **H10** Show rim shots and cross-sticks on the notes (**kit**)

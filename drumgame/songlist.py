@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 from drumgame.library import SongEntry
 
-SORT_MODES = ("Title", "Artist", "BPM", "Best")
+SORT_MODES = ("Title", "Artist", "BPM", "Best", "Favourite")
 MAX_STARS = 10
 
 
@@ -24,7 +24,10 @@ def filter_songs(songs: list[SongEntry], query: str) -> list[SongEntry]:
 
 
 def sort_songs(
-    songs: list[SongEntry], mode: str, best_score: Callable[[SongEntry], int | None]
+    songs: list[SongEntry],
+    mode: str,
+    best_score: Callable[[SongEntry], int | None],
+    is_favourite: Callable[[SongEntry], bool] = lambda s: False,
 ) -> list[SongEntry]:
     """`songs` in the order `mode` asks for. The built-in beat (the one with no
     folder) always stays first. Songs missing what is sorted on go last."""
@@ -40,6 +43,8 @@ def sort_songs(
         if mode == "Best":
             score = best_score(s)
             return (score is None, -(score or 0), title)
+        if mode == "Favourite":
+            return (not is_favourite(s), title, "")
         return (False, title, "")
 
     pinned = [s for s in songs if s.folder is None]

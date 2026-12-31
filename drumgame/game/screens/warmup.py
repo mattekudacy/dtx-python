@@ -16,7 +16,7 @@ from drumgame.chart.warmups import (
     set_seconds,
 )
 from drumgame.config import Config
-from drumgame.game import art, chrome, theme, ui
+from drumgame.game import art, chrome, pads, theme, ui
 from drumgame.game.lesson import Lesson
 from drumgame.game.screens.base import Screen
 
@@ -39,6 +39,7 @@ def minutes(seconds: float) -> str:
 
 
 class WarmupScreen(Screen):
+    pad_keys = pads.DRILL_KEYS
     background_music = True
 
     def __init__(self, screen: pygame.Surface, config: Config) -> None:

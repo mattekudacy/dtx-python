@@ -12,7 +12,7 @@ import pygame
 
 from drumgame import brand
 from drumgame.config import Config
-from drumgame.game import art, chrome, theme, ui
+from drumgame.game import art, chrome, pads, theme, ui
 from drumgame.game.chrome import wrap
 from drumgame.game.pages import Item, Page
 from drumgame.game.screens.base import Screen
@@ -44,6 +44,7 @@ class Status:
 
 
 class HubScreen(Screen):
+    pad_keys = pads.MENU_KEYS
     background_music = True
 
     def __init__(self, screen: pygame.Surface, config: Config, page: Page, status_fn) -> None:
@@ -150,6 +151,7 @@ class HubScreen(Screen):
         """Ask a yes or no question. Enter confirms; Esc or N does not."""
         frame_clock = pygame.time.Clock()
         started = time.perf_counter()
+        pads.PADS.hold(started)  # the question is new, though the screen is not
         while True:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:

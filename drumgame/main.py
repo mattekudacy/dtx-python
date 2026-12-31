@@ -14,6 +14,7 @@ from pathlib import Path
 from drumgame import brand, replay
 from drumgame.chart.model import Chart
 from drumgame.config import Config, load_config
+from drumgame.game import pads
 from drumgame.game.ui_sounds import UiSounds
 from drumgame.history import History, charts_played, lane_misses
 from drumgame.input.mapping import Debouncer
@@ -337,6 +338,7 @@ class Session:
         self.config = config
         self.args = args
         self.hits: queue.Queue = queue.Queue()
+        pads.PADS.queue = self.hits  # the menus listen to the kit through this
         self.midi: MidiInput | None = None
         self.audio = open_audio(config)
         self.sounds = UiSounds(self.audio, lambda: self.config.menu_volume)

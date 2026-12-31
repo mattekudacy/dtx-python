@@ -9,7 +9,7 @@ import pygame
 
 from drumgame import saved
 from drumgame.config import Config
-from drumgame.game import chrome, menu_music, pointer, ui
+from drumgame.game import chrome, menu_music, pads, pointer, ui
 from drumgame.game.display import current_surface, open_display
 from drumgame.game.ui_sounds import SILENT, UiSounds
 
@@ -19,6 +19,7 @@ class Screen:
     construction and again whenever the window changes size."""
 
     background_music = False  # menus set this: the menu track plays behind them
+    pad_keys: dict[str, str] | None = None  # which pads work it; see game/pads.py
 
     def __init__(self, screen: pygame.Surface, config: Config) -> None:
         self.config = config
@@ -82,6 +83,7 @@ class Screen:
         if over:
             pointer.POINTER.draw(self.screen, here, self.text.scale, now, down, idle_hide)
         pointer.HINTS.swap()
+        pads.PADS.tick(self, self.pad_keys, now)
         if self.background_music:
             menu_music.MUSIC.tick(now)
         pygame.display.flip()

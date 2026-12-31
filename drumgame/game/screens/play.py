@@ -25,7 +25,7 @@ from drumgame.chart.model import Chart, Cue
 from drumgame.chart.simplify import collapse_lanes
 from drumgame.chart.timing import beat_grid, chart_tempo_map, resolve_notes
 from drumgame.config import Config
-from drumgame.game import art, chrome, menu_music, theme, ui, voices
+from drumgame.game import art, chrome, menu_music, pads, pointer, theme, ui, voices
 from drumgame.game.audio import AudioEngine, build_program
 from drumgame.game.calibration import suggest_shift
 from drumgame.game.clock import SongClock
@@ -76,6 +76,7 @@ BANNER_SIDE = 96  # the jacket fits a square this big, beside the title
 HUD_FRAME = 6
 SCORE_DIGITS = 7
 STRETCH_CACHE = 3  # stretched copies of the song kept, most recent first out
+PADS_DONE_S = 2.0  # the last strokes of a song must not dismiss its results
 CUE_FADE_S = 0.3  # the sticking on a cue card fades out in this long
 MAP_BIN = 6  # height of one song-map row, including its 2 px gap
 PRACTICE_KEYS = frozenset(
@@ -226,6 +227,7 @@ class PlayScreen(Screen):
         self._weak: list[tuple[int, int]] = []  # bars to practise, from the last report
         self._weak_i = 0
         self.closed = False  # the window was closed, not just the song left
+        self._pad_state, self._pads_from = "", 0.0
         self.finished = False
         self._finish_wall: float | None = (
             None  # when the song ended: the clear window runs from here
@@ -958,12 +960,34 @@ class PlayScreen(Screen):
             self.audio.stop()
         return self.judge.stats
 
+    def _watch_pads(self, wall: float) -> None:
+        """Note when the pause card or the results came up, for `_pad_menu`."""
+        state = "done" if self.finished else "paused" if self.paused else ""
+        if state != self._pad_state:
+            wait = PADS_DONE_S if state == "done" else pads.GUARD_S
+            self._pad_state, self._pads_from = state, wall + wait
+
+    def _pad_menu(self, hit: HitEvent, wall: float) -> None:
+        """Paused or finished, the snare is Enter and the left crash is Esc."""
+        if not self._pad_state or wall < self._pads_from:
+            return
+        if hit.source != "midi" or hit.velocity < pads.MIN_VELOCITY:
+            return
+        key = {"snare": "Enter", "crash_l": "Esc"}.get(hit.lane)
+        event = pointer.key_event(key) if key else None
+        if event is not None:
+            pygame.event.post(event)
+            self._pads_from = wall + pads.GUARD_S
+
     def _drain_hits(self, wall: float) -> None:
+        self._watch_pads(wall)
         while True:
             try:
                 hit = self.hits.get_nowait()
             except queue.Empty:
                 return
+            if self.picking is None:
+                self._pad_menu(hit, wall)
             if self.watching:
                 continue  # the replay is playing; your hits are not part of it
             self.diagnostics.input_delay(wall - hit.time)

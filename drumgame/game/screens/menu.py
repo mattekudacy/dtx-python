@@ -8,6 +8,7 @@ place between songs, so `run()` can be called again after a song is played.
 
 from __future__ import annotations
 
+import math
 import threading
 import time
 from typing import Any
@@ -15,7 +16,8 @@ from typing import Any
 import pygame
 
 from drumgame.config import Config
-from drumgame.game import art, chrome, menu_music, song_view, theme, ui
+from drumgame.favourites import Favourites
+from drumgame.game import art, chrome, menu_music, pads, song_view, theme, ui
 from drumgame.game.audio import AudioEngine, build_program, load_music
 from drumgame.game.screens.base import Screen
 from drumgame.library import ChartEntry, SongEntry
@@ -39,6 +41,7 @@ MAX_QUERY = 40
 
 
 class MenuScreen(Screen):
+    pad_keys = pads.SONG_KEYS
     background_music = True
 
     def __init__(
@@ -54,6 +57,7 @@ class MenuScreen(Screen):
             raise ValueError("the menu needs at least one song")
         self.library = list(songs)
         self.scores = scores
+        self.favourites = Favourites()
         self.audio = audio
         self.songs_dir = songs_dir
         self.query = ""
@@ -104,8 +108,18 @@ class MenuScreen(Screen):
         """Search and sort again, keeping the chosen song if it is still shown."""
         keep = self.song
         shown = filter_songs(self.library, self.query)
-        self.songs = sort_songs(shown, self.sort_mode, self.best_score)
+        self.songs = sort_songs(shown, self.sort_mode, self.best_score, self.is_favourite)
         self.selected = self.songs.index(keep) if keep in self.songs else 0
+
+    def is_favourite(self, song: SongEntry) -> bool:
+        return self.favourites.has(song.charts[0].path)
+
+    def toggle_favourite(self) -> None:
+        song = self.song
+        if song is not None:
+            self.favourites.toggle(song.charts[0].path)
+            self.refresh()  # sorted by favourite, it moves; the choice goes with it
+            self.sounds.select()
 
     def move(self, delta: int) -> None:
         if self.songs:
@@ -213,6 +227,8 @@ class MenuScreen(Screen):
                             self.choose_chart(1)
                         elif key == pygame.K_TAB:
                             self.cycle_sort()
+                        elif key == pygame.K_F2:
+                            self.toggle_favourite()
                         elif key == pygame.K_BACKSPACE:
                             self.backspace()
                         else:
@@ -413,7 +429,7 @@ class MenuScreen(Screen):
         self._draw_cards(left, right, bar.top - px(96), now)
         hints = (
             "Up Down song    Left Right difficulty    type to search    "
-            "Tab sort    Enter play    Esc back"
+            "Tab sort    F2 favourite    Enter play    Esc back"
         )
         chrome.key_hints(screen, text, hints, (px(MARGIN), bar.centery), w - 2 * px(MARGIN))
         if self.song is not None:
@@ -495,6 +511,19 @@ class MenuScreen(Screen):
             text.draw(screen, value, ui.CAPTION + 2, (inner.right - px(4), cy), ui.TEXT, "midright",
                       display=True)  # fmt: skip
 
+    def _draw_star(self, at: tuple[int, int]) -> None:
+        """The mark on a favourite's card."""
+        outer, inner = self.px(13), self.px(6)
+        points = [
+            (
+                at[0] + (inner if i % 2 else outer) * math.sin(i * math.pi / 5),
+                at[1] - (inner if i % 2 else outer) * math.cos(i * math.pi / 5),
+            )
+            for i in range(10)
+        ]
+        pygame.draw.polygon(self.screen, art.GOLD, points)
+        pygame.draw.polygon(self.screen, art.INK, points, max(1, self.px(2)))
+
     def _draw_controls(self, left: int, right: int, now: float) -> None:
         """The sort tabs in the top right corner, and the search box under them."""
         screen, text, px = self.screen, self.text, self.px
@@ -562,6 +591,8 @@ class MenuScreen(Screen):
                 chosen=i == self.selected, level=chart.level,
             )  # fmt: skip
             self.zones.add(rect, ("song", i))
+            if self.is_favourite(song):
+                self._draw_star((rect.left + px(4), rect.top + px(4)))
         if len(self.songs) > rows:
             track = pygame.Rect(right + px(14), top, px(10), rows * pitch - px(CARD_PITCH - CARD_H))
             pygame.draw.rect(screen, art.INK, track, border_radius=px(5))
