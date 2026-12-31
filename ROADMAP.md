@@ -102,7 +102,7 @@ warm-ups into Training), M4 and M5 filled in as their parts exist, M6, M8.
 - [ ] **G1** Separate open and closed hi-hat notes, kept from the chart instead of merged
 - [ ] **G2** Separate left and right bass drum notes, for double-pedal charts
 - [ ] **G3** Minimum hit strength per pad, so light accidental hits are ignored (**kit**)
-- [ ] **G4** Auto-play for chosen pads, to learn one limb at a time
+- [x] **G4** Auto-play for chosen pads, to learn one limb at a time
 - [ ] **G5** Play the rest of a chart's own samples: short effect sounds and later backing chips (the backing track, long extra tracks and drum sounds on a hit already play)
 - [ ] **G6** More judgement levels than Perfect and Good
 - [ ] **G7** Optional stage failure when the gauge empties
