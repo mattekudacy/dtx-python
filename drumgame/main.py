@@ -890,6 +890,23 @@ def show_intro(session, songs, scores, choice, mode: str = "") -> bool:
     return go
 
 
+def show_title(session: Session, hub) -> bool:
+    """The title screen, once, before the main menu `hub`. False if the window
+    was closed on it."""
+    from drumgame.game.screens.title import TitleScreen
+
+    number = version()
+    title = TitleScreen(
+        session.surface,
+        session.config,
+        hub,
+        lambda: session.connected,
+        f"v{number}" if number[:1].isdigit() else "",
+    )
+    title.sounds = session.sounds
+    return title.run()
+
+
 def import_report(zip_path: str, songs_dir: Path) -> str:
     """Unpack a zip from the command line and say how it went."""
     from drumgame.importer import ImportFailed, import_zip
@@ -1034,6 +1051,11 @@ def menu(config: Config, args) -> int:
                 )
                 hub.sounds = session.sounds
                 hub.new_version = lambda: newer.newer if session.config.check_updates else ""
+                if first:
+                    if not show_title(session, hub):
+                        break
+                    if hub.screen is not session.surface:  # resized on the title screen
+                        hub.set_screen(session.surface)
                 if first and "hints" not in saved.load_saved().get("video", {}):
                     hub.show_message("Press F1 to show or hide the controls")  # until used once
             elif hub.screen is not session.surface:

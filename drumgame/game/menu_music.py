@@ -5,6 +5,9 @@ the menus have been quiet (so coming back from a song, or from a preview, is not
 sudden), steps aside while a song's preview plays or a song is being played, and
 uses the music volume from the settings. It plays through the same audio engine
 as everything else, so it only ever starts when nothing else is using it.
+
+The title screen is the exception: it calls `prepare`, `announce` and `start`
+itself, so that the name is spoken, and the track comes in, on its cues.
 """
 
 from __future__ import annotations
@@ -21,11 +24,13 @@ from drumgame.game.voices import Voice
 
 DELAY_S = 0.5  # quiet this long before the music comes in
 FADE_IN_S = 0.8
-VOICE_AFTER_S = (
-    1.4  # the name is spoken this long after the menus first open: the music is in by then
-)
 LEVEL = 0.6  # of the music volume setting: menu sounds should stand out
 TRACK = "beyond_the_high_score.mp3"
+# The bundled track's beat, measured with `drumgame --detect-tempo`: it is always
+# the same track, so there is no need to work it out on every start.
+BEAT_S = 60 / 158.0
+FIRST_HIT_S = 1.2146  # where in the track its first sound is, which is on a beat
+NAME_CHANNEL = "name"
 
 
 def track_path() -> str:
@@ -53,7 +58,6 @@ class MenuMusic:
         self._decoding = False
         self._quiet_since: float | None = None
         self.voice: Voice | None = None  # the name, spoken once per run
-        self._voice_at: float | None = None
         self._announced = False
 
     def attach(
@@ -69,7 +73,6 @@ class MenuMusic:
         self._program = None
         self._built_for = None
         self.voice = Voice(voice) if voice else None
-        self._voice_at = None
         self._announced = False
 
     def detach(self) -> None:
@@ -89,7 +92,6 @@ class MenuMusic:
         audio = self.audio
         if audio is None or not audio.is_open or self.volume() <= 0:
             return
-        self._announce(now)
         if self.owns_audio() and audio.playing:
             self._quiet_since = None
             if audio.at_end:
@@ -104,45 +106,95 @@ class MenuMusic:
         if now - self._quiet_since >= DELAY_S:
             self._start()
 
-    def _announce(self, now: float) -> None:
-        """Say the game's name once, over the music, which dips while it speaks."""
-        voice = self.voice
-        if voice is None or self._announced:
+    # -- cues, for the title screen -------------------------------------------
+
+    def _audible(self) -> bool:
+        return self.audio is not None and self.audio.is_open and self.volume() > 0
+
+    def prepare(self) -> None:
+        """Get the name and the track ready in the background."""
+        if not self._audible():
             return
+        if self.voice is not None:
+            self.voice.start_loading(self.audio.sample_rate)
+        if self._pcm is None:
+            self._load()
+
+    def announce(self) -> bool:
+        """Say the game's name, once per run, over the music, which dips while it
+        speaks. False while the clip is still being decoded: ask again."""
+        voice = self.voice
+        if voice is None or self._announced or not self._audible():
+            return True
         voice.start_loading(self.audio.sample_rate)
-        if self._voice_at is None:
-            self._voice_at = now + VOICE_AFTER_S
-        if now >= self._voice_at and voice.ready:
-            self._announced = True
-            if voice.pcm is not None and len(voice.pcm):
-                self.audio.play_pcm(voice.pcm, self.volume() / 100, duck=True)
+        if not voice.ready:
+            return False
+        self._announced = True
+        if voice.pcm is not None and len(voice.pcm):
+            self.audio.play_pcm(voice.pcm, self.volume() / 100, duck=True, channel=NAME_CHANNEL)
+        return True
+
+    def hush(self) -> None:
+        """Stop the name if it is being spoken."""
+        if self.audio is not None:
+            self.audio.cut(NAME_CHANNEL)
+
+    def start(self, at_s: float = 0.0) -> bool:
+        """Play the track from `at_s` now, without waiting for quiet. False while
+        it is still being decoded: ask again, with a later `at_s`."""
+        if not self._audible():
+            return True
+        if self._pcm is None:
+            self._load()
+            return False
+        self._start(at_s)
+        return True
+
+    def beats(self, now: float) -> float | None:
+        """How many beats of the track have been heard since its first sound, with
+        the fraction, or None when it is not playing."""
+        if not (self.owns_audio() and self.audio.playing):
+            return None
+        heard = self.audio.heard(now)
+        return None if heard is None else (heard - FIRST_HIT_S) / BEAT_S
 
     # -- starting ------------------------------------------------------------
 
-    def _start(self) -> None:
+    def _start(self, at_s: float = 0.0) -> None:
         audio = self.audio
-        rate = audio.sample_rate
         if self._pcm is None:
-            if not self._decoding:
-                self._decoding = True
-                threading.Thread(target=self._decode, args=(rate,), daemon=True).start()
+            self._load()
             return
         if not len(self._pcm):
             return  # the track would not load
-        gain = self.volume() / 100 * LEVEL
-        key = (rate, round(gain * 100))
-        if self._program is None or self._built_for != key:
-            self._program = build_program(
-                rate, 0.0, music=fade_in(self._pcm, rate), music_gain=gain
-            )
-            self._built_for = key
+        key = self._key()
+        if self._program is None or self._built_for != key:  # the volume was changed
+            self._program, self._built_for = self._mix(self._pcm, key), key
         audio.load(self._program, 0.0)
-        audio.play()
+        audio.play(round(max(0.0, at_s) * audio.sample_rate))
         self._quiet_since = None
 
-    def _decode(self, rate: int) -> None:
+    def _key(self) -> tuple[int, int]:
+        """What a program is built for: the sample rate and the level."""
+        return (self.audio.sample_rate, round(self.volume() * LEVEL))
+
+    @staticmethod
+    def _mix(pcm: np.ndarray, key: tuple[int, int]) -> np.ndarray:
+        rate, percent = key
+        return build_program(rate, 0.0, music=fade_in(pcm, rate), music_gain=percent / 100)
+
+    def _load(self) -> None:
+        if not self._decoding:
+            self._decoding = True
+            threading.Thread(target=self._decode, args=(self._key(),), daemon=True).start()
+
+    def _decode(self, key: tuple[int, int]) -> None:
+        """Runs on a thread: also mixes the program, which is too slow for a frame."""
         try:
-            self._pcm = load_music(self.path, rate)
+            pcm = load_music(self.path, key[0])
+            if len(pcm):
+                self._program, self._built_for = self._mix(pcm, key), key
+            self._pcm = pcm
         except Exception:  # no track, or it will not decode: the menus are just quiet
             self._pcm = np.zeros((0, 2), dtype=np.int16)
         finally:

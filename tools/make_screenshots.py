@@ -159,6 +159,7 @@ def main() -> int:
     from drumgame.game.screens.menu import MenuScreen
     from drumgame.game.screens.play import CLEAR_S, PlayScreen
     from drumgame.game.screens.settings import SettingsScreen
+    from drumgame.game.screens.title import TitleScreen
     from drumgame.game.screens.warmup import WarmupScreen
     from drumgame.input.keyboard_in import KeyboardInput
     from drumgame.scores import Best, Scores
@@ -184,6 +185,12 @@ def main() -> int:
             sprinkle(cursor)
         pygame.image.save(surface, str(args.out / name))
         print("wrote", args.out / name)
+
+    # the title screen, a few seconds after the logo landed
+    title = TitleScreen(surface, config)
+    title.begin(100.0)
+    title.draw(106.1)
+    save("title.png")
 
     # main menu and training page
     status = Status("MIDI: TD-17", True, -12.0, True)

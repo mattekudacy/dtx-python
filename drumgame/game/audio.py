@@ -284,6 +284,15 @@ class AudioEngine:
         """True once everything in the program has been handed to the device."""
         return self._pos >= len(self._program)
 
+    def heard(self, now: float) -> float | None:
+        """The song time the speakers are playing at `now` (perf time), or None
+        before the first buffer. For pictures that move with the music."""
+        try:
+            song, stamp = self._observations[-1]
+        except IndexError:
+            return None
+        return song + (now - stamp) * self._speed
+
     def drain_observations(self) -> list[tuple[float, float]]:
         """(song time, perf time) pairs since the last call, oldest first: at
         that perf time the speakers play that song time (latency taken off)."""

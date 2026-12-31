@@ -122,7 +122,9 @@ class Backdrop:
         still.blit(self._crowd, ((w - cw) // 2, h - cw // 5))
         self._still = still.convert() if pygame.display.get_surface() else still
 
-    def draw(self, screen: pygame.Surface, t: float = 0.0) -> None:
+    def draw(self, screen: pygame.Surface, t: float = 0.0, jump: float | None = None) -> None:
+        """The show at time `t`. `jump` (0 to 1) says how high the crowd is off
+        the ground, for a screen that moves it to music."""
         if t == 0.0:
             screen.blit(self._still, (0, 0))
             return
@@ -130,7 +132,8 @@ class Backdrop:
         self._paint.set_palette(beam_palette((t / SWEEP_S) % 1.0, self.calm))
         screen.blit(self._paint, (0, 0))
         cw, ch = self._crowd.get_size()
-        hop = round(h * 0.012 * abs(math.sin(t * math.pi)))  # the crowd bounces
+        up = abs(math.sin(t * math.pi)) if jump is None else jump  # the crowd bounces
+        hop = round(h * 0.012 * up)
         screen.blit(self._crowd, ((w - cw) // 2, h - ch + round(h * 0.012) - hop))
 
 
