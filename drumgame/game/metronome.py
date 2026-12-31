@@ -20,13 +20,17 @@ Click = tuple[float, bool]  # (song time in seconds, accented)
 def click_schedule(
     chart: Chart, tempo_map: TempoMap, count_in_beats: int = 4
 ) -> tuple[float, list[Click]]:
-    """Return (lead_in_seconds, clicks). Count-in clicks have negative times."""
+    """Return (lead_in_seconds, clicks). Count-in clicks have negative times. A
+    chart whose first cue comes before it starts is counted in from there."""
     beats = beat_grid(chart.resolution, chart.time_signatures, chart.end_tick)
     clicks: list[Click] = [(tempo_map.tick_to_seconds(b.tick), b.beat == 0) for b in beats]
     first_sig = min(chart.time_signatures, key=lambda s: s.tick)
     beat_s = tempo_map.tick_to_seconds(chart.resolution * 4 / first_sig.denominator)
+    if chart.cues and chart.cues[0].tick < 0:
+        beat = chart.resolution * 4 / first_sig.denominator
+        count_in_beats = round(-chart.cues[0].tick / beat)
     lead_in = count_in_beats * beat_s
-    count_in = [(-k * beat_s, k == count_in_beats) for k in range(count_in_beats, 0, -1)]
+    count_in = [(-k * beat_s, (count_in_beats - k) % 4 == 0) for k in range(count_in_beats, 0, -1)]
     return lead_in, count_in + clicks
 
 

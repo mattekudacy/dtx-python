@@ -521,7 +521,7 @@ def test_trainer_and_warmups_start_what_they_say(quiet_main, monkeypatch, tmp_pa
         self.selected = next(i for i, s in enumerate(self.songs) if s.title == want)
         return self.choice()
 
-    asks = iter([("Paradiddles", 90), ("Triplets", 70), None])
+    asks = iter([(("Paradiddles",), 90), (("Triplets",), 70), None])
     monkeypatch.setattr(MenuScreen, "run", fake_pick)
     monkeypatch.setattr(WarmupScreen, "run", lambda self, max_seconds=None: next(asks))
     played = []

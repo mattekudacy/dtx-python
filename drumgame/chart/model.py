@@ -50,6 +50,20 @@ class Section:
 
 
 @dataclass(frozen=True, slots=True)
+class Cue:
+    """What to say on screen in the rest before a drill. Only built-in drills have
+    these; like `Note.hand` they are not saved with a chart."""
+
+    tick: int  # when the rest starts: negative for the first, which is the count-in
+    at: int  # when the drill starts
+    name: str
+    sticking: str = ""  # one round of its strokes: capitals for accents ("RlrrLrll")
+    hint: str = ""  # which hand goes where, if there is no such round
+    number: int = 1  # it is drill `number` of `count`
+    count: int = 1
+
+
+@dataclass(frozen=True, slots=True)
 class AudioRef:
     file: str
     offset_ms: float = 0.0
@@ -87,6 +101,7 @@ class Chart:
     image: str | None = None  # banner or cover art, relative to the chart file
     video: VideoRef | None = None  # shown on the stage while the song plays
     samples: dict[str, SampleRef] = field(default_factory=dict)  # by Note.sample
+    cues: list[Cue] = field(default_factory=list)  # drills only, in time order
 
     def __post_init__(self) -> None:
         self.validate()

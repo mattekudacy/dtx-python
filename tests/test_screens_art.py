@@ -184,16 +184,14 @@ def test_results_draw_with_and_without_notes(display, size):
                      theme.Backdrop(size))  # fmt: skip
 
 
-def test_the_warmups_description_sits_beside_the_list(display, monkeypatch):
-    from drumgame.game import chrome
+def test_the_warmups_picture_sits_beside_the_list(display, monkeypatch):
     from drumgame.game.display import open_display
+    from drumgame.game.lesson import Lesson
     from drumgame.game.screens.warmup import WarmupScreen
 
     rooms = []
-    real = chrome.help_panel
-    monkeypatch.setattr(
-        chrome, "help_panel", lambda s, t, rect, *a: (rooms.append(rect), real(s, t, rect, *a))
-    )
+    monkeypatch.setattr(Lesson, "draw", lambda self, s, rect, *a: rooms.append(rect))
     screen = WarmupScreen(open_display(1280, 720, False), config())
     screen.draw(1.0)
     assert rooms[0].width >= 300 and screen.screen.get_rect().contains(rooms[0])
+    assert rooms[0].left > screen.zones.find(("row", 0)).right

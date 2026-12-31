@@ -136,14 +136,13 @@ def env(monkeypatch, tmp_path):
     pygame.quit()
 
 
-def test_warmup_screen_remembers_a_tempo_per_exercise_and_returns_the_choice(env):
+def test_warmup_screen_has_one_tempo_and_plays_the_highlighted_exercise_by_default(env):
     screen, press, pg = env
     press(pg.K_RIGHT, pg.K_RIGHT, pg.K_RIGHT, mod=0)
     press(pg.K_RIGHT, mod=pg.KMOD_SHIFT)  # +10
     press(pg.K_DOWN, pg.K_LEFT)  # next exercise, -1
-    press(pg.K_UP, pg.K_RETURN)  # back to the first
-    assert screen.run(max_seconds=5) == ("Pad check", 93)
-    assert screen.bpm["Single strokes (8ths)"] == 79 and screen.bpm["Pad check"] == 93
+    press(pg.K_RETURN)
+    assert screen.run(max_seconds=5) == (("Single strokes (8ths)",), 92)
     assert pg.key.get_repeat() == (0, 0)
 
 
@@ -153,8 +152,8 @@ def test_warmup_screen_leaves_wraps_and_draws(env):
     assert screen.run(max_seconds=5) is None
     assert screen.row == len(screen.listed) - 1  # Up from the top wraps to the last
     for _ in range(60):
-        screen.change_bpm(10)
-    assert screen.bpm[screen.exercise.name] == MAX_BPM
+        screen.set_bpm(screen.bpm + 10)
+    assert screen.bpm == MAX_BPM
     screen.draw(1.0)
     pg.event.post(pg.event.Event(pg.QUIT))
     screen.run(max_seconds=5)

@@ -472,8 +472,18 @@ is saved; the results screen shows the average early or late and the spread.
 
 ## Warm-ups
 
-**Training > Warm-ups** plays drills that need no chart, on the normal play screen
-with the count-in, click and timing meter. `Tab` (or a click) changes the group:
+**Training > Warm-ups** puts together a set of drills that need no chart and plays
+them one after another on the normal play screen, with the click and timing meter.
+
+1. Set the tempo of the whole set, 40 to 220 BPM: `Left` and `Right` (Shift steps by
+   10), or the slider.
+2. Check the drills you want with `Space` or a click. `Tab` changes the group. The
+   number in the box is its place in the order, and the line under the list shows
+   the order and how long the set takes. `C` clears it.
+3. `Enter` starts. With nothing checked it plays the highlighted drill alone.
+
+The panel on the right shows how the highlighted drill goes, at your tempo: which hand
+strikes which drum, high for an accent and low for a ghost note, over its sticking.
 
 | Group | Drills |
 |---|---|
@@ -483,12 +493,17 @@ with the count-in, click and timing meter. `Tab` (or a click) changes the group:
 | Fills | last beat, eighths, around the toms, triplets, crash ending |
 | Kick | quarters and eighths, off-beats, doubles, syncopation, triplet feet |
 
-Pick the tempo (40 to 220 BPM; Shift steps by 10); each drill remembers its own
-while the game is open. Accented strokes are drawn as full notes and the rest as
-ghost notes. Notes for the hands carry an **R** (white) or **L** (yellow): the
-drill's own sticking on the snare, and in grooves and fills the usual right hand on
-the hi-hat or ride with the left on the drums. It is a guide, and which hand you use
-is not checked. Drills set no best score.
+Before each drill there is a rest of at least one bar (more at fast tempos), with the
+click going on, while the lanes say what is next, its sticking and the beats left. The
+first one is announced in the count-in.
+
+Accented strokes are drawn as full notes and the rest as ghost notes. Notes for the
+hands carry an **R** (white) or **L** (yellow): the drill's own sticking on the snare,
+and in grooves and fills the usual right hand on the hi-hat or ride with the left on
+the drums. It is a guide, and which hand you use is not checked. A strip under the
+pads scrolls the same letters toward a mark: large for an accent, small for a ghost
+note, with a dot for a foot. Feet get no R or L. Drills set no best score and are not
+kept in your history.
 
 ## Calibrating latency
 

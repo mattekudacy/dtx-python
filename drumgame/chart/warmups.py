@@ -5,6 +5,9 @@ A drill is written as bars: a string per drum, a letter per step of the bar (so
 16 letters are sixteenths and 12 are eighth-note triplets), "x" a hit, "o" a
 ghost note and "." a rest.
 
+`build` makes one exercise; `build_set` joins several, at one tempo, with a rest
+before each in which the play screen says what is next (see `Cue`).
+
 Notes for the hands say which to use. A drill on the snare gives its sticking as
 a cycle of R and L; the others get the usual right hand on the hi-hat or ride
 with the left on the drums, and alternate where no hand is keeping time.
@@ -12,14 +15,17 @@ with the left on the drums, and alternate where no hand is keeping time.
 
 from __future__ import annotations
 
+import math
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from drumgame.chart.model import Chart, Note, Section, TempoEvent, TimeSigEvent
+from drumgame.chart.model import Chart, Cue, Note, Section, TempoEvent, TimeSigEvent
 from drumgame.lanes import LANES
 
 RES = 480
 BAR = RES * 4
 MIN_BPM, MAX_BPM = 40, 220
+REST_S = 3.5  # the rest before an exercise is as many whole bars as it takes to reach this
 GROUPS = ("Basics", "Rudiments", "Grooves", "Fills", "Kick")
 
 Bar = dict[str, str]  # lane -> its steps
@@ -29,7 +35,7 @@ Bar = dict[str, str]  # lane -> its steps
 class Exercise:
     name: str
     blurb: str
-    bpm: int  # where it starts the first time
+    bpm: int  # a comfortable tempo to begin with
     bars: int
     group: str = "Basics"
     pattern: tuple[Bar, ...] = ()  # the bars that repeat; empty for the ones built by hand
@@ -272,4 +278,93 @@ def build(name: str, bpm: float | None = None, bars: int | None = None) -> Chart
         time_signatures=[TimeSigEvent(0, 4, 4)],
         notes=notes,
         sections=sections,
+    )
+
+
+# -- what an exercise asks for ---------------------------------------------------
+
+
+def strokes(ex: Exercise) -> str:
+    """One round of a snare exercise's sticking, a capital for each accent and a
+    small letter for the rest: "RlrrLrll". Empty if no one sticking runs through it."""
+    sticking = ex.sticking or BASIC_STICKING.get(ex.name, "")
+    if not sticking:
+        return ""
+    bar = [n.hand.lower() if n.ghost else n.hand for n in build(ex.name, bars=1).notes]
+    size = len(sticking)
+    while size < 4 or any(a != b for a, b in zip(bar, bar[size:], strict=False)):
+        size += len(sticking)
+    return "".join(bar[:size])
+
+
+def hands_hint(ex: Exercise) -> str:
+    """Which hand goes where, in words, for an exercise without a sticking of its own."""
+    if strokes(ex):
+        return ""
+    lanes = {lane for bar in ex.pattern for lane in bar}
+    keeper = "ride" if "ride" in lanes else "hi-hat" if "hihat" in lanes else ""
+    if not keeper:
+        return "Alternate your hands" if ex.pattern else "Either hand"
+    if ex.group == "Fills":
+        return f"Right hand on the {keeper}, then alternate in the fill"
+    return f"Right hand on the {keeper}" + (", left on the snare" if "snare" in lanes else "")
+
+
+def excerpt(ex: Exercise) -> tuple[list[Note], int]:
+    """A bar or two that shows how `ex` goes, to be repeated, and its length in
+    ticks. A pattern longer than two bars gives its last two, where the fills are;
+    the pad check gives one hit on each pad."""
+    if ex.name == "Pad check":
+        return [Note(i * RES, lane) for i, lane in enumerate(LANES)], len(LANES) * RES
+    bars = max(1, len(ex.pattern))
+    skip = max(0, bars - 2)
+    notes = [
+        replace(n, tick=n.tick - skip * BAR)
+        for n in build(ex.name, bars=bars).notes
+        if n.tick >= skip * BAR
+    ]
+    return notes, (bars - skip) * BAR
+
+
+# -- several exercises in one chart ----------------------------------------------
+
+
+def rest_bars(bpm: float) -> int:
+    """Bars of rest before each exercise: at least one, and long enough to read
+    what is next at a fast tempo."""
+    return max(1, math.ceil(REST_S * clamp_bpm(bpm) / 240))
+
+
+def set_seconds(names: Sequence[str], bpm: float) -> float:
+    """How long a set lasts, with the rests before each of its exercises."""
+    bars = sum(exercise(name).bars + rest_bars(bpm) for name in names)
+    return bars * 240 / clamp_bpm(bpm)
+
+
+def build_set(names: Sequence[str], bpm: float) -> Chart:
+    """The exercises `names`, one after another, as one chart at `bpm`. The first
+    starts at tick 0, so the rest before it is the count-in."""
+    tempo = clamp_bpm(bpm)
+    rest = rest_bars(tempo) * BAR
+    notes: list[Note] = []
+    sections: list[Section] = []
+    cues: list[Cue] = []
+    at = 0
+    for i, name in enumerate(names):
+        ex, part = exercise(name), build(name, tempo)
+        cues.append(Cue(at - rest, at, name, strokes(ex), hands_hint(ex), i + 1, len(names)))
+        sections.append(Section(max(0, at - rest), name))
+        sections += [Section(at + s.tick, f"{name}: {s.name}") for s in part.sections]
+        notes += [replace(n, tick=at + n.tick) for n in part.notes]
+        at += ex.bars * BAR + rest
+    what = names[0] if len(names) == 1 else f"{len(names)} drills"
+    return Chart(
+        title=f"{what} at {tempo} BPM",
+        artist="Warm-up",
+        resolution=RES,
+        tempos=[TempoEvent(0, float(tempo))],
+        time_signatures=[TimeSigEvent(0, 4, 4)],
+        notes=notes,
+        sections=sections,
+        cues=cues,
     )

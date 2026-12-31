@@ -444,7 +444,9 @@ class Session:
         stats = screen.run()
         if screen.offset_saved:
             self.reload_config()
-        if screen.weak_spots:
+        # A drill's weak spots are for W while it is up. Kept, they would be taken for
+        # the built-in song's, and played into its history.
+        if screen.weak_spots and (chart_path is not None or scores is not None):
             self.last_run = LastRun(chart, chart_path, screen.weak_spots)
         print(
             f"score {stats.score}  perfect {stats.perfect}  good {stats.good}  "
@@ -759,20 +761,21 @@ def run_weak_spots(session: Session, scores) -> str:
 
 
 def run_warmups(session: Session, state: dict) -> str:
-    """Pick a warm-up and play it, as often as the player likes. Returns a line to
-    show afterwards (empty if there is nothing to say)."""
-    from drumgame.chart.warmups import build
+    """Pick warm-ups and play them through, as often as the player likes. Returns a
+    line to show afterwards (empty if there is nothing to say)."""
+    from drumgame.chart.warmups import build_set
     from drumgame.game.screens.warmup import WarmupScreen
 
     picker = state.get("warmups")
     if picker is None:
         picker = state["warmups"] = WarmupScreen(session.surface, session.config)
         picker.sounds = session.sounds
-    elif picker.screen is not session.surface:
+    else:
+        picker.config = session.config  # the settings may have changed since
         picker.set_screen(session.surface)
     while (choice := picker.run()) is not None:
-        name, bpm = choice
-        session.play_chart(build(name, bpm), None)
+        names, bpm = choice
+        session.play_chart(build_set(names, bpm), None)
         if picker.screen is not session.surface:
             picker.set_screen(session.surface)
         session.caption(brand.TITLE)
