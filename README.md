@@ -485,7 +485,10 @@ with the count-in, click and timing meter. `Tab` (or a click) changes the group:
 
 Pick the tempo (40 to 220 BPM; Shift steps by 10); each drill remembers its own
 while the game is open. Accented strokes are drawn as full notes and the rest as
-ghost notes; which hand or foot you use is not checked. Drills set no best score.
+ghost notes. Notes for the hands carry an **R** (white) or **L** (yellow): the
+drill's own sticking on the snare, and in grooves and fills the usual right hand on
+the hi-hat or ride with the left on the drums. It is a guide, and which hand you use
+is not checked. Drills set no best score.
 
 ## Calibrating latency
 

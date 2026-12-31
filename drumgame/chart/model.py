@@ -18,6 +18,7 @@ class Note:
     lane: str
     ghost: bool = False
     sample: str = ""  # which of the chart's samples it plays; "" for none
+    hand: str = ""  # "R" or "L" where a drill says which to use
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +70,7 @@ class TimedNote:
     lane: str
     ghost: bool = False
     sample: str = ""
+    hand: str = ""
 
 
 @dataclass

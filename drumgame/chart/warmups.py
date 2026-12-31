@@ -4,11 +4,15 @@ with its count-in, click, judging and timing meter. No chart file is needed.
 A drill is written as bars: a string per drum, a letter per step of the bar (so
 16 letters are sixteenths and 12 are eighth-note triplets), "x" a hit, "o" a
 ghost note and "." a rest.
+
+Notes for the hands say which to use. A drill on the snare gives its sticking as
+a cycle of R and L; the others get the usual right hand on the hi-hat or ride
+with the left on the drums, and alternate where no hand is keeping time.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from drumgame.chart.model import Chart, Note, Section, TempoEvent, TimeSigEvent
 from drumgame.lanes import LANES
@@ -29,6 +33,7 @@ class Exercise:
     bars: int
     group: str = "Basics"
     pattern: tuple[Bar, ...] = ()  # the bars that repeat; empty for the ones built by hand
+    sticking: str = ""  # the hands of a snare drill, note by note, round and round
 
 
 EXERCISES: tuple[Exercise, ...] = (
@@ -43,21 +48,28 @@ EXERCISES: tuple[Exercise, ...] = (
         "Even eighth notes on the snare, right-left-right-left. The accent is the beat.",
         80,
         8,
+        sticking="RL",
     ),
     Exercise(
-        "Single strokes (16ths)", "Even sixteenths on the snare. Keep the hands level.", 70, 8
+        "Single strokes (16ths)",
+        "Even sixteenths on the snare. Keep the hands level.",
+        70,
+        8,
+        sticking="RL",
     ),
     Exercise(
         "Double strokes",
         "RRLL sixteenths: two from each hand, accent on the first of each pair.",
         60,
         8,
+        sticking="RRLL",
     ),
     Exercise(
         "Paradiddles",
         "RLRR LRLL sixteenths. The accented stroke starts each group of four.",
         70,
         8,
+        sticking="RLRRLRLL",
     ),
     Exercise("Triplets", "Eighth-note triplets on the snare, accent on the beat.", 70, 8),
     Exercise(
@@ -85,24 +97,26 @@ def _fill(fill: Bar) -> tuple[Bar, ...]:
     return (_ROCK, _ROCK, _ROCK, fill)
 
 
-def _drill(group: str, name: str, blurb: str, bpm: int, pattern: tuple[Bar, ...]) -> Exercise:
-    return Exercise(name, blurb, bpm, 8, group, pattern)
+def _drill(
+    group: str, name: str, blurb: str, bpm: int, pattern: tuple[Bar, ...], sticking: str = ""
+) -> Exercise:
+    return Exercise(name, blurb, bpm, 8, group, pattern, sticking)
 
 
 DRILLS: tuple[Exercise, ...] = (
     _drill("Rudiments", "Single stroke four",
            "Four alternating strokes as a triplet and a landing: RLR L, LRL R.", 70,
-           _snare("ooox..ooox..")),
+           _snare("ooox..ooox.."), "RLRLLRLR"),
     _drill("Rudiments", "Five stroke roll", "RRLL R, LLRR L: two doubles and an accent.", 60,
-           _snare("oooox...oooox...")),
+           _snare("oooox...oooox..."), "RRLLRLLRRL"),
     _drill("Rudiments", "Six stroke roll", "R LL RR L: accents on the first and last.", 60,
-           _snare("xooooxxoooox")),
+           _snare("xooooxxoooox"), "RLLRRL"),
     _drill("Rudiments", "Seven stroke roll", "RRLLRR L: three doubles and an accent.", 55,
-           _snare("oooooox.oooooox.")),
+           _snare("oooooox.oooooox."), "RRLLRRLLLRRLLR"),
     _drill("Rudiments", "Double paradiddle", "RLRLRR LRLRLL in sixes, accent on the first.", 70,
-           _snare("xoooooxooooo")),
+           _snare("xoooooxooooo"), "RLRLRRLRLRLL"),
     _drill("Rudiments", "Paradiddle-diddle", "RLRRLL twice a bar, accent on the first.", 70,
-           _snare("xooooo" * 2)),
+           _snare("xooooo" * 2), "RLRRLL"),
     _drill("Grooves", "Basic rock", "Eighth-note hi-hat, snare on 2 and 4, kick on 1 and 3.", 90,
            (_ROCK,)),
     _drill("Grooves", "Sixteenth hi-hat", "The same backbeat under sixteenths on the hi-hat.", 75,
@@ -172,6 +186,40 @@ def _notes(pattern: tuple[Bar, ...], bars: int) -> list[Note]:
     return sorted(notes, key=lambda n: n.tick)
 
 
+# the hands of the basic exercises that have one right answer
+BASIC_STICKING = {
+    "Single strokes (8ths)": "RL",
+    "Single strokes (16ths)": "RL",
+    "Double strokes": "RRLL",
+    "Paradiddles": "RLRRLRLL",
+    "Triplets": "RL",
+}
+FEET = ("kick", "hh_pedal")
+TIMEKEEPERS = ("hihat", "ride")
+
+
+def _with_hands(notes: list[Note], sticking: str) -> list[Note]:
+    """`notes` (in time order) with R or L on everything a hand plays."""
+    if sticking:
+        return [replace(n, hand=sticking[i % len(sticking)]) for i, n in enumerate(notes)]
+    ticks = {n.tick for n in notes if n.lane in TIMEKEEPERS}
+    beats = {t // RES for t in ticks}
+    out, turn = [], 0
+    for n in notes:
+        hand = ""
+        if n.lane in TIMEKEEPERS or n.lane == "crash_r":
+            hand = "R"
+        elif n.lane not in FEET:
+            if n.tick in ticks or n.tick // RES in beats:
+                hand = "L"  # the other hand is keeping time
+            else:
+                hand, turn = "RL"[turn % 2], turn + 1
+        if n.tick // RES in beats:
+            turn = 0  # the next run of single hits starts on the right again
+        out.append(replace(n, hand=hand))
+    return out
+
+
 def clamp_bpm(bpm: float) -> int:
     return int(min(MAX_BPM, max(MIN_BPM, round(bpm))))
 
@@ -213,6 +261,9 @@ def build(name: str, bpm: float | None = None, bars: int | None = None) -> Chart
         notes = _pattern(RES, (True,), n)
     else:  # pragma: no cover - exercise() already refused it
         raise KeyError(name)
+    sticking = ex.sticking or BASIC_STICKING.get(name, "")
+    if ex.pattern or sticking:
+        notes = _with_hands(notes, sticking)
     return Chart(
         title=f"{name} at {tempo} BPM",
         artist="Warm-up",

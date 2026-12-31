@@ -275,6 +275,7 @@ class Highway:
             icons = [self._make_icon(lane, swing) for swing in swings]
             for ghost in (False, True):
                 self._note_sprites[lane, ghost] = self._make_notes(lane, ghost, icons, swings)
+        self._badges = {hand: self._make_badge(hand) for hand in ("R", "L")}
         self._background = self._make_background()
         self._glass: pygame.Surface | None = None  # the same, letting a video through
         self.see_through = False
@@ -381,6 +382,16 @@ class Highway:
                 lit = note
             out.append(lit)
         return out
+
+    def _make_badge(self, hand: str) -> pygame.Surface:
+        """Which hand a drill wants: R in white, L in yellow, on a dark disc."""
+        d = max(12, self.text.px(24))
+        surf = pygame.Surface((d, d), pygame.SRCALPHA)
+        color = ui.TEXT if hand == "R" else art.GOLD
+        pygame.draw.circle(surf, (10, 8, 30), (d // 2, d // 2), d // 2)
+        pygame.draw.circle(surf, color, (d // 2, d // 2), d // 2, max(1, self.text.px(2)))
+        self.text.draw(surf, hand, ui.CAPTION, (d // 2, d // 2), color, "center", display=True)
+        return surf
 
     def _road_svg(self) -> str:
         """The lanes: black tinted with their colour, a pattern per kind of
@@ -702,6 +713,10 @@ class Highway:
             sprite.set_alpha(55 if res is Judgement.MISS else (165 if note.ghost else 255))
             center = (self.lane_x(note.lane), round(self.y_at(note.time, now)))
             surface.blit(sprite, sprite.get_rect(center=center))
+            if note.hand:
+                badge = self._badges[note.hand]
+                badge.set_alpha(sprite.get_alpha())
+                surface.blit(badge, badge.get_rect(center=center))
 
         self._draw_targets(surface, wall_time)
         self._draw_popups(surface, wall_time)
