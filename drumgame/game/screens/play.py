@@ -243,12 +243,14 @@ class PlayScreen(Screen):
         left = max(px(MARGIN), (w - (panel_w + hw_w + map_w + side_w + 3 * gap)) // 2)
 
         hw_rect = pygame.Rect(left + panel_w + gap, 0, hw_w, h)
-        old_hits = self.highway.hits if hasattr(self, "highway") else {}
+        old = self.highway if hasattr(self, "highway") else None
         self.highway: Highway = Highway(
             hw_rect, self.layout, self.notes, self.config.scroll_seconds, self.text,
             self.key_labels, self.config.reduce_motion,
         )  # fmt: skip
-        self.highway.hits.update(old_hits)
+        if old is not None:
+            self.highway.hits.update(old.hits)
+            self.highway.autos.update(old.autos)
         top = px(MARGIN)
         # The gauge lies along the foot of the lanes, under the pads.
         self.gauge_rect = pygame.Rect(
@@ -391,7 +393,7 @@ class PlayScreen(Screen):
             lane = self.notes[i].lane
             if lane in self.auto:
                 self.judge.results[i] = Judgement.PERFECT  # off the highway; not scored
-                self.highway.register(lane, Judgement.STRAY, wall)  # lights, no verdict
+                self.highway.register_auto(lane, wall)
 
     # -- practice: auto-play -------------------------------------------------
 
@@ -512,6 +514,7 @@ class PlayScreen(Screen):
             self.ghost = Ghost(self.replay, self.notes, self.config.windows)
         self.used_practice = self.used_practice or self.watching  # no record for watching
         self.highway.hits.clear()
+        self.highway.autos.clear()
         self.holding, self._hold_menu = None, False
         self._stop_count()
         self.finished = False

@@ -256,6 +256,7 @@ class Highway:
             lane: (edges[i], max(1, edges[i + 1] - edges[i])) for i, lane in enumerate(layout.lanes)
         }
         self.hits: dict[str, Hit] = {}
+        self.autos: dict[str, float] = {}  # lane -> when the game last played it
         self._combo = 0
         self._hop: float | None = None  # when the latest wave started
         self._key_labels = key_labels or {}
@@ -282,7 +283,7 @@ class Highway:
         self._hit_glow = self._make_hit_glow()
         self._flares = [] if reduce_motion else self._make_flares()
         self._sparks: dict[tuple[str, int], pygame.Surface] = {}
-        self._popups: dict[tuple[Judgement, tuple[float, float]], pygame.Surface] = {}
+        self._popups: dict[tuple[Judgement | None, tuple[float, float]], pygame.Surface] = {}
 
     # -- geometry ------------------------------------------------------------
 
@@ -551,10 +552,10 @@ class Highway:
         return surf
 
     def _popup(
-        self, judgement: Judgement, scale: tuple[float, float] = (1.0, 1.0)
+        self, judgement: Judgement | None, scale: tuple[float, float] = (1.0, 1.0)
     ) -> pygame.Surface:
         """The judgement word, with a slash of light through it for a PERFECT, at
-        `scale` of its own width and height."""
+        `scale` of its own width and height. None is AUTO: the game played it."""
         surf = self._popups.get((judgement, scale))
         if surf is None and scale != (1.0, 1.0):
             word_art = self._popup(judgement)
@@ -562,7 +563,7 @@ class Highway:
             surf = self._popups[judgement, scale] = pygame.transform.smoothscale(word_art, (w, h))
         elif surf is None:
             px, size = self.text.px, self._popup_size
-            word = judgement.value.capitalize()
+            word = "AUTO" if judgement is None else judgement.value.capitalize()
             tw = self.text.width(word, size, True)
             box = pygame.Rect(0, 0, tw + px(36), px(size * 1.7))
             surf = pygame.Surface(box.size, pygame.SRCALPHA)
@@ -576,7 +577,8 @@ class Highway:
                 ]
                 surf.blit(svg.render(art.doc(*box.size, art.poly(slash, "#ffe600", opacity=0.75)),
                                      box.size), (0, 0))  # fmt: skip
-            ui.fancy(self.text, surf, word, size, box.center, JUDGE_FILLS[judgement], "center",
+            fill = ui.CHROME_FILL if judgement is None else JUDGE_FILLS[judgement]
+            ui.fancy(self.text, surf, word, size, box.center, fill, "center",
                      outline=(12, 8, 24))  # fmt: skip
             self._popups[judgement, scale] = surf
         return surf
@@ -589,6 +591,12 @@ class Highway:
         """Record a hit or miss so the lane can react to it."""
         self.hits.pop(lane, None)  # to the end: the newest word is drawn over its neighbours
         self.hits[lane] = (judgement, wall_time, delta_s)
+
+    def register_auto(self, lane: str, wall_time: float) -> None:
+        """The game played this lane: its pad lights and it says AUTO, not a verdict."""
+        self.register(lane, Judgement.STRAY, wall_time)
+        self.autos.pop(lane, None)
+        self.autos[lane] = wall_time
 
     # -- drawing -------------------------------------------------------------
 
@@ -719,9 +727,16 @@ class Highway:
         """Judgement text in the lane it belongs to: it pops, holds and collapses,
         or with motion reduced only fades."""
         px = self.text.px
-        for lane, (judgement, t_hit, delta) in self.hits.items():
+        words: list[tuple[str, Judgement | None, float, float | None]] = [
+            (lane, judgement, t, delta)
+            for lane, (judgement, t, delta) in self.hits.items()
+            if judgement is not Judgement.STRAY and lane not in self.autos
+        ]
+        # your own stray on a drum the game plays must not take its AUTO away
+        words += [(lane, None, t, None) for lane, t in self.autos.items()]
+        for lane, judgement, t_hit, delta in sorted(words, key=lambda w: w[2]):
             age = wall_time - t_hit
-            if judgement is Judgement.STRAY or not 0 <= age < POPUP_S:
+            if not 0 <= age < POPUP_S:
                 continue
             word = self._popup(judgement)
             box = word.get_rect(center=(self.lane_x(lane), self.hit_y - px(78)))
@@ -732,7 +747,7 @@ class Highway:
                 surface.blit(word, box)
             else:
                 frame = min(int(age * 60), WORD_OUT + len(WORD_EXIT) - 1)
-                scale = word_scale(judgement, frame)
+                scale = word_scale(judgement or Judgement.GOOD, frame)  # AUTO: half a pop
                 alpha = 255 if frame < WORD_OUT else round(255 * scale[0] * scale[1])
                 word = self._popup(judgement, scale)
                 surface.blit(word, word.get_rect(center=box.center).clamp(self.road))

@@ -410,7 +410,7 @@ by the end of a 4-minute song; `drumgame/game/stretch.py` explains the fix.)
 
 To learn one limb at a time, pause, press `A` and hit the pads (or their keys)
 you want the game to play; Enter starts over with them. Their notes are sounded
-for you and are not scored, hitting those pads costs nothing, and the other drums
+for you, say AUTO and are not scored, hitting those pads costs nothing, and the other drums
 are judged as usual. A run with auto-play sets no best score.
 
 ### Wait mode

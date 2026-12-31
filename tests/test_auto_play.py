@@ -11,6 +11,7 @@ from drumgame.chart.demo import rock_beat
 from drumgame.config import load_config
 from drumgame.game.audio import AudioEngine
 from drumgame.game.display import open_display
+from drumgame.game.judge import Judgement
 from drumgame.game.screens.play import PlayScreen
 from drumgame.input.events import HitEvent
 from drumgame.input.keyboard_in import KeyboardInput
@@ -116,3 +117,19 @@ def test_its_drums_are_mixed_into_the_song():
     at = round((kick.time + screen.lead_in) * 44100)
     assert engine.program[at : at + 2000].any()
     assert np.abs(engine.program.astype(int)).sum() > before[1]
+
+
+def test_a_drum_the_game_plays_says_auto():
+    screen = make()
+    hand_over(screen, "kick")
+    screen._play_auto(screen.end_time, 5.0)
+    highway = screen.highway
+    assert highway.autos == {"kick": 5.0}
+    said = []
+    real = highway._popup
+    highway._popup = lambda j, *a: said.append(j) or real(j, *a)
+    highway.register("kick", Judgement.STRAY, 5.01)  # playing along keeps the word
+    screen.draw(0.0, 5.05)
+    assert said and set(said) == {None}
+    screen.start()
+    assert not highway.autos
