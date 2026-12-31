@@ -94,6 +94,11 @@ def _extend(spot: tuple[int, int], missed: dict[int, BarReport], taken: set[int]
     return lo, hi
 
 
+def bar_of(t: float, bar_times: Sequence[float]) -> int:
+    """The 0-based bar a song time falls in."""
+    return max(0, bisect_right(bar_times, t) - 1)
+
+
 def build_report(judge: Judge, bar_times: Sequence[float]) -> Report:
     notes = judge.notes
     good_s = judge.windows.good_s
@@ -114,7 +119,7 @@ def build_report(judge: Judge, bar_times: Sequence[float]) -> Report:
             lane_deltas[note.lane] = []
         c = counts[note.lane]
         c[0] += 1
-        bar = max(0, bisect_right(bar_times, note.time) - 1)
+        bar = bar_of(note.time, bar_times)
         b = bar_counts.setdefault(bar, [0, 0])
         b[0] += 1
         if result is Judgement.MISS:

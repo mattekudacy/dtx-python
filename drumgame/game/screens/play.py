@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 import pygame
 
-from drumgame import saved
+from drumgame import history, saved
 from drumgame.chart.model import Chart
 from drumgame.chart.simplify import collapse_lanes
 from drumgame.chart.timing import beat_grid, chart_tempo_map, resolve_notes
@@ -115,6 +115,7 @@ class PlayScreen(Screen):
         wait: bool = False,
         replay: Replay | None = None,
         watch: bool = False,
+        past: history.History | None = None,
     ) -> None:
         """`audio` plays the click and `music` (decoded PCM, see
         `audio.load_music`); without it the game runs silent on the CPU clock.
@@ -123,7 +124,8 @@ class PlayScreen(Screen):
         `trainer` arms the speed trainer (T switches it on and off).
         `wait` starts in wait mode (H switches it on and off).
         `replay` is the best stored run: raced as a ghost score, or, with
-        `watch`, played back in place of your own hits."""
+        `watch`, played back in place of your own hits.
+        `past` keeps every run, and weak spots then come from all of them."""
         self.start_paused = start_paused
         self.chart = chart
         self.config = config  # arrange() needs it before Screen.__init__ runs
@@ -195,6 +197,8 @@ class PlayScreen(Screen):
         self.judge = Judge(self.notes, config.windows)
         self.replay = replay
         self.watching = watch and replay is not None
+        self.past = past
+        self._kept = False  # this pass is in the history already
         self.ghost: Ghost | None = None
         self.recorded: list[tuple[float, str]] = []  # this run's hits, for its own replay
         self._watch_i = 0
@@ -364,6 +368,28 @@ class PlayScreen(Screen):
 
     # -- running -------------------------------------------------------------
 
+    def _keep_run(self, complete: bool = False) -> None:
+        """Add this pass through the song to the history, once. One that was not
+        `complete` was given up (reaching for Esc is not missing), so notes after the last hit
+        are left out."""
+        if self.past is None or self._kept or self.watching:
+            return
+        results, deltas = self.judge.results, self.judge.deltas
+        played = [n.time for n, d in zip(self.judge.notes, deltas, strict=True) if d is not None]
+        last = max([t for t, _ in self.recorded] + played, default=None)
+        if last is None:
+            return  # nobody played
+        letters = []
+        for note, result, delta in zip(self.judge.notes, results, deltas, strict=True):
+            if result is None or (not complete and note.time > last):
+                letters.append(history.UNPLAYED)
+            elif result is Judgement.MISS or delta is None:  # no timing: waited for
+                letters.append(history.MISSED)
+            else:
+                letters.append(history.PERFECT if result is Judgement.PERFECT else history.GOOD)
+        self.past.add("".join(letters), self.recorded, self.practice.speed)
+        self._kept = True
+
     def start(self) -> None:
         self.diagnostics.reset()  # a restart or a loop wrap is a fresh measurement
         while True:  # drop hits made before the song started
@@ -375,6 +401,8 @@ class PlayScreen(Screen):
         # with its count-in.
         window = self.practice.window
         begin = window[0] if window else -self.lead_in
+        self._keep_run()  # before it is forgotten
+        self._kept = False
         self.judge.restart(window)
         self.deltas.clear()
         self.recorded.clear()
@@ -602,6 +630,7 @@ class PlayScreen(Screen):
             return self.clock.now()
         if self.practice.wrap_due(now):
             self.practice.passes += 1
+            self._keep_run(complete=True)
             faster = self._trainer_verdict()
             if faster is not None:
                 self._change_speed(faster)  # starts the loop again once it is ready
@@ -782,6 +811,7 @@ class PlayScreen(Screen):
                     self.finished = True
                     self._finish_wall = wall
                     self._say_stage_clear()
+                    self._keep_run(complete=True)
 
             self._results_audio(wall)
             if self.export_panel is not None:
@@ -793,6 +823,9 @@ class PlayScreen(Screen):
                 running = False
         if self.export_panel is not None:
             self.export_panel.close()  # a half-made video is removed
+        self._keep_run()
+        if self.past is not None:
+            self._weak = self.past.weak_spots(self.judge.notes, self.bar_times)
         self.close_video()
         if self.audio is not None:
             self.audio.stop()
@@ -1397,7 +1430,11 @@ class PlayScreen(Screen):
     def _draw_results(self, t: float | None) -> None:
         if self._report is None:
             self._report = build_report(self.judge, self.bar_times)
-            self._weak = self._report.weak_spots()
+            self._weak = (
+                self._report.weak_spots()
+                if self.past is None
+                else self.past.weak_spots(self.judge.notes, self.bar_times)
+            )
             self._weak_i = 0
         letter = grade(self.judge.stats.accuracy)
         draw_results(

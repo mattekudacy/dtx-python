@@ -393,11 +393,12 @@ real time. A chart with no backing track slows down instantly.
 
 ### Practise your weak spots
 
-After a full run, the results screen picks the stretches you missed most and
-`W` loops the worst one. It starts from the bar with the biggest share missed and
+The results screen picks the stretches you have missed most over your last 20
+runs of the song (including practice passes and runs you gave up), and `W` loops
+the worst one. A bar missed less than one time in ten is left out. It starts from the bar with the biggest share missed and
 grows over neighbouring bars you also missed, up to four bars. Press `W` again,
 mid-practice or from the pause screen, for the next worst, then round to the first.
-A perfect run has none. Slow it down with `[` as usual. Practice runs do not set
+Slow it down with `[` as usual. Practice runs do not set
 best scores; clear the loop with `3` and play the whole song to get a fresh report.
 
 The stretch is accurate to about 10 ms from the first bar to the last. (A first
@@ -452,9 +453,9 @@ Like all practice, it sets no best score.
 
 ## Weak spots and the timing test
 
-**Training > Weak spots** reopens the last full run you played this session with its
-worst bars looped (paused first; `W` moves to the next worst, `[` and `]` slow it
-down). It needs a run to look at, and forgets it when you quit the game.
+**Training > Weak spots** reopens the last song you played with its worst bars
+looped (paused first; `W` moves to the next worst, `[` and `]` slow it down).
+Every run is kept, in `history/` beside the scores, so this works after a restart.
 
 **Training > Timing test** is sixteen bars of steady quarter notes on the snare. Nothing
 is saved; the results screen shows the average early or late and the spread.

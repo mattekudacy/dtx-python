@@ -114,7 +114,7 @@ warm-ups into Training), M4 and M5 filled in as their parts exist, M6, M8.
 ## H. Worth taking from DTXManiaST
 
 - [ ] **H1** Run every menu from the pads, ignoring hits for a moment after a screen changes (**kit**)
-- [ ] **H2** Keep every hit from every run, so weak spots come from all your plays, not just the last one
+- [x] **H2** Keep every hit from every run, so weak spots come from all your plays, not just the last one
 - [ ] **H3** More practice modes: build up (one bar, then longer), fills only, section changes, and watch then play
 - [ ] **H4** A quick offset per song, for charts whose music is slightly off, without saving an edited copy as the chart editor does
 - [ ] **H5** Kit presets beyond the TD-17, with settings kept per device (**kit**)

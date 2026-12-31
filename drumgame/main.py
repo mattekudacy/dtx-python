@@ -13,6 +13,7 @@ from drumgame import brand, replay
 from drumgame.chart.model import Chart
 from drumgame.config import Config, load_config
 from drumgame.game.ui_sounds import UiSounds
+from drumgame.history import History, charts_played
 from drumgame.input.mapping import Debouncer
 from drumgame.input.midi_in import MidiInput, list_input_ports
 
@@ -436,6 +437,7 @@ class Session:
             find_chart_video(chart, chart_path),
             load_chart_kit(chart, chart_path, self.config) if self.audio else None,
             wait, stored, watch,
+            None if scores is None else History(path, matching),
         )  # fmt: skip
         if weak:
             screen.set_weak_spots(weak)
@@ -723,9 +725,32 @@ def run_learn(session: Session) -> str:
         session.reopen_midi()  # with the new map, if there is one
 
 
+def weak_spots_from_history(config: Config) -> LastRun | None:
+    """The latest song played, from any session, that has something to practise."""
+    from drumgame.chart.simplify import collapse_lanes
+    from drumgame.chart.timing import beat_grid, chart_tempo_map, resolve_notes
+
+    for path in charts_played():
+        try:
+            chart = load_chart(None if path is None else str(path))
+        except (OSError, ValueError, KeyError):
+            continue  # moved or deleted since
+        tempo_map = chart_tempo_map(chart)
+        notes = resolve_notes(collapse_lanes(chart.notes, config.layout), tempo_map)
+        bars = [
+            tempo_map.tick_to_seconds(b.tick)
+            for b in beat_grid(chart.resolution, chart.time_signatures, chart.end_tick)
+            if b.beat == 0
+        ]
+        weak = History(path, replay_fingerprint(chart, config)).weak_spots(notes, bars)
+        if weak:
+            return LastRun(chart, None if path is None else str(path), weak)
+    return None
+
+
 def run_weak_spots(session: Session, scores) -> str:
     """Practise the weak spots of the last run. Returns a line to show if there are none."""
-    last = session.last_run
+    last = session.last_run or weak_spots_from_history(session.config)
     if last is None:
         return "No weak spots yet: play a song all the way through, then come back."
     session.play_chart(last.chart, last.path, scores, practice=True, weak=last.weak)
