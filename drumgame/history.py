@@ -92,6 +92,17 @@ class History:
         return Report((), 0.0, (), bars, None, None).weak_spots()
 
 
+def lane_misses(
+    runs: Sequence[str], notes: Sequence[TimedNote], into: dict[str, tuple[int, int]]
+) -> None:
+    """Add to `into` (lane -> asked, missed) what `runs` of `notes` made of each drum."""
+    for run in runs:
+        for note, letter in zip(notes, run, strict=False):
+            if letter != UNPLAYED:
+                asked, missed = into.get(note.lane, (0, 0))
+                into[note.lane] = (asked + 1, missed + (letter == MISSED))
+
+
 def charts_played(folder: Path | None = None) -> list[Path | None]:
     """The charts with a history, the latest played first. None is the built-in one."""
     found: list[tuple[float, Path | None]] = []
