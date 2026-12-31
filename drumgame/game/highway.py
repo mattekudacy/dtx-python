@@ -1,7 +1,8 @@
 """Lane and note rendering: a flat highway, as on the arcade machine. Notes are
 thin bars that fall straight down their lane onto a yellow line; cymbals carry
 a cymbal shape on the bar and pedals a footprint, so a lane reads without its
-colour. Sizes are design pixels, scaled through Text.px.
+colour. A note marked for a hand carries an R or an L on that side of its bar.
+Sizes are design pixels, scaled through Text.px.
 
 `y_at` is the whole timing model: a note's middle reaches `hit_y` exactly at
 the note's time, moving `pps` pixels a second. The shapes riding the bars rock
@@ -17,7 +18,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left, bisect_right
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import pygame
 
@@ -41,6 +42,12 @@ COMBO_SIZE = 150
 GLASS = 190  # how solid the lanes stay over a video, of 255
 COMBO_Y = 0.2  # where the combo sits, as a share of the way down to the line
 NOTE_H = 11
+# The disc with the hand's letter: its size, the least that can still be read, and how
+# far to its hand's side it sits, as a share of the lane. Hands also differ in shade
+# (R white, L black), so neither colour nor reading the letter is needed to tell them.
+HAND_D = 27
+MIN_HAND_D = 15
+HAND_SIDE = 0.2
 # The combo jumps the way it does in Drummania: each digit hops in turn, left to
 # right, then the word. A new hit starts the wave again from the left.
 HOP_H = 17  # how high each one goes
@@ -176,6 +183,72 @@ def beat_phase(grid: Sequence[tuple[float, bool]], now: float) -> float:
     return (now - start) / length % 1.0 if length > 0 else 0.0
 
 
+def pad_svg(lane: str, w: int, h: int, lit: bool, scale: float) -> str:
+    """One drum of the kit under the line: black rubber with a glowing rim."""
+    c = LANE_COLORS[lane]
+    lw = max(1.4, 2.6 * scale)
+    cx, cy = w / 2, h / 2
+    rim = art.shade(c, 0.55) if lit else c
+    glow = 1.6 if lit else 0.9
+    top, low = (art.shade(c, 0.25), c) if lit else ((52, 54, 70), (16, 16, 26))
+    defs = art.linear("f", 0, h * 0.15, 0, h * 0.85, [(0, top, 1), (1, low, 1)])
+    if lane in PEDAL_LANES:
+        tw, bw, ph = w * 0.36, w * 0.6, h * 0.72
+        lean = w * 0.14 if lane == "hh_pedal" else 0.0
+        y0, y1 = cy - ph / 2, cy + ph / 2
+        plate: list[art.Point] = [
+            (cx - tw / 2 - lean, y0),
+            (cx + tw / 2 - lean, y0),
+            (cx + bw / 2 + lean, y1),
+            (cx - bw / 2 + lean, y1),
+        ]
+        metal = (art.shade(c, 0.4), c) if lit else ((214, 218, 232), (92, 96, 120))
+        defs = art.linear("f", 0, y0, 0, y1, [(0, metal[0], 1), (1, metal[1], 1)])
+        body = neon(plate, "url(#f)", rim, lw, glow)
+        for i in range(1, 5):
+            k = i / 5.5
+            half = (tw + (bw - tw) * k) / 2 * 0.66
+            x, y = cx - lean + 2 * lean * k, y0 + ph * k
+            body += (
+                f'<line x1="{x - half:.1f}" y1="{y:.1f}" x2="{x + half:.1f}" y2="{y:.1f}" '
+                f'stroke="#26283c" stroke-width="{lw * 1.1:.2f}"/>'
+            )
+        return art.doc(w, h, body, defs)
+    if lane in CYMBALS:
+        lean = 0.34 if lane in ("crash_l", "hihat") else -0.34
+        points = wedge_points(cx, cy, w * 0.78, h * 0.74, lean)
+        body = neon(points, "url(#f)", rim, lw, glow)
+        bx = (points[-1][0] + points[-2][0]) / 2  # the bell sits on the narrow end
+        by = (points[-1][1] + points[-2][1]) / 2
+        body += neon(oval(bx, by, w * 0.14, h * 0.11), "#0a0a14", rim, lw, glow * 0.6)
+        return art.doc(w, h, body, defs)
+    rx, ry, deep = w * 0.41, h * 0.27, h * 0.09
+    body = neon(oval(cx, cy + deep, rx, ry), "#08080f", rim, lw * 1.5, glow)
+    body += art.poly(oval(cx, cy, rx * 0.94, ry * 0.94), "url(#f)", "#000000", lw * 0.6)
+    body += art.poly(oval(cx, cy, rx * 0.8, ry * 0.78), "none", "#ffffff", lw * 0.35, 0.25)
+    return art.doc(w, h, body, defs)
+
+
+def hand_badge(text: ui.Text, hand: str, d: int) -> pygame.Surface:
+    """The disc that says which hand plays a note, `d` across: R dark on white, L
+    white on black. With no hand named, an empty grey ring."""
+    paper, ink = (art.WHITE, ui.INK) if hand == "R" else (ui.INK, art.WHITE)
+    if not hand:
+        ink = ui.TEXT_FAINT
+    lw = max(1.0, d * 0.08)
+    body = (
+        f'<circle cx="{d / 2}" cy="{d / 2}" r="{(d - lw) / 2:.2f}" '
+        f'fill="{art.hexc(paper)}" stroke="{art.hexc(ink)}" stroke-width="{lw:.2f}"/>'
+    )
+    surf = svg.render(art.doc(d, d, body), (d, d)).copy()
+    if hand:
+        letter = text.render(hand, round(d * 0.8 / text.scale), ink)
+        # Centred by its ink: a font leaves more room above a capital than below it.
+        glyph = letter.subsurface(letter.get_bounding_rect())
+        surf.blit(glyph, glyph.get_rect(center=surf.get_rect().center))
+    return surf
+
+
 def word_scale(judgement: Judgement, frame: int) -> tuple[float, float]:
     """How wide and how tall a judgement word is on a frame of its life, against
     its own size."""
@@ -231,7 +304,10 @@ class Highway:
         text: ui.Text,
         key_labels: dict[str, str] | None = None,
         reduce_motion: bool = False,
+        strip_h: int = 0,
     ) -> None:
+        """`strip_h` is more room below the pads, in screen pixels, for the
+        sticking strip."""
         self.rect = rect
         self.layout = layout
         self.notes = notes  # sorted by time, same order as Judge.notes
@@ -240,7 +316,7 @@ class Highway:
         self.scroll_seconds = scroll_seconds
         px = text.px
         self._times = [n.time for n in notes]
-        self.footer_h = px(FOOTER_H)
+        self.footer_h = px(FOOTER_H) + strip_h
         self.hit_y = rect.bottom - self.footer_h
         self.pps = (self.hit_y - rect.top) / scroll_seconds  # pixels per second
         self.rail_w = px(RAIL_W)
@@ -275,7 +351,10 @@ class Highway:
             icons = [self._make_icon(lane, swing) for swing in swings]
             for ghost in (False, True):
                 self._note_sprites[lane, ghost] = self._make_notes(lane, ghost, icons, swings)
-        self._badges = {hand: self._make_badge(hand) for hand in ("R", "L")}
+        self._hands = {
+            hand: hand_badge(text, hand, max(MIN_HAND_D, px(HAND_D)))
+            for hand in sorted({n.hand for n in notes if n.hand})
+        }
         self._background = self._make_background()
         self._glass: pygame.Surface | None = None  # the same, letting a video through
         self.see_through = False
@@ -301,6 +380,11 @@ class Highway:
         """The middle of a lane. The same at every height: lanes run straight down."""
         left, width = self._span[lane]
         return left + width // 2
+
+    def hand_x(self, lane: str, hand: str) -> int:
+        """Where a hand's mark sits across a lane: right of the middle for R, left for L."""
+        side = round(self._span[lane][1] * HAND_SIDE)
+        return self.lane_x(lane) + (side if hand == "R" else -side)
 
     def pad_center(self, lane: str) -> tuple[int, int]:
         """Where a lane's pad sits: under it, kept clear of the frame."""
@@ -383,16 +467,6 @@ class Highway:
             out.append(lit)
         return out
 
-    def _make_badge(self, hand: str) -> pygame.Surface:
-        """Which hand a drill wants: R in white, L in yellow, on a dark disc."""
-        d = max(12, self.text.px(24))
-        surf = pygame.Surface((d, d), pygame.SRCALPHA)
-        color = ui.TEXT if hand == "R" else art.GOLD
-        pygame.draw.circle(surf, (10, 8, 30), (d // 2, d // 2), d // 2)
-        pygame.draw.circle(surf, color, (d // 2, d // 2), d // 2, max(1, self.text.px(2)))
-        self.text.draw(surf, hand, ui.CAPTION, (d // 2, d // 2), color, "center", display=True)
-        return surf
-
     def _road_svg(self) -> str:
         """The lanes: black tinted with their colour, a pattern per kind of
         drum, thin dividers and the glowing frame."""
@@ -447,51 +521,6 @@ class Highway:
             )
         return art.doc(w, h, body)
 
-    def _pad_svg(self, lane: str, w: int, h: int, lit: bool) -> str:
-        """One drum of the kit under the line: black rubber with a glowing rim."""
-        c = LANE_COLORS[lane]
-        lw = max(1.4, 2.6 * self.text.scale)
-        cx, cy = w / 2, h / 2
-        rim = art.shade(c, 0.55) if lit else c
-        glow = 1.6 if lit else 0.9
-        top, low = (art.shade(c, 0.25), c) if lit else ((52, 54, 70), (16, 16, 26))
-        defs = art.linear("f", 0, h * 0.15, 0, h * 0.85, [(0, top, 1), (1, low, 1)])
-        if lane in PEDAL_LANES:
-            tw, bw, ph = w * 0.36, w * 0.6, h * 0.72
-            lean = w * 0.14 if lane == "hh_pedal" else 0.0
-            y0, y1 = cy - ph / 2, cy + ph / 2
-            plate: list[art.Point] = [
-                (cx - tw / 2 - lean, y0),
-                (cx + tw / 2 - lean, y0),
-                (cx + bw / 2 + lean, y1),
-                (cx - bw / 2 + lean, y1),
-            ]
-            metal = (art.shade(c, 0.4), c) if lit else ((214, 218, 232), (92, 96, 120))
-            defs = art.linear("f", 0, y0, 0, y1, [(0, metal[0], 1), (1, metal[1], 1)])
-            body = neon(plate, "url(#f)", rim, lw, glow)
-            for i in range(1, 5):
-                k = i / 5.5
-                half = (tw + (bw - tw) * k) / 2 * 0.66
-                x, y = cx - lean + 2 * lean * k, y0 + ph * k
-                body += (
-                    f'<line x1="{x - half:.1f}" y1="{y:.1f}" x2="{x + half:.1f}" y2="{y:.1f}" '
-                    f'stroke="#26283c" stroke-width="{lw * 1.1:.2f}"/>'
-                )
-            return art.doc(w, h, body, defs)
-        if lane in CYMBALS:
-            lean = 0.34 if lane in ("crash_l", "hihat") else -0.34
-            points = wedge_points(cx, cy, w * 0.78, h * 0.74, lean)
-            body = neon(points, "url(#f)", rim, lw, glow)
-            bx = (points[-1][0] + points[-2][0]) / 2  # the bell sits on the narrow end
-            by = (points[-1][1] + points[-2][1]) / 2
-            body += neon(oval(bx, by, w * 0.14, h * 0.11), "#0a0a14", rim, lw, glow * 0.6)
-            return art.doc(w, h, body, defs)
-        rx, ry, deep = w * 0.41, h * 0.27, h * 0.09
-        body = neon(oval(cx, cy + deep, rx, ry), "#08080f", rim, lw * 1.5, glow)
-        body += art.poly(oval(cx, cy, rx * 0.94, ry * 0.94), "url(#f)", "#000000", lw * 0.6)
-        body += art.poly(oval(cx, cy, rx * 0.8, ry * 0.78), "none", "#ffffff", lw * 0.35, 0.25)
-        return art.doc(w, h, body, defs)
-
     def _pad_size(self) -> tuple[int, int]:
         average = self.road.width / len(self.layout.lanes)
         w = max(12, min(self.text.px(108), round(average * 1.55)))
@@ -499,7 +528,7 @@ class Highway:
 
     def _make_pad(self, lane: str, lit: bool) -> pygame.Surface:
         w, h = self._pad_size()
-        return svg.render(self._pad_svg(lane, w, h, lit), (w, h))
+        return svg.render(pad_svg(lane, w, h, lit, self.text.scale), (w, h))
 
     def _make_background(self) -> pygame.Surface:
         """The lanes, each key's name just above the line, and the kit below it."""
@@ -631,8 +660,10 @@ class Highway:
         results: Sequence[Judgement | None],
         grid: Sequence[tuple[float, bool]],
         combo: int = 0,
+        behind: Callable[[], None] | None = None,
     ) -> None:
-        """`grid` is (time, is_bar_line) per beat, sorted by time."""
+        """`grid` is (time, is_bar_line) per beat, sorted by time. `behind` draws
+        something on the lanes that the notes pass over."""
         r, px, road = self.rect, self.text.px, self.road
         if combo > self._combo and not self.reduce_motion:
             self._hop = wall_time
@@ -663,7 +694,9 @@ class Highway:
             pygame.draw.line(surface, ui.BAR_LINE if is_bar else ui.BEAT_LINE, (road.left, y),
                              (road.right, y), max(1, px(2 if is_bar else 1)))  # fmt: skip
 
-        if combo >= 4:  # behind the notes, so it never hides one
+        if behind is not None:
+            behind()
+        elif combo >= 4:  # behind the notes, so it never hides one
             y = r.top + round((self.hit_y - r.top) * COMBO_Y)
             digits = str(combo)
             hops = [round(px(self._hop_height(wall_time, i))) for i in range(len(digits) + 1)]
@@ -713,10 +746,11 @@ class Highway:
             sprite.set_alpha(55 if res is Judgement.MISS else (165 if note.ghost else 255))
             center = (self.lane_x(note.lane), round(self.y_at(note.time, now)))
             surface.blit(sprite, sprite.get_rect(center=center))
-            if note.hand:
-                badge = self._badges[note.hand]
-                badge.set_alpha(sprite.get_alpha())
-                surface.blit(badge, badge.get_rect(center=center))
+            if note.hand:  # as clear on a ghost note as on any other
+                mark = self._hands[note.hand]
+                mark.set_alpha(55 if res is Judgement.MISS else 255)
+                at = (self.hand_x(note.lane, note.hand), center[1])
+                surface.blit(mark, mark.get_rect(center=at))
 
         self._draw_targets(surface, wall_time)
         self._draw_popups(surface, wall_time)

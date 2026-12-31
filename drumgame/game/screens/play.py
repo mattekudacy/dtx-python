@@ -14,13 +14,14 @@ from bisect import bisect_left, bisect_right
 from collections import deque
 from collections.abc import Callable
 from dataclasses import replace
+from math import ceil
 from pathlib import Path
 
 import numpy as np
 import pygame
 
 from drumgame import history, saved
-from drumgame.chart.model import Chart
+from drumgame.chart.model import Chart, Cue
 from drumgame.chart.simplify import collapse_lanes
 from drumgame.chart.timing import beat_grid, chart_tempo_map, resolve_notes
 from drumgame.config import Config
@@ -44,6 +45,7 @@ from drumgame.game.results_view import (
     draw_stage_clear,
 )
 from drumgame.game.screens.base import Screen
+from drumgame.game.sticking import STRIP_H, Badges, StickStrip
 from drumgame.game.stretch import stretch
 from drumgame.game.video import VideoPlayer
 from drumgame.input.events import HitEvent
@@ -68,11 +70,13 @@ LANE_W = 58  # an average lane
 MIN_LANE_W = 40
 MAP_W = 50  # the song map standing beside the lanes
 GAUGE_H = 38
+STRIP_GAP = 8  # between the gauge and the sticking strip over it
 TIMING_HISTORY = 24
 BANNER_SIDE = 96  # the jacket fits a square this big, beside the title
 HUD_FRAME = 6
 SCORE_DIGITS = 7
 STRETCH_CACHE = 3  # stretched copies of the song kept, most recent first out
+CUE_FADE_S = 0.3  # the sticking on a cue card fades out in this long
 MAP_BIN = 6  # height of one song-map row, including its 2 px gap
 PRACTICE_KEYS = frozenset(
     (
@@ -165,6 +169,10 @@ class PlayScreen(Screen):
         self.tempo_times = [tempo_map.tick_to_seconds(t.tick) for t in chart.tempos]
         self.tempo_bpms = [t.bpm for t in chart.tempos]
         self.section_times = [tempo_map.tick_to_seconds(s.tick) for s in chart.sections]
+        self.cues = [
+            (tempo_map.tick_to_seconds(c.tick), tempo_map.tick_to_seconds(c.at), c)
+            for c in chart.cues
+        ]
         self.lead_in, clicks = click_schedule(chart, tempo_map)
         self.count_in = [t for t, _ in clicks if t < 0]
         self.banner_src = self._load_banner(banner_path)
@@ -217,6 +225,7 @@ class PlayScreen(Screen):
         self._results_still: dict = {}  # the page under the score's big moment
         self._weak: list[tuple[int, int]] = []  # bars to practise, from the last report
         self._weak_i = 0
+        self.closed = False  # the window was closed, not just the song left
         self.finished = False
         self._finish_wall: float | None = (
             None  # when the song ended: the clear window runs from here
@@ -243,10 +252,13 @@ class PlayScreen(Screen):
         left = max(px(MARGIN), (w - (panel_w + hw_w + map_w + side_w + 3 * gap)) // 2)
 
         hw_rect = pygame.Rect(left + panel_w + gap, 0, hw_w, h)
+        # A chart that says which hand to use (the drills do) gets the sticking strip,
+        # and the pads move up to make room for it.
+        strip_h = px(STRIP_H) if any(n.hand for n in self.notes) else 0
         old = self.highway if hasattr(self, "highway") else None
         self.highway: Highway = Highway(
             hw_rect, self.layout, self.notes, self.config.scroll_seconds, self.text,
-            self.key_labels, self.config.reduce_motion,
+            self.key_labels, self.config.reduce_motion, strip_h + px(STRIP_GAP) if strip_h else 0,
         )  # fmt: skip
         if old is not None:
             self.highway.hits.update(old.hits)
@@ -256,6 +268,14 @@ class PlayScreen(Screen):
         self.gauge_rect = pygame.Rect(
             hw_rect.left, h - px(GAUGE_H) - px(10), hw_rect.width, px(GAUGE_H)
         )
+        self.strip: StickStrip | None = None
+        if strip_h:
+            self.strip = StickStrip(
+                pygame.Rect(hw_rect.left, self.gauge_rect.top - px(STRIP_GAP) - strip_h,
+                            hw_rect.width, strip_h),
+                self.text, self.notes, 60 / self.tempo_bpms[0],
+            )  # fmt: skip
+        self._cue_badges = Badges(self.text)
         self.panel = pygame.Rect(left, top, panel_w, h - 2 * top)
         self.map_rect = pygame.Rect(hw_rect.right + gap, top, map_w, h - 2 * top)
         self.side = pygame.Rect(self.map_rect.right + gap, top, side_w, h - 2 * top)
@@ -840,7 +860,7 @@ class PlayScreen(Screen):
         while running:
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
-                    running = False
+                    running, self.closed = False, True
                 elif (
                     self.system_event(event) or self._export_event(event) or self._auto_event(event)
                 ):
@@ -1032,7 +1052,11 @@ class PlayScreen(Screen):
         hw.see_through = behind
         # The combo number would sit right under the pause and results overlays.
         combo = 0 if self.finished or self.paused else self.judge.stats.combo
-        hw.draw(screen, seen, wall, self.judge.results, self.grid, combo)
+        cue = None if self.finished or self.paused else self.cue_at(seen)
+        announce = None if cue is None else lambda: self._draw_cue(*cue, seen)
+        hw.draw(screen, seen, wall, self.judge.results, self.grid, combo, announce)
+        if self.strip is not None:
+            self.strip.draw(screen, seen)
         self._draw_gauge()
         self._draw_panel(now)
         self._draw_song_map(now)
@@ -1050,7 +1074,7 @@ class PlayScreen(Screen):
             self._draw_paused()
         elif self.holding is not None:
             self._draw_waiting(wall)
-        elif seen < 0:
+        elif seen < 0 and cue is None:
             self._draw_count_in(seen)
         if self.diagnostics.visible:
             self._draw_diagnostics()
@@ -1391,6 +1415,53 @@ class PlayScreen(Screen):
         )
         size = ui.DISPLAY + 40 if counted else 110
         ui.fancy(self.text, self.screen, words, size, center, ui.CHROME_FILL, "center")
+
+    def cue_at(self, now: float) -> tuple[float, Cue] | None:
+        """The drill to announce at song time `now`, and when it starts; None
+        while one is being played."""
+        for start, at, cue in self.cues:
+            if now < at:
+                return (at, cue) if now >= start - 0.02 else None
+        return None
+
+    def _draw_cue(self, at: float, cue: Cue, now: float) -> None:
+        """What is next, on the lanes in the rest before it: its name, its sticking
+        and the beats left. The notes on their way pass over it."""
+        screen, text, px, hw = self.screen, self.text, self.px, self.highway
+        card = pygame.Rect(0, 0, hw.road.width - px(16), px(292))
+        card.midtop = (hw.road.centerx, hw.rect.top + px(56))
+        art.plate(screen, card, text.scale, edge=art.GOLD, lit=0.6)
+        room = card.width - px(32)
+        what = "First up" if cue.number == 1 and cue.count > 1 else "Next up"
+        if cue.count > 1:
+            what += f"  {cue.number} of {cue.count}"
+        chrome.label(screen, text, what if cue.count > 1 else "Get ready",
+                     (card.centerx, card.top + px(24)), anchor="center")  # fmt: skip
+        size = ui.VALUE + 8
+        while size > ui.BODY and text.width(cue.name.upper(), size, True) > room:
+            size -= 2
+        ui.fancy(text, screen, text.fit(cue.name.upper(), size, room, True), size,
+                 (card.centerx, card.top + px(66)), ui.CHROME_FILL, "center")  # fmt: skip
+        y = card.top + px(122)
+        # This row fades as the first notes come down to it: theirs are the letters to
+        # read by then, and the strip has them too.
+        near = (at - now) - (hw.hit_y - y + px(30)) / hw.pps
+        alpha = round(255 * max(0.0, min(1.0, near / CUE_FADE_S)))
+        if not alpha:
+            pass
+        elif cue.sticking:
+            step = min(px(44), room // len(cue.sticking))
+            x = card.centerx - step * (len(cue.sticking) - 1) // 2
+            for i, letter in enumerate(cue.sticking):
+                d = round(step * (0.9 if letter.isupper() else 0.66))
+                self._cue_badges.draw(screen, letter.upper(), d, (x + i * step, y), alpha)
+        else:
+            text.draw(screen, text.fit(cue.hint, ui.BODY, room), ui.BODY, (card.centerx, y),
+                      ui.TEXT, "center", alpha)  # fmt: skip
+        beat = 60 / self.tempo_bpms[max(bisect_right(self.tempo_times, at) - 1, 0)]
+        left = max(1, ceil((at - now) / beat - 0.02 / beat))  # drops with each click
+        ui.fancy(text, screen, str(left), ui.DISPLAY, (card.centerx, card.bottom - px(74)),
+                 ui.GOLD_FILL, "center")  # fmt: skip
 
     def _draw_waiting(self, wall: float) -> None:
         """Stopped for a note: say so plainly, then count back in."""

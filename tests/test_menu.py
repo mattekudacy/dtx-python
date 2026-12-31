@@ -521,7 +521,7 @@ def test_trainer_and_warmups_start_what_they_say(quiet_main, monkeypatch, tmp_pa
         self.selected = next(i for i, s in enumerate(self.songs) if s.title == want)
         return self.choice()
 
-    asks = iter([("Paradiddles", 90), ("Triplets", 70), None])
+    asks = iter([(("Paradiddles",), 90), (("Triplets",), 70), None])
     monkeypatch.setattr(MenuScreen, "run", fake_pick)
     monkeypatch.setattr(WarmupScreen, "run", lambda self, max_seconds=None: next(asks))
     played = []
@@ -530,7 +530,7 @@ def test_trainer_and_warmups_start_what_they_say(quiet_main, monkeypatch, tmp_pa
         self, chart, chart_path, scores=None, practice=False, trainer=False, wait=False, watch=False
     ):
         played.append((chart.title, chart_path, practice, trainer))
-        return SimpleNamespace(), SimpleNamespace()
+        return SimpleNamespace(closed=False, finished=False), SimpleNamespace()
 
     monkeypatch.setattr(main.Session, "play_chart", fake_play)
     script_hubs(monkeypatch, ["Training", "Speed trainer", "Warm-ups", None, None])

@@ -36,7 +36,8 @@ copyrighted charts are in the repository.)
   Enter, play.
 - Practice tools: slow a song down (time-stretched, not just slowed), loop bars,
   a speed trainer that climbs as you play cleanly, weak-spot practice from your
-  last run, and chart-free warm-ups (rolls, paradiddles, a pad check).
+  last run, and chart-free drills (rudiments, grooves, fills, kick
+  patterns) marked with the hand for each note.
 - A results screen that shows how early or late you play, per drum and per bar.
 - Hit sounds for keyboard players, volumes, a settings screen, and a diagnostics
   overlay (`F3`) that shows frame times, input delay and clock error.
@@ -472,23 +473,46 @@ is saved; the results screen shows the average early or late and the spread.
 
 ## Warm-ups
 
-**Training > Warm-ups** plays drills that need no chart, on the normal play screen
-with the count-in, click and timing meter. `Tab` (or a click) changes the group:
+**Training > Warm-ups** puts together a set of drills that need no chart and plays
+them one after another on the normal play screen, with the click and timing meter.
+
+1. Set the tempo of the whole set, 40 to 220 BPM: `Left` and `Right` (Shift steps by
+   10), or the slider.
+2. Check the drills you want with `Space` or a click. `Tab` changes the group. The
+   number in the box is its place in the order, and the line under the list shows
+   the order and how long the set takes. `C` clears it.
+3. `Enter` starts. With nothing checked it plays the highlighted drill alone.
+
+The panel on the right shows how the highlighted drill goes, at your tempo: which hand
+strikes which drum, high for an accent and low for a ghost note, over its sticking.
 
 | Group | Drills |
-|---|---|
-| Basics | pad check, single and double strokes, paradiddles, triplets, timing test |
-| Rudiments | four, five, six and seven stroke rolls, double paradiddle, paradiddle-diddle |
-| Grooves | rock, sixteenth hi-hat, four on the floor, half time, shuffle, funk, ride |
-| Fills | last beat, eighths, around the toms, triplets, crash ending |
-| Kick | quarters and eighths, off-beats, doubles, syncopation, triplet feet |
+| --- | --- |
+| Basics | Pad check (each pad in turn, one bar each), single strokes in 8ths and 16ths, triplets, timing test |
+| Rudiments | Single stroke four and seven; double and triple strokes; five, six, seven and nine stroke rolls; single, double and triple paradiddles; paradiddle-diddles |
+| Grooves | Quarter-note and eighth-note rock, ride groove, four on the floor, off-beat hi-hat, sixteenth hi-hats, half-time, ghost notes, paradiddle groove, shuffle, half-time shuffle, slow blues, jazz ride, bossa nova |
+| Fills | Three bars of rock and a one-bar fill that lands on the crash: a two-beat snare fill; eighths, sixteenths and triplets down the kit; paradiddles; six stroke rolls; right-left-kick; and one that ends with the crash on 4-and |
+| Kick patterns | Kick on 3-and and 2-and, off-beat, eighths, quarters and eighths, sixteenth pickups, doubles, syncopated, shuffle, hands then feet, triplet feet, samba feet |
 
-Pick the tempo (40 to 220 BPM; Shift steps by 10); each drill remembers its own
-while the game is open. Accented strokes are drawn as full notes and the rest as
-ghost notes. Notes for the hands carry an **R** (white) or **L** (yellow): the
-drill's own sticking on the snare, and in grooves and fills the usual right hand on
-the hi-hat or ride with the left on the drums. It is a guide, and which hand you use
-is not checked. Drills set no best score.
+Before each drill there is one bar's rest, with the
+click going on, while the lanes say what is next, its sticking and the beats left. The
+first one is announced in the count-in.
+
+Notes say which hand plays them: a white **R** on the right of the bar, a black **L**
+on the left, so a double or a paradiddle can be seen as well as read. They are for a kit
+set up right-handed (right hand on the hi-hat or ride); if yours is the other way round,
+swap them. The letters are only a guide: the game cannot tell which hand you used. A
+strip under the pads scrolls the same letters toward a mark: large for an accent, small
+for a ghost note, with a dot for a foot. Feet get no R or L. Songs have no letters, but
+a JSON chart can give a note `"hand": "L"` or `"R"`.
+
+Accented strokes are drawn as full notes and the rest as ghost notes. Drills set no best
+score and are not kept in your history. Flams and drags are left out: their grace notes
+come too close to the main note for a pad and the hit windows to tell apart.
+
+When a set is finished, leave its results (`Esc`) and you are offered another round
+5 BPM faster. Left and Right change that tempo, `Enter` goes again and `Esc` stops.
+Quitting part way does not ask.
 
 ## Calibrating latency
 

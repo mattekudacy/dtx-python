@@ -355,21 +355,46 @@ def make_warmups():
     return WarmupScreen(open_display(800, 450, False), load_config())
 
 
-def test_warmup_rows_select_then_start_and_the_arrows_set_the_tempo(pg):
+def test_warmup_rows_check_and_the_buttons_clear_and_start(pg):
     w = make_warmups()
     w.draw(3.0)
-    click(pg, center_of(w, ("row", 3)))
+    for row in (3, 1):
+        click(pg, center_of(w, ("row", row)))
     assert w.run(max_seconds=0.3) is None
-    assert w.row == 3
-    w.draw(3.0)
-    before = w.bpm[w.exercise.name]
-    click(pg, center_of(w, ("inc", 3)))
+    assert w.checked == ["Triplets", "Single strokes (8ths)"] and w.row == 1
+    click(pg, center_of(w, ("row", 3)))  # again: unchecked
     w.run(max_seconds=0.3)
-    assert w.bpm[w.exercise.name] == before + 1
+    assert w.checked == ["Single strokes (8ths)"]
+    click(pg, center_of(w, "start"))
+    assert w.run(max_seconds=5) == (("Single strokes (8ths)",), 80)
+    click(pg, center_of(w, "clear"))
+    w.run(max_seconds=0.3)
+    assert w.checked == []
+    assert w.zones.find("clear") is None
+
+
+def test_warmup_tempo_arrows_and_slider(pg):
+    from drumgame.chart.warmups import MAX_BPM, MIN_BPM
+
+    w = make_warmups()
     w.draw(3.0)
-    click(pg, center_of(w, ("row", 3)))  # the chosen one: start it
-    name, bpm = w.run(max_seconds=5)
-    assert name == w.exercise.name and bpm == before + 1
+    click(pg, center_of(w, ("bpm", 1)))
+    click(pg, center_of(w, ("bpm", 1)))
+    click(pg, center_of(w, ("bpm", -1)))
+    w.run(max_seconds=0.3)
+    assert w.bpm == 81
+    slider = w.zones.find("slider")
+    click(pg, slider.center)
+    w.run(max_seconds=0.3)
+    assert abs(w.bpm - (MIN_BPM + MAX_BPM) / 2) <= 2
+    down = pg.event.Event(pg.MOUSEBUTTONDOWN, button=1, pos=slider.center)
+    assert w._mouse(down) == ""
+    row = w.row
+    w._mouse(pg.event.Event(pg.MOUSEMOTION, pos=(slider.right + 300, slider.bottom + 90)))
+    assert w.bpm == MAX_BPM and w.row == row  # it holds on when the mouse strays
+    w._mouse(pg.event.Event(pg.MOUSEBUTTONUP, button=1, pos=slider.center))
+    w._mouse(pg.event.Event(pg.MOUSEMOTION, pos=slider.midleft))
+    assert w.bpm == MAX_BPM  # let go
 
 
 def test_warmups_go_back_with_the_plate_or_right_click(pg):

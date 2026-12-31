@@ -15,7 +15,7 @@ def test_json_round_trip(tmp_path):
         artist="A",
         tempos=[TempoEvent(0, 104), TempoEvent(960, 97.5)],
         time_signatures=[TimeSigEvent(0, 7, 8), TimeSigEvent(1680, 1, 8)],
-        notes=[Note(0, "kick"), Note(0, "hihat"), Note(160, "snare", ghost=True)],
+        notes=[Note(0, "kick"), Note(0, "hihat"), Note(160, "snare", ghost=True, hand="L")],
         sections=[Section(0, "Intro")],
         audio=AudioRef("backing.ogg", -35.0),
     )
@@ -157,3 +157,18 @@ def test_midi_import_warns_on_wrong_channel_and_unmapped(tmp_path):
     assert len(result.warnings) == 2
     assert "channel 10" in result.warnings[0]
     assert "81 (x2)" in result.warnings[1]
+
+
+def test_a_note_keeps_its_hand_from_chart_to_highway():
+    chart = Chart(notes=[Note(0, "snare", hand="R"), Note(480, "kick")])
+    notes = resolve_notes(collapse_lanes(chart.notes, COMPACT), chart_tempo_map(chart))
+    assert [n.hand for n in notes] == ["R", ""]
+    with pytest.raises(ValueError, match="hand"):
+        Chart(notes=[Note(0, "snare", hand="both")])
+
+
+@pytest.mark.parametrize("ghost", [True, False])
+def test_notes_that_merge_keep_the_hand_either_of_them_had(ghost):
+    foot, hand = Note(0, "hh_pedal"), Note(0, "hihat", ghost, hand="R")
+    for pair in ([foot, hand], [hand, foot]):
+        assert collapse_lanes(pair, COMPACT) == [Note(0, "hihat", hand="R")]
