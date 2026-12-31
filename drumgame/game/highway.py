@@ -28,7 +28,6 @@ from drumgame.game.ui import JUDGE_COLORS, LANE_COLORS
 from drumgame.lanes import PEDAL_LANES, Layout
 
 FLASH_S = 0.16  # pad and beam after a hit
-POPUP_S = 0.45  # in-lane judgement text
 SPARK_S = 0.27  # the burst of light on a hit
 SPARK_FRAMES = 10
 SPARK_R = 84  # how far its longest streak reaches
@@ -47,6 +46,18 @@ NOTE_H = 11
 HOP_H = 17  # how high each one goes
 HOP_CURVE = (0.0, 0.6, 0.92, 1.0, 0.8, 0.3, 0.0)  # its height, every 60th of a second
 HOP_STAGGER_S = 2 / 60  # how long after its left neighbour each one starts
+# A judgement word, as in Drummania: it lands large, settles, holds still, then is
+# pressed flat and closes up to nothing. Sizes against its own, every 60th of a second.
+WORD_POP = (1.55, 1.4, 1.12, 0.97)
+WORD_HOLD = 10  # frames at its own size: three more than there, to read EARLY or LATE
+WORD_EXIT = (  # width, height
+    (1.0, 0.87), (1.0, 0.74), (1.0, 0.57), (1.0, 0.43), (1.0, 0.19), (0.88, 0.19), (0.75, 0.19),
+    (0.63, 0.19), (0.5, 0.19), (0.38, 0.19), (0.25, 0.19), (0.1, 0.14), (0.04, 0.14),
+)  # fmt: skip
+WORD_OUT = len(WORD_POP) + WORD_HOLD  # the frame it starts to leave on
+POPUP_S = (WORD_OUT + len(WORD_EXIT)) / 60  # in-lane judgement text, start to end
+# How much of that landing each word gets: a miss only appears.
+POP_SHARE = {Judgement.PERFECT: 1.0, Judgement.GOOD: 0.5, Judgement.MISS: 0.0}
 
 # How wide each lane is against the others: crashes, snare and kick get more.
 LANE_WEIGHTS = {
@@ -165,6 +176,15 @@ def beat_phase(grid: Sequence[tuple[float, bool]], now: float) -> float:
     return (now - start) / length % 1.0 if length > 0 else 0.0
 
 
+def word_scale(judgement: Judgement, frame: int) -> tuple[float, float]:
+    """How wide and how tall a judgement word is on a frame of its life, against
+    its own size."""
+    if frame < len(WORD_POP):
+        size = 1 + (WORD_POP[frame] - 1) * POP_SHARE[judgement]
+        return size, size
+    return (1.0, 1.0) if frame < WORD_OUT else WORD_EXIT[frame - WORD_OUT]
+
+
 def flare_svg(d: int, k: float) -> str:
     """The burst of light on a hit, `k` (0 to 1) of the way through: a lens flare
     in white on black, to be tinted."""
@@ -262,7 +282,7 @@ class Highway:
         self._hit_glow = self._make_hit_glow()
         self._flares = [] if reduce_motion else self._make_flares()
         self._sparks: dict[tuple[str, int], pygame.Surface] = {}
-        self._popups: dict[Judgement, pygame.Surface] = {}
+        self._popups: dict[tuple[Judgement, tuple[float, float]], pygame.Surface] = {}
 
     # -- geometry ------------------------------------------------------------
 
@@ -530,10 +550,17 @@ class Highway:
             self._sparks[key] = surf
         return surf
 
-    def _popup(self, judgement: Judgement) -> pygame.Surface:
-        """The judgement word, with a slash of light through it for a PERFECT."""
-        surf = self._popups.get(judgement)
-        if surf is None:
+    def _popup(
+        self, judgement: Judgement, scale: tuple[float, float] = (1.0, 1.0)
+    ) -> pygame.Surface:
+        """The judgement word, with a slash of light through it for a PERFECT, at
+        `scale` of its own width and height."""
+        surf = self._popups.get((judgement, scale))
+        if surf is None and scale != (1.0, 1.0):
+            word_art = self._popup(judgement)
+            w, h = (max(1, round(n * k)) for n, k in zip(word_art.get_size(), scale, strict=True))
+            surf = self._popups[judgement, scale] = pygame.transform.smoothscale(word_art, (w, h))
+        elif surf is None:
             px, size = self.text.px, self._popup_size
             word = judgement.value.capitalize()
             tw = self.text.width(word, size, True)
@@ -551,7 +578,7 @@ class Highway:
                                      box.size), (0, 0))  # fmt: skip
             ui.fancy(self.text, surf, word, size, box.center, JUDGE_FILLS[judgement], "center",
                      outline=(12, 8, 24))  # fmt: skip
-            self._popups[judgement] = surf
+            self._popups[judgement, scale] = surf
         return surf
 
     # -- state ---------------------------------------------------------------
@@ -560,6 +587,7 @@ class Highway:
         self, lane: str, judgement: Judgement, wall_time: float, delta_s: float | None = None
     ) -> None:
         """Record a hit or miss so the lane can react to it."""
+        self.hits.pop(lane, None)  # to the end: the newest word is drawn over its neighbours
         self.hits[lane] = (judgement, wall_time, delta_s)
 
     # -- drawing -------------------------------------------------------------
@@ -688,20 +716,26 @@ class Highway:
                 surface.blit(spark, box, special_flags=pygame.BLEND_RGB_ADD)
 
     def _draw_popups(self, surface: pygame.Surface, wall_time: float) -> None:
-        """Judgement text in the lane it belongs to, rising and fading."""
+        """Judgement text in the lane it belongs to: it pops, holds and collapses,
+        or with motion reduced only fades."""
         px = self.text.px
         for lane, (judgement, t_hit, delta) in self.hits.items():
             age = wall_time - t_hit
             if judgement is Judgement.STRAY or not 0 <= age < POPUP_S:
                 continue
-            k = age / POPUP_S
-            alpha = round(255 * (1 - k * k))
-            y = self.hit_y - px(78) - (0 if self.reduce_motion else px(18) * ui.ease_out(k))
-            popup = self._popup(judgement)
-            popup.set_alpha(alpha)
-            box = popup.get_rect(center=(self.lane_x(lane), round(y)))
+            word = self._popup(judgement)
+            box = word.get_rect(center=(self.lane_x(lane), self.hit_y - px(78)))
             box.clamp_ip(self.road)  # the outer lanes' words stay on the road
-            surface.blit(popup, box)
+            if self.reduce_motion:
+                alpha = round(255 * (1 - (age / POPUP_S) ** 2))
+                word.set_alpha(alpha)
+                surface.blit(word, box)
+            else:
+                frame = min(int(age * 60), WORD_OUT + len(WORD_EXIT) - 1)
+                scale = word_scale(judgement, frame)
+                alpha = 255 if frame < WORD_OUT else round(255 * scale[0] * scale[1])
+                word = self._popup(judgement, scale)
+                surface.blit(word, word.get_rect(center=box.center).clamp(self.road))
             if judgement is Judgement.GOOD and delta is not None:
                 hint = "EARLY" if delta < 0 else "LATE"
                 self.text.draw(surface, hint, ui.CAPTION, (box.centerx, box.bottom - px(4)),
