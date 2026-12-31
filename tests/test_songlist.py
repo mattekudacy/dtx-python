@@ -213,7 +213,7 @@ def test_cards_tabs_and_buttons_draw_in_every_state(pg):
             0.1 if query else 0.6,
         )
     tabs = song_view.draw_sort(surf, text, pg.Rect(440, 360, 420, 36), "Artist")
-    assert set(tabs) == {"Title", "Artist", "BPM", "Best", "Tab"}
+    assert set(tabs) == {"Title", "Artist", "BPM", "Best", "Favourite", "Tab"}
     assert tabs["Title"].left < tabs["Artist"].left < tabs["BPM"].left < tabs["Tab"].left
     song_view.draw_start(surf, text, pg.Rect(600, 420, 250, 70), 0.3)
     assert song_view.diff_color(0) == song_view.diff_color(

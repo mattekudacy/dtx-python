@@ -8,13 +8,14 @@ import pygame
 
 from drumgame.chart.warmups import clamp_bpm
 from drumgame.config import Config
-from drumgame.game import art, chrome, theme, ui
+from drumgame.game import art, chrome, pads, theme, ui
 from drumgame.game.screens.base import Screen
 
 STEP = 5  # how much faster the next round is offered
 
 
 class RoundScreen(Screen):
+    pad_keys = pads.MENU_KEYS
     background_music = True
 
     def __init__(self, screen: pygame.Surface, config: Config) -> None:

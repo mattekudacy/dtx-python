@@ -8,7 +8,7 @@ from pathlib import Path
 import pygame
 
 from drumgame.config import Config
-from drumgame.game import art, chrome, theme, ui
+from drumgame.game import art, chrome, pads, theme, ui
 from drumgame.game.screens.base import Screen
 from drumgame.importer import ImportFailed, find_zips, import_zip
 
@@ -18,6 +18,7 @@ SLIDE = 18
 
 
 class ImportScreen(Screen):
+    pad_keys = pads.MENU_KEYS
     background_music = True
 
     def __init__(

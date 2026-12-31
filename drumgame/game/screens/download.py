@@ -18,7 +18,7 @@ from typing import Any
 import pygame
 
 from drumgame.config import Config
-from drumgame.game import art, chrome, menu_music, song_view, theme, ui, video
+from drumgame.game import art, chrome, menu_music, pads, song_view, theme, ui, video
 from drumgame.game.audio import AudioEngine, build_program, load_music
 from drumgame.game.screens.base import Screen
 from drumgame.sources import furukon
@@ -91,6 +91,7 @@ class Download(Job):
 
 
 class DownloadScreen(Screen):
+    pad_keys = pads.DOWNLOAD_KEYS
     background_music = True
 
     def __init__(

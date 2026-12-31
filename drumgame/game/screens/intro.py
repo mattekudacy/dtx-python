@@ -9,7 +9,7 @@ from collections.abc import Callable
 import pygame
 
 from drumgame.config import Config
-from drumgame.game import art, chrome, song_view, theme, ui
+from drumgame.game import art, chrome, pads, song_view, theme, ui
 from drumgame.game.screens.base import Screen
 from drumgame.library import ChartEntry, SongEntry
 from drumgame.scores import Best
@@ -33,6 +33,8 @@ def fade_alpha(elapsed: float) -> int:
 
 
 class SongIntroScreen(Screen):
+    pad_keys = pads.MENU_KEYS
+
     def __init__(
         self,
         screen: pygame.Surface,

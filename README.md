@@ -520,6 +520,26 @@ most in your latest songs, changing from day to day. Change anything, then `Ente
 When the set is over and you stop, it goes on to loop the weak bars of the last song
 you played.
 
+## Menus from the kit
+
+With a kit connected, the menus work from the pads. A hit is ignored for a moment
+after a screen changes.
+
+| Pad | Does |
+|---|---|
+| High tom, mid tom | up, down |
+| Hi-hat, ride | left, right |
+| Snare, right crash | choose |
+| Left crash | back |
+| Floor tom | favourite (song list), next group (warm-ups), next tab (Get songs) |
+
+In **Warm-ups** the snare checks a drill and the right crash starts. Paused or on
+the results, the snare is `Enter` and the left crash `Esc`. Recording, editing,
+calibrating and learning pads still need the keyboard or mouse.
+
+**Favourites:** `F2` (or the floor tom) marks the chosen song with a star. The
+**Favourite** sort, on `Tab`, lists those first.
+
 ## Calibrating latency
 
 ```bash

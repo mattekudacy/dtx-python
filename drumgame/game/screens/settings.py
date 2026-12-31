@@ -8,7 +8,7 @@ import time
 import pygame
 
 from drumgame.config import Config
-from drumgame.game import art, chrome, theme, ui, video
+from drumgame.game import art, chrome, pads, theme, ui, video
 from drumgame.game.screens.base import Screen
 from drumgame.game.screens.hub import wrap
 from drumgame.lanes import LANES
@@ -73,6 +73,7 @@ HELP = {
 
 
 class SettingsScreen(Screen):
+    pad_keys = pads.MENU_KEYS
     background_music = True
 
     def __init__(self, screen: pygame.Surface, config: Config) -> None:
