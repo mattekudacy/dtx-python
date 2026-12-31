@@ -6,7 +6,7 @@ import time
 
 import pygame
 
-from drumgame.chart.warmups import EXERCISES, clamp_bpm
+from drumgame.chart.warmups import EXERCISES, GROUPS, clamp_bpm
 from drumgame.config import Config
 from drumgame.game import art, chrome, theme, ui
 from drumgame.game.screens.base import Screen
@@ -15,6 +15,7 @@ from drumgame.game.screens.hub import wrap
 ROW_H = 56
 ROW_GAP = 8
 ROW_W = 640
+TAB_H = 40
 SLIDE = 18  # how far the chosen row moves in
 
 
@@ -22,6 +23,7 @@ class WarmupScreen(Screen):
     background_music = True
 
     def __init__(self, screen: pygame.Surface, config: Config) -> None:
+        self.group = 0
         self.row = 0
         self.bpm = {e.name: e.bpm for e in EXERCISES}  # each remembers its tempo
         self.quit_requested = False
@@ -31,11 +33,20 @@ class WarmupScreen(Screen):
         self.backdrop = theme.Backdrop(self.screen.get_size())
 
     @property
+    def listed(self):
+        """The exercises of the group on screen."""
+        return [e for e in EXERCISES if e.group == GROUPS[self.group]]
+
+    @property
     def exercise(self):
-        return EXERCISES[self.row]
+        return self.listed[self.row]
+
+    def show_group(self, group: int) -> None:
+        self.group, self.row = group % len(GROUPS), 0
+        self.sounds.move()
 
     def move(self, delta: int) -> None:
-        self.row = (self.row + delta) % len(EXERCISES)
+        self.row = (self.row + delta) % len(self.listed)
         self.sounds.move()
 
     def change_bpm(self, delta: int) -> None:
@@ -68,6 +79,10 @@ class WarmupScreen(Screen):
                         if key == pygame.K_ESCAPE:
                             running = False
                             self.sounds.back()
+                        elif key == pygame.K_TAB:
+                            self.show_group(
+                                self.group + (-1 if event.mod & pygame.KMOD_SHIFT else 1)
+                            )
                         elif key == pygame.K_UP:
                             self.move(-1)
                         elif key == pygame.K_DOWN:
@@ -94,7 +109,9 @@ class WarmupScreen(Screen):
                             self.sounds.back()
                         elif isinstance(tag, tuple):
                             kind, i = tag
-                            if kind in ("dec", "inc"):
+                            if kind == "group":
+                                self.show_group(i)
+                            elif kind in ("dec", "inc"):
                                 self.row = i
                                 self.change_bpm(-1 if kind == "dec" else 1)
                             elif i != self.row:
@@ -113,24 +130,41 @@ class WarmupScreen(Screen):
             pygame.key.set_repeat()
         return result
 
+    def _draw_tabs(self, room: pygame.Rect) -> None:
+        screen, text, px = self.screen, self.text, self.px
+        width = room.width // len(GROUPS)
+        for i, name in enumerate(GROUPS):
+            rect = pygame.Rect(room.left + i * width, room.top, width - px(4), room.height)
+            chosen = i == self.group
+            art.button(screen, rect, art.ORANGE if chosen else art.BLUE, text.scale, chosen, 12)
+            words = text.fit(name.upper(), ui.CAPTION, rect.width - px(16), True)
+            text.draw(screen, words, ui.CAPTION, rect.center, ui.TEXT, "center", display=True)
+            self.zones.add(rect, ("group", i))
+
     def draw(self, now: float) -> None:
         screen, text, px = self.screen, self.text, self.px
         self.zones.clear()
         self.backdrop.draw(screen, 0.0 if self.config.reduce_motion else now)
-        hint = "Up Down exercise    Left Right tempo    Shift 10 BPM    Enter start    Esc back"
+        hint = (
+            "Tab group    Up Down exercise    Left Right tempo    Shift 10 BPM    "
+            "Enter start    Esc back"
+        )
         plate, content = chrome.screen_frame(screen, text, "WARM-UPS", hint)
         self.zones.add(plate, "back")
         list_w = min(px(ROW_W), content.width)
         side = content.width - list_w - px(24)
         if side < px(300):
             list_w, side = content.width, 0
-        rows = len(EXERCISES)
+        listed = self.listed
+        rows = max(len(listed), 7)  # so rows keep their size from group to group
         help_h = 0 if side else px(84)
-        step = min(px(ROW_H + ROW_GAP), (content.height - help_h) // rows)
-        row_h = max(px(28), step - px(8))
+        self._draw_tabs(pygame.Rect(content.left, content.top, list_w, px(TAB_H)))
+        top = content.top + px(TAB_H + ROW_GAP)
+        step = min(px(ROW_H + ROW_GAP), (content.bottom - top - help_h) // rows)
+        row_h = max(px(22), step - px(8))
         size = ui.BODY if row_h >= px(40) else ui.CAPTION + 2
-        y = content.top
-        for i, ex in enumerate(EXERCISES):
+        y = top
+        for i, ex in enumerate(listed):
             chosen = i == self.row
             rect = pygame.Rect(content.left + (px(SLIDE) if chosen else 0), y, list_w - px(SLIDE),
                                row_h)  # fmt: skip

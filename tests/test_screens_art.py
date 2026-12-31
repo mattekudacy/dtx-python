@@ -107,14 +107,15 @@ def test_settings_draw_every_state(display, size):
 
 @pytest.mark.parametrize("size", SIZES)
 def test_warmups_draw_every_row(display, size):
-    from drumgame.chart.warmups import EXERCISES
+    from drumgame.chart.warmups import EXERCISES, GROUPS
     from drumgame.game.display import open_display
     from drumgame.game.screens.warmup import WarmupScreen
 
     screen = WarmupScreen(open_display(*size, False), config())
-    for row in range(len(EXERCISES)):
-        screen.row = row
-        screen.draw(1.0 + row)
+    for exercise in EXERCISES:
+        screen.group = GROUPS.index(exercise.group)
+        screen.row = screen.listed.index(exercise)
+        screen.draw(1.0)
     assert screen.screen.get_size() == size
 
 

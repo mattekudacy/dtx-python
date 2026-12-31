@@ -472,12 +472,20 @@ is saved; the results screen shows the average early or late and the spread.
 
 ## Warm-ups
 
-**Training > Warm-ups** plays exercises that need no chart, on the normal play
-screen with the count-in, click and timing meter: a pad check (each pad in turn, one
-bar each), single strokes in eighths and sixteenths, double strokes, paradiddles and
-triplets. Pick the tempo (40 to 220 BPM; Shift steps by 10); each exercise remembers
-its own tempo while the game is open. Accented strokes are drawn as full notes and
-the rest as ghost notes. Warm-ups never set a best score.
+**Training > Warm-ups** plays drills that need no chart, on the normal play screen
+with the count-in, click and timing meter. `Tab` (or a click) changes the group:
+
+| Group | Drills |
+|---|---|
+| Basics | pad check, single and double strokes, paradiddles, triplets, timing test |
+| Rudiments | four, five, six and seven stroke rolls, double paradiddle, paradiddle-diddle |
+| Grooves | rock, sixteenth hi-hat, four on the floor, half time, shuffle, funk, ride |
+| Fills | last beat, eighths, around the toms, triplets, crash ending |
+| Kick | quarters and eighths, off-beats, doubles, syncopation, triplet feet |
+
+Pick the tempo (40 to 220 BPM; Shift steps by 10); each drill remembers its own
+while the game is open. Accented strokes are drawn as full notes and the rest as
+ghost notes; which hand or foot you use is not checked. Drills set no best score.
 
 ## Calibrating latency
 
