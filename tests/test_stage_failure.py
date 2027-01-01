@@ -96,3 +96,26 @@ def test_the_setting_is_saved_and_can_be_switched_out(pg, monkeypatch):
     assert Settings.from_config(load_config()).copy().stage_failure
     monkeypatch.setenv("DRUMGAME_STAGE_FAILURE", "0")
     assert "fail" not in SettingsScreen(screen.screen, load_config()).rows
+
+
+@pytest.mark.parametrize("size", [(800, 450), (1920, 1080), (900, 700)])
+@pytest.mark.parametrize("still", [False, True])
+def test_the_whole_scene_draws(pg, size, still):
+    from drumgame.game import ui
+    from drumgame.game.failed import FailedScene
+
+    surface = pg.display.set_mode(size)
+    scene = FailedScene(size, ui.Text(ui.fit_scale(*size, 1.0)), still)
+    for t in (0.0, 0.1, 0.4, 0.95, 1.2, 1.9, 2.1, 5.0):
+        scene.draw(surface, t, "A Song", 0.42, 12, "Enter retry    Esc quit")
+
+
+def test_it_draws_without_a_mascot(pg, monkeypatch):
+    from drumgame.game import art, ui
+    from drumgame.game.failed import FailedScene
+
+    monkeypatch.setattr(art, "mascot_surface", lambda *a: None)
+    surface = pg.display.set_mode((800, 450))
+    scene = FailedScene((800, 450), ui.Text(1.0))
+    scene.draw(surface, 3.0, "A Song", 1.5, 0, "Enter retry")
+    assert scene.centre == 400

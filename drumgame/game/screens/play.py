@@ -31,6 +31,7 @@ from drumgame.game.audio import AudioEngine, build_program
 from drumgame.game.calibration import suggest_shift
 from drumgame.game.clock import SongClock
 from drumgame.game.diagnostics import Diagnostics
+from drumgame.game.failed import FailedScene
 from drumgame.game.highway import Highway
 from drumgame.game.judge import Judge, Judgement, Stats, grade
 from drumgame.game.kit import Kit
@@ -44,7 +45,6 @@ from drumgame.game.results_view import (
     STATUS_H,
     draw_results,
     draw_stage_clear,
-    draw_stage_failed,
 )
 from drumgame.game.screens.base import Screen
 from drumgame.game.sticking import STRIP_H, Badges, StickStrip
@@ -235,6 +235,7 @@ class PlayScreen(Screen):
         self.can_fail = can_fail and config.stage_failure and features.enabled("stage_failure")
         self.failed = False
         self._failed_wall = 0.0
+        self._failed_scene: FailedScene | None = None
         self._log_time = log_time  # for a run with no history: how long was played
         self._kept = False  # this pass is in the history already
         self.picking: set[str] | None = None  # the auto-play card's choice, while it is up
@@ -264,6 +265,7 @@ class PlayScreen(Screen):
 
     def arrange(self) -> None:
         """Lay everything out for the current surface."""
+        self._failed_scene = None
         w, h = self.screen.get_size()
         px = self.px
 
@@ -615,6 +617,10 @@ class PlayScreen(Screen):
         self._stop_count()
         self.finished = False
         self.failed = False
+        if self.can_fail:  # made now: at the failure it would stall the picture
+            if self._failed_scene is None:
+                self._failed_scene = self._make_failed_scene()
+            self._failed_scene.reset()
         self._finish_wall = None
         self._report = None
         self._results_still.clear()
@@ -1167,6 +1173,9 @@ class PlayScreen(Screen):
             if self.diagnostics.visible:
                 self._draw_diagnostics()
             return
+        if self.failed and self._failed_scene and self._failed_scene.backdrop:
+            self._draw_failed(now, wall)  # over the picture it kept
+            return
         # What is on screen runs ahead of the judging by the visual offset, to
         # make up for a display that lags.
         # A stopped picture has no lag to make up: the awaited note sits on the line.
@@ -1204,11 +1213,7 @@ class PlayScreen(Screen):
                 self.config.reduce_motion,
             )  # fmt: skip
         elif self.failed:
-            draw_stage_failed(
-                screen, self.text, self.chart.title, now / max(self.finish_time, 1.0),
-                wall - self._failed_wall, "Enter retry    Esc quit",
-                self.config.reduce_motion,
-            )  # fmt: skip
+            self._draw_failed(now, wall)
         elif self.picking is not None:
             self._draw_auto()
         elif self.paused:
@@ -1217,6 +1222,23 @@ class PlayScreen(Screen):
             self._draw_waiting(wall)
         elif seen < 0 and cue is None:
             self._draw_count_in(seen)
+        if self.diagnostics.visible:
+            self._draw_diagnostics()
+
+    def _make_failed_scene(self) -> FailedScene:
+        return FailedScene(self.screen.get_size(), self.text, self.config.reduce_motion)
+
+    def _draw_failed(self, now: float, wall: float) -> None:
+        if self._failed_scene is None:  # the window changed size since the start
+            self._failed_scene = self._make_failed_scene()
+        self._failed_scene.draw(
+            self.screen,
+            wall - self._failed_wall,
+            self.chart.title,
+            now / max(self.finish_time, 1.0),
+            self.judge.stats.max_combo,
+            "Enter retry    Esc quit",
+        )
         if self.diagnostics.visible:
             self._draw_diagnostics()
 
@@ -1472,7 +1494,8 @@ class PlayScreen(Screen):
         foot = self._draw_keys()
         room = foot - px(12) - y
         poster = art.mascot_poster(r.w, min(room, r.w), round(self.text.scale, 3))
-        if poster is not None and room > px(160):
+        # the failed scene has its own, larger, mascot
+        if poster is not None and room > px(160) and not self.failed:
             self.screen.blit(poster, (r.left, y + room - poster.get_height()))
 
     def _draw_keys(self) -> int:
