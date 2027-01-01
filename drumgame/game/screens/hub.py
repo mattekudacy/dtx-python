@@ -45,6 +45,40 @@ class Status:
     calibrated: bool
 
 
+def logo_size(text: ui.Text, room: int, largest: int) -> int:
+    """The biggest type, up to `largest`, that sets the name in `room` pixels."""
+    big = largest
+    while big > ui.VALUE and text.width(brand.TITLE, big, True) > room:
+        big -= 6
+    return big
+
+
+def make_logo(text: ui.Text, big: int, words: tuple[int, ...] = (0, 1)) -> pygame.Surface:
+    """The game's name in type of size `big`, set in two steps and tilted. With
+    only one of the `words` the other's place is left empty, so the picture is
+    the same size and the two can be moved separately and still meet."""
+
+    def px(n: float) -> int:  # the distances were chosen for type of size 170
+        return text.px(n * max(1.0, big / 170))
+
+    first, second = brand.TITLE[:4], brand.TITLE[4:]  # Drum / Freaks
+    w1, w2 = text.width(first, big, True), text.width(second, big, True)
+    canvas = pygame.Surface((w1 + w2 + px(110), px(230)), pygame.SRCALPHA)
+    both = ((first, (px(30), px(118)), ui.CHROME_FILL),
+            (second, (px(40) + w1, px(130)), ui.GOLD_FILL))  # fmt: skip
+    spots = [both[i] for i in words]
+    # Outside in: an orange keyline, then the letters with their own dark rim.
+    for word, pos, _fill in spots:
+        flat = ((0.0, art.ORANGE), (1.0, art.ORANGE))
+        for a in range(12):
+            off = (pos[0] + round(px(7) * math.cos(a * math.pi / 6)),
+                   pos[1] + round(px(7) * math.sin(a * math.pi / 6)))  # fmt: skip
+            ui.fancy(text, canvas, word, big, off, flat, "midleft", outline=art.ORANGE)
+    for word, pos, fill in spots:
+        ui.fancy(text, canvas, word, big, pos, fill, "midleft")
+    return pygame.transform.rotozoom(canvas, 4, 1.0)
+
+
 class HubScreen(Screen):
     pad_keys = pads.MENU_KEYS
     background_music = True
@@ -227,13 +261,11 @@ class HubScreen(Screen):
     def _draw_main(self, now: float, still: bool) -> None:
         screen, px = self.screen, self.px
         w, h = screen.get_size()
-        # the mascot on stage, standing behind the status bar, the logo across her
-        hop = 0 if still else round(px(5) * math.sin(now * 2.2))
-        foot = h - px(STATUS_H)
-        mascot = art.mascot_surface(w // 2 - px(10), foot - px(24))
+        # the mascot on stage, standing behind the status bar, the logo across them
+        mascot = art.mascot_surface(*self.mascot_box())
         if mascot is not None:
-            screen.blit(mascot, mascot.get_rect(midbottom=(w // 4 + px(14), foot + px(8) + hop)))
-        self._draw_logo(px(24), foot - px(18))
+            screen.blit(mascot, mascot.get_rect(midbottom=self.mascot_foot(now, still)))
+        screen.blit(self.logo(), self.logo_rect())
         bw = min(px(MAIN_W), w // 2 - px(20))
         n = len(self.page.items)
         room = h - px(STATUS_H) - px(40) - px(36)
@@ -252,34 +284,31 @@ class HubScreen(Screen):
             self._draw_big_button(item, rect, i == self.selected)
             self.zones.add(rect, ("item", i))
 
-    def _draw_logo(self, x: int, y: int) -> None:
-        """The game's name, set in two steps and tilted, its foot at `y`."""
+    # where the mascot and the logo are: the title screen flies its own to these places
+
+    def mascot_box(self) -> tuple[int, int]:
+        """The room the mascot is fitted into."""
+        w, h = self.screen.get_size()
+        return w // 2 - self.px(10), h - self.px(STATUS_H) - self.px(24)
+
+    def mascot_foot(self, now: float, still: bool) -> tuple[int, int]:
+        """The middle of the mascot's bottom edge, bobbing."""
+        w, h = self.screen.get_size()
+        hop = 0 if still else round(self.px(5) * math.sin(now * 2.2))
+        return w // 4 + self.px(14), h - self.px(STATUS_H) + self.px(8) + hop
+
+    def logo(self) -> pygame.Surface:
+        """The game's name, set in two steps and tilted."""
         size = min(self.px(1000), self.screen.get_width())
         if self._logo is None or self._logo[0] != size:
-            self._logo = (size, self._make_logo())
-        self.screen.blit(self._logo[1], (x, y - self._logo[1].get_height()))
+            room = self.screen.get_width() // 2 - self.px(120)
+            tilted = make_logo(self.text, logo_size(self.text, room, 170))
+            self._logo = (size, tilted.subsurface(tilted.get_bounding_rect()).copy())
+        return self._logo[1]
 
-    def _make_logo(self) -> pygame.Surface:
-        text, px = self.text, self.px
-        big, room = 170, self.screen.get_width() // 2 - px(120)
-        while big > ui.VALUE and text.width(brand.TITLE, big, True) > room:
-            big -= 6
-        first, second = brand.TITLE[:4], brand.TITLE[4:]  # Drum / Freaks
-        w1, w2 = text.width(first, big, True), text.width(second, big, True)
-        canvas = pygame.Surface((w1 + w2 + px(110), px(230)), pygame.SRCALPHA)
-        spots = ((first, (px(30), px(118)), ui.CHROME_FILL),
-                 (second, (px(40) + w1, px(130)), ui.GOLD_FILL))  # fmt: skip
-        # Outside in: an orange keyline, then the letters with their own dark rim.
-        for word, pos, _fill in spots:
-            flat = ((0.0, art.ORANGE), (1.0, art.ORANGE))
-            for a in range(12):
-                off = (pos[0] + round(px(7) * math.cos(a * math.pi / 6)),
-                       pos[1] + round(px(7) * math.sin(a * math.pi / 6)))  # fmt: skip
-                ui.fancy(text, canvas, word, big, off, flat, "midleft", outline=art.ORANGE)
-        for word, pos, fill in spots:
-            ui.fancy(text, canvas, word, big, pos, fill, "midleft")
-        tilted = pygame.transform.rotozoom(canvas, 4, 1.0)
-        return tilted.subsurface(tilted.get_bounding_rect()).copy()
+    def logo_rect(self) -> pygame.Rect:
+        foot = self.screen.get_height() - self.px(STATUS_H) - self.px(18)
+        return self.logo().get_rect(bottomleft=(self.px(24), foot))
 
     def _draw_big_button(self, item: Item, rect: pygame.Rect, chosen: bool) -> None:
         """A white card with a block of colour for the icon; the chosen one is

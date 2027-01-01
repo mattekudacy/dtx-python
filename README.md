@@ -106,7 +106,7 @@ falls back to the keyboard.
 ## Running
 
 ```bash
-drumgame                      # the main menu (see below)
+drumgame                      # the title screen and main menu (see below)
 drumgame songs/song.mid       # import a MIDI file and play its drum part
 drumgame songs/chart.json     # play a chart in the internal format
 drumgame songs/song.dtx       # import a DTXMania chart and play it, with its backing track
@@ -177,8 +177,14 @@ python tools/send_test_notes.py --port drumgame
 
 ## The menus
 
-`drumgame` with no chart opens the main menu. Up and
-Down choose, Enter opens, Esc goes back (and quits from the main menu).
+`drumgame` with no chart opens the title screen: a count-in on the sticks, then the
+name lands with a crash as a voice says it. Any key, click or pad hit goes on to the
+main menu; during the entrance, the first one skips to the landing. It is shown once
+per run, and `reduce_motion` makes it a still picture.
+
+![Title screen](docs/img/title.png)
+
+In the main menu Up and Down choose, Enter opens, Esc goes back (and quits from the main menu).
 
 **The mouse works everywhere.** The cursor is a drumstick: its tip
 points, it strikes when you click, and it sheds fairy dust as it moves (the
@@ -190,8 +196,8 @@ them again; the choice is remembered. While they show, each one is a button:
 click "Esc back" and it presses Esc. The pause menu, Learn my pads and
 Calibrate always show theirs.
 
-**Voices.** The first time the menus open each run, a voice says the game's name
-over the music, which dips while it speaks and eases back. When a song ends, a
+**Voices.** On the title screen a voice says the game's name as the logo lands,
+and the music comes in under it. When a song ends, a
 second and a half after the last note, a STAGE CLEAR window opens with its own
 voice (about three seconds; Enter, Space, Esc or a click skips it) and then the
 results screen shows the score. The clips are in `drumgame/assets/voice/`; the
@@ -214,7 +220,7 @@ song with a preview clip, the clip replaces it after half a second and plays
 instead; songs without a preview leave the track playing. Choosing something
 makes a short latch-click, thump and bright ring, so a choice feels locked in.
 
-The picture on the main menu is `drumgame/assets/mascot.webp`. To use your own,
+The picture on the title screen and the main menu is `drumgame/assets/mascot.webp`. To use your own,
 save a picture with a transparent background as `mascot.png` in your config folder
 (`~/.config/drumgame/`) and it replaces the bundled one.
 
@@ -757,6 +763,19 @@ copy them across (you are told which are missing). MIDI holds notes, tempo, time
 signatures and section names. DTX has no ghost notes or section names, and the game
 does not keep the difference between an open and a closed hi-hat, so every hi-hat
 note is written as closed.
+
+## Feature switches
+
+`drumgame/features.py` lists the features that can be turned off, and `SHIPPED`
+there is what a release does. Put unfinished work in as `False` until it is ready.
+
+In a source checkout you can override a switch with a `.env` file beside
+`pyproject.toml` (ignored by git), or with an environment variable, which wins:
+
+```bash
+echo DRUMGAME_TITLE_SCREEN=0 >> .env     # go straight to the main menu
+DRUMGAME_TITLE_SCREEN=1 uv run drumgame  # show it this once
+```
 
 ## Making a release
 

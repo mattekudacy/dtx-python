@@ -8,7 +8,7 @@ import pytest
 
 from drumgame.game import voices
 from drumgame.game.audio import DUCK_LEVEL, AudioEngine
-from drumgame.game.menu_music import VOICE_AFTER_S, MenuMusic
+from drumgame.game.menu_music import MenuMusic
 
 RATE = 44100
 
@@ -125,40 +125,41 @@ def make_music(engine, tmp_path, volume=100):
     return m
 
 
-def wait_ready(m):
+def say(m):
+    """Ask for the name until its clip has been decoded."""
     deadline = time.time() + 5
-    while m.voice is not None and not m.voice.ready and time.time() < deadline:
-        m.tick(0.0)
+    while not m.announce() and time.time() < deadline:
         time.sleep(0.02)
     assert m.voice.ready
 
 
-def test_the_name_is_spoken_once_after_the_delay_with_the_music_ducked(engine, tmp_path):
+def test_the_name_is_spoken_once_when_asked_for_with_the_music_ducked(engine, tmp_path):
     pytest.importorskip("miniaudio")
     m = make_music(engine, tmp_path)
-    m.tick(100.0)
-    wait_ready(m)
-    m._voice_at = 100.0 + VOICE_AFTER_S
-    m.tick(100.0 + VOICE_AFTER_S - 0.1)
-    assert not any(v[3] for v in engine._voices)  # not yet
-    m.tick(100.0 + VOICE_AFTER_S + 0.01)
+    m.prepare()
+    for i in range(30):
+        m.tick(i * 0.2)  # the menus are open: they never say it by themselves
+    assert not any(v[3] for v in engine._voices)
+    say(m)
     assert any(v[3] for v in engine._voices)  # spoken, and it ducks the music
     spoken = len(engine._voices)
-    m.tick(200.0)
+    assert m.announce()
     assert len(engine._voices) <= spoken  # never again this run
+    m.hush()
+    assert not any(v[4] for v in engine._voices)  # fading out, off its channel
 
 
 def test_no_voice_at_volume_zero_or_when_none_is_configured(engine, tmp_path):
     pytest.importorskip("miniaudio")
     m = make_music(engine, tmp_path, volume=0)
+    m.prepare()
+    assert m.announce() and m.start()  # nothing to wait for
     for i in range(30):
         m.tick(i * 0.2)
-        time.sleep(0.01)
-    assert engine._voices == []
+    assert engine._voices == [] and not engine.playing
     plain = MenuMusic()
     plain.attach(engine, lambda: 100, None)
-    plain.tick(1.0)
-    plain.tick(9.0)
+    assert plain.announce()
     assert plain.voice is None and engine._voices == []
 
 
