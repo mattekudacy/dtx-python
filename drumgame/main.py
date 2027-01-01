@@ -9,6 +9,7 @@ import queue
 import sys
 import time
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 
 from drumgame import brand, features, replay, updates
@@ -19,6 +20,7 @@ from drumgame.game.ui_sounds import UiSounds
 from drumgame.history import History, charts_played, lane_misses
 from drumgame.input.mapping import Debouncer
 from drumgame.input.midi_in import MidiInput, list_input_ports
+from drumgame.song_offsets import SongOffsets
 
 VIRTUAL_PORT_NAME = "drumgame"
 
@@ -435,6 +437,7 @@ class Session:
         # Only songs that keep records keep replays (not warm-ups or the timing test).
         matching = replay_fingerprint(chart, self.config)
         stored = replay.load(path, matching) if scores is not None else None
+        offsets = SongOffsets()
         screen = PlayScreen(
             self.surface, chart, self.config, self.hits, self.keyboard, self.status,
             self.connected, self.audio, music, banner, speed, practice, trainer,
@@ -442,6 +445,8 @@ class Session:
             load_chart_kit(chart, chart_path, self.config) if self.audio else None,
             wait, stored, watch,
             None if scores is None else History(path, matching),
+            offsets.get(path) if path else 0,
+            partial(offsets.set, path) if path else None,
         )  # fmt: skip
         if weak:
             screen.set_weak_spots(weak)

@@ -52,6 +52,7 @@ from drumgame.input.events import HitEvent
 from drumgame.input.keyboard_in import KeyboardInput
 from drumgame.replay import Ghost, Replay
 from drumgame.settings import OFFSET_RANGE
+from drumgame.song_offsets import LIMIT_MS
 
 PICK_BOUNCE_S = 0.25  # one strike on a pad toggles auto-play once, however it rattles
 END_PAD_S = 1.5  # after the last note: the stage clear window opens then
@@ -76,6 +77,7 @@ BANNER_SIDE = 96  # the jacket fits a square this big, beside the title
 HUD_FRAME = 6
 SCORE_DIGITS = 7
 STRETCH_CACHE = 3  # stretched copies of the song kept, most recent first out
+NUDGE_MS, NUDGE_BIG_MS = 5, 25  # - and = move a song's music; with Shift
 PADS_DONE_S = 2.0  # the last strokes of a song must not dismiss its results
 CUE_FADE_S = 0.3  # the sticking on a cue card fades out in this long
 MAP_BIN = 6  # height of one song-map row, including its 2 px gap
@@ -90,6 +92,8 @@ PRACTICE_KEYS = frozenset(
         pygame.K_3,
         pygame.K_w,
         pygame.K_t,
+        pygame.K_MINUS,
+        pygame.K_EQUALS,
     )
 )
 GRADE_COLORS = {"S": ui.JUDGE_COLORS[Judgement.PERFECT], "A": ui.OK, "B": ui.ACCENT,
@@ -124,6 +128,8 @@ class PlayScreen(Screen):
         replay: Replay | None = None,
         watch: bool = False,
         past: history.History | None = None,
+        song_offset_ms: int = 0,
+        save_song_offset: Callable[[int], None] | None = None,
     ) -> None:
         """`audio` plays the click and `music` (decoded PCM, see
         `audio.load_music`); without it the game runs silent on the CPU clock.
@@ -155,15 +161,17 @@ class PlayScreen(Screen):
         self._kit_sounds = kit
         self.export_panel: ExportPanel | None = None  # the results screen's Make video
         self.offset_saved = False  # the results screen changed audio.offset_ms
+        self.song_offset_ms = 0  # this song's own correction to where its music sits
+        self._save_song_offset = save_song_offset
+        self._nudged = False  # the music moved during this run
         self._offset_before: float | None = None  # in seconds, while that can be undone
         self._offset_note = ""
         self._keys_beside_kit = False  # keys and pads lag differently: offer no fix
         # The stage is cleared when the song is over, not at its last note.
-        self.finish_time = self.end_time
+        self._music_s = 0.0
         if music is not None:
             rate = audio.sample_rate if audio is not None else config.sample_rate
-            start = chart.audio.offset_ms / 1000 if chart.audio else 0.0
-            self.finish_time = max(self.end_time, start + audible_seconds(music, rate))
+            self._music_s = audible_seconds(music, rate)
         beats = beat_grid(chart.resolution, chart.time_signatures, chart.end_tick)
         self.grid = [(tempo_map.tick_to_seconds(b.tick), b.beat == 0) for b in beats]
         self.bar_times = [t for t, is_bar in self.grid if is_bar]
@@ -181,6 +189,8 @@ class PlayScreen(Screen):
         self.music = music
         self.has_music = music is not None
         self._clicks = clicks
+        self.finish_time = self._finish_time()
+        self._shift_music(song_offset_ms)
         self.practice = Practice(self.bar_times, self.end_time, speed)
         self.notice = ""  # a line shown under the practice status, e.g. after a speed-up
         if trainer:
@@ -345,6 +355,44 @@ class PlayScreen(Screen):
         k = side / max(w, h)
         return pygame.transform.smoothscale(src, (max(1, round(w * k)), max(1, round(h * k))))
 
+    def _finish_time(self) -> float:
+        if self.music is None:
+            return self.end_time
+        start = self.chart.audio.offset_ms / 1000 if self.chart.audio else 0.0
+        return max(self.end_time, start + self._music_s)
+
+    def _shift_music(self, ms: int) -> None:
+        """Play this song's music (and video) `ms` later than its chart says, in
+        place of the correction in force."""
+        audio = self.chart.audio
+        if self.music is None or audio is None:
+            return
+        change = ms - self.song_offset_ms
+        video = self.chart.video
+        if video is not None:
+            video = replace(video, offset_ms=video.offset_ms + change)
+            self.video_offset = video.offset_ms / 1000
+        self.chart = replace(
+            self.chart, audio=replace(audio, offset_ms=audio.offset_ms + change), video=video
+        )
+        self.song_offset_ms = ms
+        self.finish_time = self._finish_time()
+
+    def nudge_music(self, ms: int) -> None:
+        """Move the music by `ms` while the song is up, and remember it."""
+        if self.finished:
+            return
+        if self.music is None or self.chart.audio is None:
+            self.notice = "This chart has no music to move"
+            return
+        self._shift_music(max(-LIMIT_MS, min(LIMIT_MS, self.song_offset_ms + ms)))
+        self._nudged = True
+        if self.audio is not None:
+            self.audio.swap(self._program())
+        if self._save_song_offset is not None:
+            self._save_song_offset(self.song_offset_ms)
+        self.notice = f"Music {self.song_offset_ms:+d} ms"
+
     def _music_at(self, speed: float):
         """The backing song stretched to `speed`, kept for next time. Slow: seconds."""
         if self.music is None or speed == 1.0:
@@ -356,6 +404,11 @@ class PlayScreen(Screen):
         return self._stretched[speed]
 
     def _load_audio(self) -> None:
+        assert self.audio is not None
+        speed = self.practice.speed
+        self.audio.load(self._program(), self.lead_in / speed, speed)
+
+    def _program(self) -> np.ndarray:
         """Mix the click and the backing song into the engine's one buffer, at the
         current practice speed. With a backing song the click is only the
         count-in: over music it is noise."""
@@ -380,7 +433,7 @@ class PlayScreen(Screen):
             self.config.music_volume / 100,
             self.config.click_volume / 100,
         )
-        audio.load(self._add_auto(program), self.lead_in / speed, speed)
+        return self._add_auto(program)
 
     def _add_auto(self, program: np.ndarray) -> np.ndarray:
         """Mix the auto-played drums into the program, where they are exact to
@@ -532,6 +585,7 @@ class PlayScreen(Screen):
         self._watch_i = 0
         self._offset_before, self._offset_note = None, ""
         self._keys_beside_kit = False
+        self._nudged = False
         if self.replay is not None and not self.watching:
             self.ghost = Ghost(self.replay, self.notes, self.config.windows)
         self.used_practice = self.used_practice or self.watching  # no record for watching
@@ -670,6 +724,9 @@ class PlayScreen(Screen):
             self.notice = "Stops if you miss a note" if p.wait else ""
             if not p.wait and self.holding is not None and not self._hold_menu:
                 self._go_on()
+        elif key in (pygame.K_MINUS, pygame.K_EQUALS):
+            step = NUDGE_BIG_MS if pygame.key.get_mods() & pygame.KMOD_SHIFT else NUDGE_MS
+            self.nudge_music(step if key == pygame.K_EQUALS else -step)
         elif key == pygame.K_w:
             self._practise_weak_spot()
         elif key == pygame.K_a:
@@ -1340,6 +1397,9 @@ class PlayScreen(Screen):
             count = len(self.auto)
             played = f"auto-play: {count} drum{'s' if count > 1 else ''}"
             practice = f"{played}, {practice}" if practice else played
+        if self.song_offset_ms:
+            moved = f"Music {self.song_offset_ms:+d} ms"
+            practice = f"{practice}, {moved}" if practice else moved
         if practice:
             box = pygame.Rect(r.left, y, r.w, px(72 if self.notice else 44))
             inner = art.panel(self.screen, box, self.text.scale, HUD_FRAME, accent=art.GREEN)
@@ -1573,7 +1633,7 @@ class PlayScreen(Screen):
         lines = (
             "Enter resume    Backspace restart    Esc quit",
             "[ ] speed    1 2 loop start and end    3 clear loop    T speed trainer    H wait mode"
-            "    A auto-play" + ("    W weak spot" if self._weak else ""),
+            "    A auto-play    - = music timing" + ("    W weak spot" if self._weak else ""),
         )
         width = self._overlay_w() - px(60)
         count = sum(len(chrome.hint_lines(text, line, width)) for line in lines)
@@ -1630,7 +1690,7 @@ class PlayScreen(Screen):
     def offset_shift(self) -> int | None:
         """The change to `audio.offset_ms` this run argues for, or None."""
         straight = self.finished and not (self.used_practice or self.watching)
-        if not straight or self._keys_beside_kit or self._offset_before is not None:
+        if not straight or self._nudged or self._keys_beside_kit or self._offset_before is not None:
             return None
         return suggest_shift([d for d in self.judge.deltas if d is not None])
 

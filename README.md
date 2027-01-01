@@ -399,6 +399,12 @@ take effect once you stop pressing for under a second. The notes still judge in
 song time, so the hit windows are the same size in the music but last longer in
 real time. A chart with no backing track slows down instantly.
 
+### Music slightly off on one song
+
+`-` moves a song's music (and video) 5 ms earlier and `=` 5 ms later, with Shift
+25 ms, while you play or pause. The game remembers it for that song and leaves
+the chart file alone; your own calibration (`audio.offset_ms`) is not touched.
+
 ### Practise your weak spots
 
 The results screen picks the stretches you have missed most over your last 20

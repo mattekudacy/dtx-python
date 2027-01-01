@@ -200,6 +200,11 @@ class AudioEngine:
             self._playing = False
             self._observations.clear()
 
+    def swap(self, program: np.ndarray) -> None:
+        """Replace the program without moving in it or stopping."""
+        with self._lock:
+            self._program = program
+
     def play(self, start_frame: int = 0) -> None:
         """Start from `start_frame` of the program (the beginning by default)."""
         with self._lock:
