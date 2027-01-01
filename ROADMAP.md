@@ -120,7 +120,7 @@ warm-ups into Training), M4 and M5 filled in as their parts exist, M6, M8.
 - [ ] **H5** Kit presets beyond the TD-17, with settings kept per device (**kit**)
 - [x] **H6** Progress over time: practice minutes, and how each song has improved
 - [x] **H7** Favourite songs
-- [ ] **H8** Warn before a tempo change, with the next BPM and a countdown
+- [x] **H8** Warn before a tempo change, with the next BPM and a countdown
 - [x] **H9** Tell the player when a new version is out
 - [ ] **H10** Show rim shots and cross-sticks on the notes (**kit**)
 
