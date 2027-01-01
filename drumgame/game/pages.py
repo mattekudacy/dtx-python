@@ -142,6 +142,13 @@ PAGES: dict[str, Page] = {
                 action="warmups",
                 color="gold",
             ),
+            Item(
+                "Progress",
+                "How long you have practised, day by day, and how your accuracy has moved "
+                "on each song.",
+                action="progress",
+                color="purple",
+            ),
         ),
     ),
     "setup": Page(

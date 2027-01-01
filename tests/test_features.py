@@ -41,3 +41,12 @@ def test_the_menu_comes_straight_up_when_the_title_is_off(monkeypatch):
 
     monkeypatch.setenv("DRUMGAME_TITLE_SCREEN", "0")
     assert show_title(None, None)
+
+
+def test_a_switched_off_feature_leaves_the_menu(monkeypatch):
+    from drumgame.game.pages import PAGES
+    from drumgame.main import switched_on
+
+    assert switched_on(PAGES["training"]) == PAGES["training"]
+    monkeypatch.setenv("DRUMGAME_PROGRESS", "0")
+    assert "progress" not in [i.action for i in switched_on(PAGES["training"]).items]

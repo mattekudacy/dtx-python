@@ -10,6 +10,7 @@ from pathlib import Path
 
 SHIPPED = {
     "title_screen": True,  # the count-in and logo before the main menu
+    "progress": True,  # Training > Progress
 }
 
 ROOT = Path(__file__).resolve().parent.parent

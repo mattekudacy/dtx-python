@@ -532,6 +532,15 @@ most in your latest songs, changing from day to day. Change anything, then `Ente
 When the set is over and you stop, it goes on to loop the weak bars of the last song
 you played.
 
+## Progress
+
+**Training > Progress** shows the time you spent playing today, in the last seven
+days and in all, with a bar for each of the last 14 days. Beside it is each song:
+how often you played it, and the accuracy of your whole runs at full speed, as a
+line and as the change since the first. Time is counted from the first hit of a
+run to its last. Song runs from before this screen existed are counted; warm-ups
+and drills are counted from now on.
+
 ## Menus from the kit
 
 With a kit connected, the menus work from the pads. A hit is ignored for a moment
