@@ -31,6 +31,7 @@ RESERVED_KEYS = frozenset(
         "3",
         "w",
         "a",
+        "m",
     )
 )
 

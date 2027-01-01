@@ -10,6 +10,7 @@ from pathlib import Path
 
 SHIPPED = {
     "title_screen": True,  # the count-in and logo before the main menu
+    "practice_modes": True,  # M in a song: build up, fills, changes, watch then play
     "progress": True,  # Training > Progress
     "stage_failure": True,  # the setting that ends a song when the gauge empties
     "tempo_warning": True,  # a card on the lanes before the tempo changes

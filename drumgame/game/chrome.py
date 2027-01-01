@@ -20,6 +20,7 @@ KEY_NAMES = (
     "Enter",
     "Space",
     "[ ]",
+    "- =",
     "1 2",
     "PgUp PgDn",
     "Ctrl+S",
@@ -34,7 +35,7 @@ KEY_NAMES = (
     "F3",
     "Del",
 )
-SINGLE_KEYS = frozenset("RWTHV3GSLCOA-=")
+SINGLE_KEYS = frozenset("RWTHV3GSLCOAM-=")
 
 
 def split_hint(segment: str) -> tuple[str, str]:

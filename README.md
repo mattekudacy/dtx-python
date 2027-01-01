@@ -413,6 +413,24 @@ take effect once you stop pressing for under a second. The notes still judge in
 song time, so the hit windows are the same size in the music but last longer in
 real time. A chart with no backing track slows down instantly.
 
+### Practice modes
+
+`M` in a song steps through four ways of moving the loop for you, then back to
+none. It works from the pause screen too. A pass is clean when every note is hit
+and nothing extra.
+
+| Mode | What loops |
+|---|---|
+| Build up | one bar, and a bar more after each clean pass |
+| Fills | each fill with the bar before it, moving on when it is clean |
+| Section changes | the last bar of one part and the first of the next |
+| Watch then play | two bars the game plays, then the same two for you |
+
+Mark a loop with `1` and `2` first to keep the modes inside it. A chart that
+names its sections uses those; otherwise fills and changes are found from the
+notes, so they are a good guess rather than a promise, and a mode with nothing
+to work on is left out.
+
 ### Music slightly off on one song
 
 `-` moves a song's music (and video) 5 ms earlier and `=` 5 ms later, with Shift
