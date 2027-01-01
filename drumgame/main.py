@@ -448,6 +448,7 @@ class Session:
             offsets.get(path) if path else 0,
             partial(offsets.set, path) if path else None,
             progress.log_played if scores is None else None,
+            scores is not None,
         )  # fmt: skip
         if weak:
             screen.set_weak_spots(weak)

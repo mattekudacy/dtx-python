@@ -381,6 +381,14 @@ For the last bar before a song speeds up or slows down, a card at the top of the
 lanes says which, counts the beats down and shows the new BPM. Changes under
 3 BPM, and ones that last under a second, are not announced.
 
+## Stage failure
+
+Off unless you turn it on in **Settings > Stage failure**. With it on, a song
+stops with STAGE FAILED when the gauge along the foot of the lanes empties (about
+nine misses in a row from the start). `Enter` or the snare tries again, `Esc` or
+the left crash leaves. A failed run sets no record. Practice modes, replays and
+warm-ups never fail.
+
 ## Practice mode
 
 Slow a song down and loop the hard part. Both work while you play:

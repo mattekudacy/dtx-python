@@ -7,6 +7,7 @@ import time
 
 import pygame
 
+from drumgame import features
 from drumgame.config import Config
 from drumgame.game import art, chrome, pads, theme, ui, video
 from drumgame.game.screens.base import Screen
@@ -19,7 +20,7 @@ ROW_GAP = 6
 ROW_W = 720
 SLIDE = 18  # how far the chosen row moves in
 ROWS = (
-    "offset", "visual", "scroll", "layout", "motion", "video", "bright", "diag",
+    "offset", "visual", "scroll", "layout", "motion", "fail", "video", "bright", "diag",
     "music", "click", "hits", "hitmode", "kit", "menu", "updates", "keys",
 )  # fmt: skip
 VOLUME_ROWS = {
@@ -31,6 +32,7 @@ VOLUME_ROWS = {
 LABELS = {
     "offset": "Audio offset",
     "visual": "Visual offset",
+    "fail": "Stage failure",
     "scroll": "Scroll speed",
     "layout": "Lane layout",
     "motion": "Reduce motion",
@@ -51,6 +53,8 @@ HELP = {
     "earlier to match. Calibrate measures it. Hold Shift for steps of 10.",
     "visual": "For a screen that lags behind the sound. Positive draws the notes earlier; "
     "judging is not affected. Calibrate can measure it. Hold Shift for steps of 10.",
+    "fail": "On: a song ends when the gauge along the foot of the lanes empties, and "
+    "sets no record. Never in practice modes, replays or warm-ups.",
     "scroll": "Seconds a note takes to fall to the hit line. Lower is faster. "
     "Hold Shift for bigger steps.",
     "layout": "Full shows all ten lanes. Compact folds them into six.",
@@ -82,6 +86,7 @@ class SettingsScreen(Screen):
     def __init__(self, screen: pygame.Surface, config: Config) -> None:
         self.original = Settings.from_config(config)
         self.values = self.original.copy()
+        self.rows = tuple(r for r in ROWS if r != "fail" or features.enabled("stage_failure"))
         self.row = 0
         self.keys_open = False  # editing the key map
         self.lane = 0
@@ -105,7 +110,7 @@ class SettingsScreen(Screen):
         return self.values.changes(self.original)
 
     def adjust(self, direction: int, big: bool = False) -> None:
-        name = ROWS[self.row]
+        name = self.rows[self.row]
         self.sounds.move()
         if name == "offset":
             self.values.step_offset(direction, big)
@@ -115,6 +120,8 @@ class SettingsScreen(Screen):
             self.values.step_scroll(direction, big)
         elif name == "layout":
             self.values.step_layout(direction)
+        elif name == "fail":
+            self.values.toggle_failure()
         elif name == "motion":
             self.values.toggle_motion()
         elif name == "diag":
@@ -178,7 +185,7 @@ class SettingsScreen(Screen):
         if self.keys_open:
             self.lane = (self.lane + delta) % len(LANES)
         else:
-            self.row = (self.row + delta) % len(ROWS)
+            self.row = (self.row + delta) % len(self.rows)
         self.sounds.move()
 
     def _hover(self, event: pygame.event.Event) -> None:
@@ -219,10 +226,10 @@ class SettingsScreen(Screen):
             if i != self.row:
                 self.row = i
                 self.sounds.move()
-            elif ROWS[i] == "keys":
+            elif self.rows[i] == "keys":
                 self.keys_open = True
                 self.sounds.select()
-            elif ROWS[i] in ("motion", "diag", "updates"):
+            elif self.rows[i] in ("motion", "diag", "updates"):
                 self.adjust(1)
         return False
 
@@ -250,10 +257,10 @@ class SettingsScreen(Screen):
                             running = False
                             self.sounds.back()
                         elif key == pygame.K_UP:
-                            self.row = (self.row - 1) % len(ROWS)
+                            self.row = (self.row - 1) % len(self.rows)
                             self.sounds.move()
                         elif key == pygame.K_DOWN:
-                            self.row = (self.row + 1) % len(ROWS)
+                            self.row = (self.row + 1) % len(self.rows)
                             self.sounds.move()
                         elif key in (pygame.K_LEFT, pygame.K_RIGHT):
                             self.adjust(
@@ -261,7 +268,7 @@ class SettingsScreen(Screen):
                                 bool(event.mod & pygame.KMOD_SHIFT),
                             )
                         elif key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
-                            if ROWS[self.row] == "keys":
+                            if self.rows[self.row] == "keys":
                                 self.keys_open = True
                                 self.sounds.select()
                             else:
@@ -295,6 +302,7 @@ class SettingsScreen(Screen):
             "visual": f"{v.visual_offset_ms:+d} ms",
             "scroll": f"{v.scroll_seconds:.1f} s",
             "layout": v.layout.title(),
+            "fail": "On" if v.stage_failure else "Off",
             "motion": "On" if v.reduce_motion else "Off",
             "diag": "On" if v.diagnostics else "Off",
             "updates": "On" if v.check_updates else "Off",
@@ -337,12 +345,12 @@ class SettingsScreen(Screen):
             help_h = 0 if side else px(84)
             rows = pygame.Rect(content.left, content.top, list_w, content.height - help_h)
             self._draw_rows(rows, now)
-            words = HELP[ROWS[self.row]]
-            if ROWS[self.row] in ("video", "bright") and video.ffmpeg_path() is None:
+            words = HELP[self.rows[self.row]]
+            if self.rows[self.row] in ("video", "bright") and video.ffmpeg_path() is None:
                 words = "FFmpeg was not found, so videos cannot play. Install it to use this."
             if side:
                 room = pygame.Rect(content.right - side, content.top, side, content.height)
-                chrome.help_panel(screen, text, room, LABELS[ROWS[self.row]].upper(), words)
+                chrome.help_panel(screen, text, room, LABELS[self.rows[self.row]].upper(), words)
             else:
                 y = rows.bottom + px(8)
                 art.plate(screen, pygame.Rect(content.left, y - px(4), list_w, px(84)), text.scale)
@@ -352,12 +360,12 @@ class SettingsScreen(Screen):
 
     def _draw_rows(self, area: pygame.Rect, now: float) -> None:
         screen, text, px = self.screen, self.text, self.px
-        # Fifteen rows have to fit: shrink them (and their text) on a short window.
-        step = min(px(ROW_H + ROW_GAP), area.height // len(ROWS))
+        # All the rows have to fit: shrink them (and their text) on a short window.
+        step = min(px(ROW_H + ROW_GAP), area.height // len(self.rows))
         row_h = max(px(26), step - px(6))
         size = ui.BODY if row_h >= px(40) else ui.CAPTION + 2
         y = area.top
-        for i, name in enumerate(ROWS):
+        for i, name in enumerate(self.rows):
             chosen = i == self.row
             rect = pygame.Rect(area.left + (px(SLIDE) if chosen else 0), y, area.width - px(SLIDE),
                                row_h)  # fmt: skip
@@ -367,7 +375,7 @@ class SettingsScreen(Screen):
             text.draw(screen, LABELS[name].upper(), size, (x, rect.centery), color, "midleft",
                       display=True)  # fmt: skip
             value = self.value_text(name)
-            arrows = name not in ("motion", "diag", "updates", "keys")
+            arrows = name not in ("motion", "fail", "diag", "updates", "keys")
             vx = rect.right - px(22)
             shown = text.draw(
                 screen,

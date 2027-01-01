@@ -105,7 +105,7 @@ warm-ups into Training), M4 and M5 filled in as their parts exist, M6, M8.
 - [x] **G4** Auto-play for chosen pads, to learn one limb at a time
 - [ ] **G5** Play the rest of a chart's own samples: short effect sounds and later backing chips (the backing track, long extra tracks and drum sounds on a hit already play)
 - [ ] **G6** More judgement levels than Perfect and Good
-- [ ] **G7** Optional stage failure when the gauge empties
+- [x] **G7** Optional stage failure when the gauge empties
 - [ ] **G8** Hidden, sudden and random note options
 - [ ] **G9** Skill points across all songs
 - [ ] **G10** Skins

@@ -523,3 +523,66 @@ def draw_stage_clear(
         side = max(8, round(px(d) * pulse * k))
         spark = art.icon_surface("sparkle", side, side, art.WHITE)
         screen.blit(spark, spark.get_rect(center=(round(x * w), cy + px(dy))))
+
+
+FAIL_IN_S = 0.5  # how long the STAGE FAILED words take to drop in
+FAIL_RED = (150, 12, 40)
+FAIL_FILL: ui.Stops = ((0.0, (255, 190, 190)), (0.35, (255, 96, 96)), (0.62, (236, 40, 56)),
+                       (0.64, (196, 16, 44)), (1.0, (150, 8, 40)))  # fmt: skip
+
+
+def draw_stage_failed(
+    screen: pygame.Surface,
+    text: ui.Text,
+    title: str,
+    reached: float,
+    t: float,
+    hints: str,
+    still: bool = False,
+) -> None:
+    """STAGE FAILED over the stopped song: the stage goes dark red, the words drop
+    in and shake it, and a bar shows how far through the song (`reached`, 0..1)
+    you got. `t` is seconds since it failed; with `still` nothing moves."""
+    px = text.px
+    w, h = screen.get_size()
+    k = 1.0 if still else min(1.0, t / FAIL_IN_S)
+    veil = pygame.Surface((w, h))
+    veil.fill((44, 0, 18))
+    veil.set_alpha(round(205 * k))
+    screen.blit(veil, (0, 0))
+
+    landed = t - FAIL_IN_S
+    shake = 0
+    if not still and 0 <= landed < 0.45:
+        shake = round(px(16) * (1 - landed / 0.45) * math.sin(landed * 60))
+    cy, lean = h // 2 - px(40) + shake, px(70)
+    for height, color in ((px(250), art.INK), (px(214), FAIL_RED), (px(184), (24, 6, 40))):
+        pygame.draw.polygon(
+            screen,
+            color,
+            [(0, cy - height // 2 - lean // 2), (w, cy - height // 2 + lean // 2),
+             (w, cy + height // 2 + lean // 2), (0, cy + height // 2 - lean // 2)],
+        )  # fmt: skip
+
+    size = ui.GRADE + 30
+    while size > ui.VALUE and text.width("STAGE FAILED", size, True) > w - px(160):
+        size -= 6
+    drop = 0 if still else round((1 - k * k) * (cy + px(200)))
+    ui.fancy(text, screen, "STAGE FAILED", size, (w // 2, cy - drop), FAIL_FILL, "center")
+    if not still and t < FAIL_IN_S + 0.2:
+        return
+
+    card = pygame.Rect(0, 0, min(px(640), w - px(60)), px(112))
+    card.midtop = (w // 2, cy + px(170))
+    art.plate(screen, card, text.scale, edge=FAIL_RED)
+    room = card.width - px(48)
+    text.draw(screen, text.fit(title, ui.BODY + 2, room, True), ui.BODY + 2,
+              (card.centerx, card.top + px(26)), ui.TEXT, "center", display=True)  # fmt: skip
+    bar = pygame.Rect(card.left + px(24), card.top + px(50), room, px(16))
+    pygame.draw.rect(screen, ui.TRACK, bar)
+    done = round(bar.w * max(0.0, min(1.0, reached)))
+    pygame.draw.rect(screen, art.ORANGE, (bar.left, bar.top, done, bar.h))
+    text.draw(screen, f"You reached {reached * 100:.0f}% of the song", ui.CAPTION,
+              (card.centerx, card.top + px(90)), ui.TEXT_DIM, "center")  # fmt: skip
+    chrome.key_hints_block(screen, text, hints, (w // 2, card.bottom + px(36)), card.width,
+                           px(36), "center", ui.TEXT, always=True)  # fmt: skip
