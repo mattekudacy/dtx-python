@@ -53,6 +53,7 @@ class Settings:
     video_brightness: int = 55
     visual_offset_ms: int = 0
     check_updates: bool = True
+    stage_failure: bool = False
 
     @classmethod
     def from_config(cls, config: Config) -> Settings:
@@ -73,6 +74,7 @@ class Settings:
             config.video_brightness,
             round(config.visual_offset_s * 1000),
             config.check_updates,
+            config.stage_failure,
         )
 
     def copy(self) -> Settings:
@@ -93,6 +95,7 @@ class Settings:
             self.video_brightness,
             self.visual_offset_ms,
             self.check_updates,
+            self.stage_failure,
         )
 
     def step_offset(self, direction: int, big: bool = False) -> None:
@@ -145,6 +148,9 @@ class Settings:
 
     def toggle_updates(self) -> None:
         self.check_updates = not self.check_updates
+
+    def toggle_failure(self) -> None:
+        self.stage_failure = not self.stage_failure
 
     def keys_for(self, lane: str) -> list[str]:
         return sorted(k for k, v in self.keyboard.items() if v == lane)
@@ -199,6 +205,8 @@ class Settings:
             out["video"] = video
         if self.check_updates != original.check_updates:
             out["updates"] = {"check": self.check_updates}
+        if self.stage_failure != original.stage_failure:
+            out["game"] = {"stage_failure": self.stage_failure}
         if self.keyboard != original.keyboard:
             out["input"] = {"keyboard": dict(self.keyboard)}
         return out

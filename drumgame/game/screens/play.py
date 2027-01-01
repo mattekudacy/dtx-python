@@ -31,6 +31,7 @@ from drumgame.game.audio import AudioEngine, build_program
 from drumgame.game.calibration import suggest_shift
 from drumgame.game.clock import SongClock
 from drumgame.game.diagnostics import Diagnostics
+from drumgame.game.failed import FailedScene
 from drumgame.game.highway import Highway
 from drumgame.game.judge import Judge, Judgement, Stats, grade
 from drumgame.game.kit import Kit
@@ -133,6 +134,7 @@ class PlayScreen(Screen):
         song_offset_ms: int = 0,
         save_song_offset: Callable[[int], None] | None = None,
         log_time: Callable[[float], None] | None = None,
+        can_fail: bool = False,
     ) -> None:
         """`audio` plays the click and `music` (decoded PCM, see
         `audio.load_music`); without it the game runs silent on the CPU clock.
@@ -229,6 +231,11 @@ class PlayScreen(Screen):
         self.replay = replay
         self.watching = watch and replay is not None
         self.past = past
+        # an empty gauge ends the song, if the player has asked for that
+        self.can_fail = can_fail and config.stage_failure and features.enabled("stage_failure")
+        self.failed = False
+        self._failed_wall = 0.0
+        self._failed_scene: FailedScene | None = None
         self._log_time = log_time  # for a run with no history: how long was played
         self._kept = False  # this pass is in the history already
         self.picking: set[str] | None = None  # the auto-play card's choice, while it is up
@@ -258,6 +265,7 @@ class PlayScreen(Screen):
 
     def arrange(self) -> None:
         """Lay everything out for the current surface."""
+        self._failed_scene = None
         w, h = self.screen.get_size()
         px = self.px
 
@@ -389,7 +397,7 @@ class PlayScreen(Screen):
 
     def nudge_music(self, ms: int) -> None:
         """Move the music by `ms` while the song is up, and remember it."""
-        if self.finished:
+        if self.finished or self.failed:
             return
         if self.music is None or self.chart.audio is None:
             self.notice = "This chart has no music to move"
@@ -608,12 +616,19 @@ class PlayScreen(Screen):
         self.holding, self._hold_menu = None, False
         self._stop_count()
         self.finished = False
+        self.failed = False
+        if self.can_fail:  # made now: at the failure it would stall the picture
+            if self._failed_scene is None:
+                self._failed_scene = self._make_failed_scene()
+            self._failed_scene.reset()
         self._finish_wall = None
         self._report = None
         self._results_still.clear()
         if self.audio is not None:
             voices.shared(voices.STAGE_CLEAR).start_loading(self.audio.sample_rate)
             voices.results_music().start_loading(self.audio.sample_rate)
+            if self.can_fail:
+                voices.shared(voices.STAGE_FAILED).start_loading(self.audio.sample_rate)
             if self._results_playing:  # a retry: the song goes back in the engine
                 self.audio.stop()
                 self._load_audio()
@@ -634,7 +649,8 @@ class PlayScreen(Screen):
     @property
     def paused(self) -> bool:
         """Paused by the player (or for a stretch), not just waiting for a note."""
-        return self.clock.paused and (self.holding is None or self._hold_menu)
+        stopped = self.clock.paused and not self.failed
+        return stopped and (self.holding is None or self._hold_menu)
 
     # -- practice: wait mode -------------------------------------------------
 
@@ -719,7 +735,7 @@ class PlayScreen(Screen):
 
     def _practice_key(self, key: int) -> bool:
         """[ and ] change the speed, 1 and 2 mark a loop, 3 clears it, W loops a weak spot."""
-        if key not in PRACTICE_KEYS or self.watching:
+        if key not in PRACTICE_KEYS or self.watching or self.failed:
             return False
         if self._prep is not None:
             return True  # busy; the keys are ours, but ignored
@@ -856,6 +872,22 @@ class PlayScreen(Screen):
             # ducking: skipped to the score, the voice still sits above the music
             self.audio.play_pcm(voice.pcm, self.config.music_volume / 100, duck=True)
 
+    def _check_failure(self, wall: float) -> None:
+        """Stop the song if the gauge has emptied on an ordinary run."""
+        if not self.can_fail or self.failed or self.finished:
+            return
+        if self.watching or self.practising or self.judge.gauge.value > 0:
+            return
+        self.failed, self._failed_wall = True, wall
+        self.clock.pause()
+        self._stop_count()
+        if self.audio is not None:
+            self.audio.stop()
+            voice = voices.shared(voices.STAGE_FAILED)
+            if voice.pcm is not None and len(voice.pcm):
+                self.audio.play_pcm(voice.pcm, self.config.music_volume / 100)
+        self._keep_run()
+
     def _results_audio(self, wall: float) -> None:
         """Start the results music when the score screen appears, and loop it."""
         if self.audio is None or not self.finished or self._clearing(wall):
@@ -902,7 +934,7 @@ class PlayScreen(Screen):
         return True
 
     def toggle_pause(self) -> None:
-        if self.finished:
+        if self.finished or self.failed:
             return
         if self.holding is not None:  # the song is stopped already
             self._hold_menu = not self._hold_menu
@@ -968,9 +1000,15 @@ class PlayScreen(Screen):
                     and not self._clearing(time.perf_counter())
                 ):
                     self.toggle_offset_fix()
+                elif (
+                    self.failed
+                    and event.type == pygame.KEYDOWN
+                    and event.key in (pygame.K_RETURN, pygame.K_BACKSPACE)
+                ):
+                    self.start()
                 elif event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
                     # Esc never throws a run away in one press: it pauses first.
-                    if self.finished or self.paused:
+                    if self.finished or self.failed or self.paused:
                         running = False
                     else:
                         self.toggle_pause()
@@ -980,7 +1018,7 @@ class PlayScreen(Screen):
                     self.start()
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 3:
                     # right click: pause or resume; on the results screen, leave
-                    if self.finished:
+                    if self.finished or self.failed:
                         running = False
                     elif self._prep is None:
                         self.toggle_pause()
@@ -1004,10 +1042,11 @@ class PlayScreen(Screen):
             self.used_practice = self.used_practice or self.practising
             self._play_replay(now, wall)
             self._play_auto(now, wall)
-            if not self.finished and self._prep is None:
+            if not (self.finished or self.failed) and self._prep is None:
                 for res in self.judge.update(now):
                     self.highway.register(res.lane, res.judgement, wall)
-                if now >= self.finish_time:
+                self._check_failure(wall)
+                if now >= self.finish_time and not self.failed:
                     self.finished = True
                     self._finish_wall = wall
                     self._say_stage_clear()
@@ -1033,7 +1072,8 @@ class PlayScreen(Screen):
 
     def _watch_pads(self, wall: float) -> None:
         """Note when the pause card or the results came up, for `_pad_menu`."""
-        state = "done" if self.finished else "paused" if self.paused else ""
+        over = self.finished or self.failed
+        state = "done" if over else "paused" if self.paused else ""
         if state != self._pad_state:
             wait = PADS_DONE_S if state == "done" else pads.GUARD_S
             self._pad_state, self._pads_from = state, wall + wait
@@ -1075,7 +1115,7 @@ class PlayScreen(Screen):
             if lane in self.auto:
                 self.highway.register(lane, Judgement.STRAY, wall)  # the game's: no penalty
                 continue
-            if self.paused or self.finished:
+            if self.paused or self.finished or self.failed:
                 self.highway.register(lane, Judgement.STRAY, wall)  # pads still light up
                 continue
             if self._count_from is not None:
@@ -1133,6 +1173,9 @@ class PlayScreen(Screen):
             if self.diagnostics.visible:
                 self._draw_diagnostics()
             return
+        if self.failed and self._failed_scene and self._failed_scene.backdrop:
+            self._draw_failed(now, wall)  # over the picture it kept
+            return
         # What is on screen runs ahead of the judging by the visual offset, to
         # make up for a display that lags.
         # A stopped picture has no lag to make up: the awaited note sits on the line.
@@ -1146,9 +1189,10 @@ class PlayScreen(Screen):
             self.backdrop.draw(screen, 0.0)  # still while playing: the notes are what moves
         hw.see_through = behind
         # The combo number would sit right under the pause and results overlays.
-        combo = 0 if self.finished or self.paused else self.judge.stats.combo
-        cue = None if self.finished or self.paused else self.cue_at(seen)
-        tempo = None if self.finished or self.paused or cue else self.tempo_ahead(seen)
+        over = self.finished or self.failed
+        combo = 0 if over or self.paused else self.judge.stats.combo
+        cue = None if over or self.paused else self.cue_at(seen)
+        tempo = None if over or self.paused or cue else self.tempo_ahead(seen)
         announce = None
         if cue is not None:
             announce = partial(self._draw_cue, *cue, seen)
@@ -1168,6 +1212,8 @@ class PlayScreen(Screen):
                 screen, self.text, self.chart.title, wall - (self._finish_wall or wall),
                 self.config.reduce_motion,
             )  # fmt: skip
+        elif self.failed:
+            self._draw_failed(now, wall)
         elif self.picking is not None:
             self._draw_auto()
         elif self.paused:
@@ -1176,6 +1222,23 @@ class PlayScreen(Screen):
             self._draw_waiting(wall)
         elif seen < 0 and cue is None:
             self._draw_count_in(seen)
+        if self.diagnostics.visible:
+            self._draw_diagnostics()
+
+    def _make_failed_scene(self) -> FailedScene:
+        return FailedScene(self.screen.get_size(), self.text, self.config.reduce_motion)
+
+    def _draw_failed(self, now: float, wall: float) -> None:
+        if self._failed_scene is None:  # the window changed size since the start
+            self._failed_scene = self._make_failed_scene()
+        self._failed_scene.draw(
+            self.screen,
+            wall - self._failed_wall,
+            self.chart.title,
+            now / max(self.finish_time, 1.0),
+            self.judge.stats.max_combo,
+            "Enter retry    Esc quit",
+        )
         if self.diagnostics.visible:
             self._draw_diagnostics()
 
@@ -1431,7 +1494,8 @@ class PlayScreen(Screen):
         foot = self._draw_keys()
         room = foot - px(12) - y
         poster = art.mascot_poster(r.w, min(room, r.w), round(self.text.scale, 3))
-        if poster is not None and room > px(160):
+        # the failed scene has its own, larger, mascot
+        if poster is not None and room > px(160) and not self.failed:
             self.screen.blit(poster, (r.left, y + room - poster.get_height()))
 
     def _draw_keys(self) -> int:

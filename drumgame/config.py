@@ -69,6 +69,7 @@ class Config:
     song_video: str = "background"
     video_brightness: int = 55  # percent; behind the lanes only
     visual_offset_s: float = 0.0  # positive draws earlier; judging is not affected
+    stage_failure: bool = False  # an empty gauge ends the song
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Config:
@@ -145,6 +146,7 @@ class Config:
             video_brightness=brightness,
             visual_offset_s=float(video.get("visual_offset_ms", 0)) / 1000,
             check_updates=bool(d.get("updates", {}).get("check", True)),
+            stage_failure=bool(d.get("game", {}).get("stage_failure", False)),
         )
 
 
@@ -191,6 +193,9 @@ def _apply_saved_settings(data: dict[str, Any], saved: dict[str, Any]) -> None:
     updates = saved.get("updates")
     if isinstance(updates, dict) and isinstance(updates.get("check"), bool):
         data.setdefault("updates", {})["check"] = updates["check"]
+    game = saved.get("game")
+    if isinstance(game, dict) and isinstance(game.get("stage_failure"), bool):
+        data.setdefault("game", {})["stage_failure"] = game["stage_failure"]
     video = saved.get("video")
     if isinstance(video, dict):
         scroll = video.get("scroll_seconds")

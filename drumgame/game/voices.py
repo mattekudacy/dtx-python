@@ -13,6 +13,7 @@ from drumgame.game.audio import load_music
 
 NAME = "drumfreaks.mp3"
 STAGE_CLEAR = "stage_clear.mp3"
+STAGE_FAILED = "stage_failed.mp3"
 RESULTS_TRACK = "ready_for_the_next_run.mp3"  # in assets/music
 TIERS = ("basic", "advanced", "extreme", "master")  # each has a clip, easiest first
 PEAK = 0.9  # of full scale

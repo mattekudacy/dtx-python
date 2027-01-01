@@ -121,3 +121,8 @@ diagnostics = false
 layout = "full"
 # Optional reordering of the layout's lanes, left to right. Empty = default.
 lane_order = []
+
+[game]
+# true = a song ends, STAGE FAILED, when the gauge empties. Never in practice,
+# replays or warm-ups.
+stage_failure = false
