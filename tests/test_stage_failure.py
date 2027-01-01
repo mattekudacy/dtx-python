@@ -108,14 +108,3 @@ def test_the_whole_scene_draws(pg, size, still):
     scene = FailedScene(size, ui.Text(ui.fit_scale(*size, 1.0)), still)
     for t in (0.0, 0.1, 0.4, 0.95, 1.2, 1.9, 2.1, 5.0):
         scene.draw(surface, t, "A Song", 0.42, 12, "Enter retry    Esc quit")
-
-
-def test_it_draws_without_a_mascot(pg, monkeypatch):
-    from drumgame.game import art, ui
-    from drumgame.game.failed import FailedScene
-
-    monkeypatch.setattr(art, "mascot_surface", lambda *a: None)
-    surface = pg.display.set_mode((800, 450))
-    scene = FailedScene((800, 450), ui.Text(1.0))
-    scene.draw(surface, 3.0, "A Song", 1.5, 0, "Enter retry")
-    assert scene.centre == 400

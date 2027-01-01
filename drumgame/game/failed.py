@@ -1,7 +1,7 @@
 """The STAGE FAILED scene, in the order it happens: a flash, the stopped game
 drains of colour and cracks like a burst drumhead, two sticks snap and fly, the
-words slam down a letter at a time, the last one works loose, the mascot sags
-into view and a card counts up how far you got."""
+words slam down a letter at a time, the last one works loose and a card counts
+up how far you got."""
 
 from __future__ import annotations
 
@@ -22,7 +22,6 @@ CRACK_S = 0.35  # the cracks reach the edges
 SLAM_S = 0.16  # one letter, from huge to its place
 WORDS = (("STAGE", 0.35, 0.07), ("FAILED", 0.85, 0.09))  # word, first letter, gap
 LOOSE_AT = 2.0  # the last letter gives way
-MASCOT_AT = 0.9
 CARD_AT = 1.7
 COUNT_S = 1.1  # the card's bar fills
 EMBERS = 70
@@ -42,17 +41,13 @@ class FailedScene:
         self.size, self.text, self.still = size, text, still
         self.backdrop: pygame.Surface | None = None
         self._hung: tuple[float, pygame.Surface] | None = None  # the swinging letter
-        w, h = size
         rng = random.Random(7)  # the same break every time
         self._cracks = [self._crack(rng, i) for i in range(11)]
         self._embers = [(rng.random(), rng.random(), rng.uniform(0.03, 0.11),
                          rng.uniform(2, 5)) for _ in range(EMBERS)]  # fmt: skip
         self._shards = [(rng.uniform(0, math.tau), rng.uniform(0.25, 1.0), rng.uniform(6, 22),
                          rng.uniform(-9, 9)) for _ in range(SHARDS)]  # fmt: skip
-        mascot = art.mascot_surface(round(w * 0.40), round(h * 0.80))
-        self.mascot = None if mascot is None else self._gloomy(mascot)
-        # with a mascot on the left, the words and the card keep to the right
-        self.centre = round(w * (0.64 if self.mascot else 0.5))
+        self.centre = size[0] // 2
         self.letters = self._set_words()
         self._sticks = [self._stick(i) for i in range(4)]
         self._settled = [
@@ -78,12 +73,6 @@ class FailedScene:
             y += math.sin(angle) * reach / 7
             points.append((x, y))
         return points
-
-    @staticmethod
-    def _gloomy(mascot: pygame.Surface) -> pygame.Surface:
-        grey = pygame.transform.grayscale(mascot)
-        grey.fill((170, 130, 185, 255), special_flags=pygame.BLEND_RGBA_MULT)
-        return pygame.transform.rotozoom(grey, 5, 1.0)
 
     def _set_words(self) -> list[tuple[pygame.Surface, float, float, float]]:
         """(letter, centre x, centre y, when it lands) for both words."""
@@ -151,7 +140,6 @@ class FailedScene:
         self._draw_backdrop(screen, t)
         self._draw_cracks(screen, t)
         self._draw_embers(screen, t)
-        self._draw_mascot(screen, t)
         self._draw_sticks(screen, t)
         self._draw_words(screen, t)
         self._draw_card(screen, t, title, reached, combo, hints)
@@ -207,27 +195,6 @@ class FailedScene:
             d = max(2, px(side))
             color = RED if side > 3.5 else (255, 130, 60)
             pygame.draw.rect(screen, color, (x * w + sway, y * h, d, d))
-
-    def _draw_mascot(self, screen: pygame.Surface, t: float) -> None:
-        if self.mascot is None or t < MASCOT_AT:
-            return
-        w, h = self.size
-        px = self.text.px
-        k = ui.ease_out((t - MASCOT_AT) / 0.8)
-        sigh = 0 if self.still else math.sin(t * 1.6) * px(5)
-        rect = self.mascot.get_rect(midbottom=(w * 0.21, h + px(50) + (1 - k) * h + sigh))
-        screen.blit(self.mascot, rect)
-        if k < 1:
-            return
-        for i in range(5):  # lines of gloom over the mascot's head
-            x = rect.centerx - px(60) + i * px(30)
-            y = rect.top + px(10) + (i % 2) * px(14)
-            pygame.draw.line(screen, (120, 130, 255), (x, y), (x, y + px(46)), max(2, px(5)))
-        drop = 0.0 if self.still else (t * 0.7) % 1.0
-        cx, cy = rect.centerx + px(110), rect.top + px(110) + drop * px(60)
-        pygame.draw.circle(screen, (150, 214, 255), (cx, cy), px(13))
-        tip = [(cx - px(12), cy - px(4)), (cx, cy - px(34)), (cx + px(12), cy - px(4))]
-        pygame.draw.polygon(screen, (150, 214, 255), tip)
 
     def _draw_sticks(self, screen: pygame.Surface, t: float) -> None:
         """The two pairs of halves fly from the middle, spinning, and fall."""
