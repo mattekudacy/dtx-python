@@ -92,3 +92,25 @@ def beat_grid(
 
 def chart_tempo_map(chart: Chart) -> TempoMap:
     return TempoMap(chart.resolution, chart.tempos)
+
+
+WARN_BPM = 3.0  # a smaller change than this is not felt
+WARN_HOLD_S = 1.0  # nor is a tempo that is gone again at once (a chart's stop tricks)
+
+
+def tempo_warnings(
+    times: Sequence[float], bpms: Sequence[float]
+) -> list[tuple[float, float, float]]:
+    """The tempo changes worth announcing, as (song time, old BPM, new BPM).
+    `times` and `bpms` are the chart's tempos in order. A slow ramp is announced
+    each time it has moved `WARN_BPM` from the last tempo announced."""
+    out: list[tuple[float, float, float]] = []
+    if not bpms:
+        return out
+    known = bpms[0]
+    for i in range(1, len(bpms)):
+        held = i + 1 == len(bpms) or times[i + 1] - times[i] >= WARN_HOLD_S
+        if held and abs(bpms[i] - known) >= WARN_BPM:
+            out.append((times[i], known, bpms[i]))
+            known = bpms[i]
+    return out

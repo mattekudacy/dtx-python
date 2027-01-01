@@ -14,16 +14,17 @@ from bisect import bisect_left, bisect_right
 from collections import deque
 from collections.abc import Callable
 from dataclasses import replace
+from functools import partial
 from math import ceil
 from pathlib import Path
 
 import numpy as np
 import pygame
 
-from drumgame import history, saved
+from drumgame import features, history, saved
 from drumgame.chart.model import Chart, Cue
 from drumgame.chart.simplify import collapse_lanes
-from drumgame.chart.timing import beat_grid, chart_tempo_map, resolve_notes
+from drumgame.chart.timing import beat_grid, chart_tempo_map, resolve_notes, tempo_warnings
 from drumgame.config import Config
 from drumgame.game import art, chrome, menu_music, pads, pointer, theme, ui, voices
 from drumgame.game.audio import AudioEngine, build_program
@@ -179,6 +180,11 @@ class PlayScreen(Screen):
         self.bar_times = [t for t, is_bar in self.grid if is_bar]
         self.tempo_times = [tempo_map.tick_to_seconds(t.tick) for t in chart.tempos]
         self.tempo_bpms = [t.bpm for t in chart.tempos]
+        self.tempo_changes = (
+            tempo_warnings(self.tempo_times, self.tempo_bpms)
+            if features.enabled("tempo_warning")
+            else []
+        )
         self.section_times = [tempo_map.tick_to_seconds(s.tick) for s in chart.sections]
         self.cues = [
             (tempo_map.tick_to_seconds(c.tick), tempo_map.tick_to_seconds(c.at), c)
@@ -1142,7 +1148,12 @@ class PlayScreen(Screen):
         # The combo number would sit right under the pause and results overlays.
         combo = 0 if self.finished or self.paused else self.judge.stats.combo
         cue = None if self.finished or self.paused else self.cue_at(seen)
-        announce = None if cue is None else lambda: self._draw_cue(*cue, seen)
+        tempo = None if self.finished or self.paused or cue else self.tempo_ahead(seen)
+        announce = None
+        if cue is not None:
+            announce = partial(self._draw_cue, *cue, seen)
+        elif tempo is not None:
+            announce = partial(self._draw_tempo, *tempo)
         hw.draw(screen, seen, wall, self.judge.results, self.grid, combo, announce)
         if self.strip is not None:
             self.strip.draw(screen, seen)
@@ -1554,6 +1565,28 @@ class PlayScreen(Screen):
         left = max(1, ceil((at - now) / beat - 0.02 / beat))  # drops with each click
         ui.fancy(text, screen, str(left), ui.DISPLAY, (card.centerx, card.bottom - px(74)),
                  ui.GOLD_FILL, "center")  # fmt: skip
+
+    def tempo_ahead(self, now: float) -> tuple[int, float, float] | None:
+        """The tempo change to warn of at song time `now`, as (beats left, old
+        BPM, new BPM): shown for the last bar before it."""
+        for at, old, new in self.tempo_changes:
+            if now < at:
+                beats = ceil((at - now) * old / 60)
+                return (beats, old, new) if now >= 0 and beats <= COUNT_BEATS else None
+        return None
+
+    def _draw_tempo(self, beats: int, old: float, new: float) -> None:
+        """A card at the top of the lanes; the notes on their way pass over it."""
+        screen, text, px, hw = self.screen, self.text, self.px, self.highway
+        card = pygame.Rect(0, 0, hw.road.width - px(16), px(132))
+        card.midtop = (hw.road.centerx, hw.rect.top + px(56))
+        color = art.ORANGE if new > old else art.BLUE
+        art.plate(screen, card, text.scale, edge=color, lit=0.6)
+        word = "Faster" if new > old else "Slower"
+        chrome.label(screen, text, f"{word} in {beats}", (card.centerx, card.top + px(28)),
+                     anchor="center")  # fmt: skip
+        text.draw(screen, f"{new:.0f} BPM", ui.SCORE, (card.centerx, card.top + px(82)),
+                  art.GOLD, "center", display=True)  # fmt: skip
 
     def _draw_waiting(self, wall: float) -> None:
         """Stopped for a note: say so plainly, then count back in."""
