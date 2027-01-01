@@ -46,6 +46,7 @@ from drumgame.game.results_view import (
     draw_results,
     draw_stage_clear,
 )
+from drumgame.game.routines import Routine, routines
 from drumgame.game.screens.base import Screen
 from drumgame.game.sticking import STRIP_H, Badges, StickStrip
 from drumgame.game.stretch import stretch
@@ -97,6 +98,7 @@ PRACTICE_KEYS = frozenset(
         pygame.K_t,
         pygame.K_MINUS,
         pygame.K_EQUALS,
+        pygame.K_m,
     )
 )
 GRADE_COLORS = {"S": ui.JUDGE_COLORS[Judgement.PERFECT], "A": ui.OK, "B": ui.ACCENT,
@@ -217,6 +219,9 @@ class PlayScreen(Screen):
             False  # set once speed or a loop was in play; such a run sets no record
         )
         self.auto: set[str] = set()  # lanes the game plays for you
+        self.routine: Routine | None = None  # the practice mode moving the loop
+        self._routines: list[Routine] = []
+        self._own_auto: set[str] = set()  # what `auto` was before a mode took it
         if audio is not None:
             self._load_audio()
 
@@ -741,6 +746,8 @@ class PlayScreen(Screen):
             return True  # busy; the keys are ours, but ignored
         p = self.practice
         now = self.clock.now() if self.clock.running or self.clock.paused else 0.0
+        if key in (pygame.K_1, pygame.K_2, pygame.K_3, pygame.K_w, pygame.K_t, pygame.K_a):
+            self._leave_routine()
         if key == pygame.K_LEFTBRACKET:
             p.nudge_speed(-1, time.perf_counter())
         elif key == pygame.K_RIGHTBRACKET:
@@ -761,12 +768,71 @@ class PlayScreen(Screen):
             self._practise_weak_spot()
         elif key == pygame.K_a:
             self.open_auto()
+        elif key == pygame.K_m:
+            self.next_routine()
         elif key == pygame.K_t:
             p.trainer = None if p.trainer is not None else SpeedTrainer()
             self.notice = "" if p.trainer is None else "Speed trainer on: loop a section (1, 2)"
         else:
             p.clear_loop()
         return True
+
+    # -- practice: the modes that move the loop ------------------------------
+
+    def next_routine(self) -> None:
+        """M: the next practice mode, and after the last one none. With a loop
+        marked, the modes keep to it."""
+        if not features.enabled("practice_modes"):
+            return
+        if self.routine is None:
+            window = self.practice.window
+            within = None
+            if window is not None:
+                bar = self.practice.bar_index
+                within = (bar(window[0]), bar(window[1] - 1e-6))
+            self._routines = routines(
+                self.notes, self.bar_times, self.section_times, within
+            )  # fmt: skip
+            at = 0
+        else:
+            at = self._routines.index(self.routine) + 1
+        paused = self.paused
+        if at >= len(self._routines):
+            self._leave_routine()
+            self.practice.clear_loop()
+            self.notice = "Practice mode off"
+        else:
+            if self.routine is None:
+                self._own_auto = set(self.auto)
+            self.practice.trainer = None
+            self.routine = self._routines[at]
+            self.notice = f"{self.routine.title}. M for the next mode"
+        self._start_step()
+        if paused:
+            self.toggle_pause()  # still on the pause card, to choose and then go
+
+    def _start_step(self) -> None:
+        """Loop what the mode asks for now, played by whoever's turn it is."""
+        if self.routine is not None:
+            self.practice.set_loop_bars(*self.routine.span)
+            auto = set(self.layout.lanes) if self.routine.watching else set(self._own_auto)
+            self._set_auto(auto)
+        self.start()
+
+    def _leave_routine(self) -> None:
+        if self.routine is None:
+            return
+        self.routine = None
+        self._keep_run()
+        self._kept = True  # before `auto` changes what its letters would say
+        self._set_auto(set(self._own_auto))
+
+    def _set_auto(self, lanes: set[str]) -> None:
+        if lanes != self.auto:
+            self.auto = lanes
+            self.judge.auto = frozenset(lanes)
+            if self.audio is not None:
+                self._load_audio()
 
     def _spot_name(self, spot: tuple[int, int]) -> str:
         first, last = spot[0] + 1, spot[1] + 1
@@ -844,6 +910,11 @@ class PlayScreen(Screen):
         if self.practice.wrap_due(now):
             self.practice.passes += 1
             self._keep_run(complete=True)
+            if self.routine is not None:
+                s = self.judge.stats
+                self.routine.record(s.perfect + s.good >= s.total and s.stray == 0)
+                self._start_step()
+                return self.clock.now()
             faster = self._trainer_verdict()
             if faster is not None:
                 self._change_speed(faster)  # starts the loop again once it is ready
@@ -1479,6 +1550,8 @@ class PlayScreen(Screen):
             count = len(self.auto)
             played = f"auto-play: {count} drum{'s' if count > 1 else ''}"
             practice = f"{played}, {practice}" if practice else played
+        if self.routine is not None:
+            practice = f"{self.routine.describe()}    {practice}"
         if self.song_offset_ms:
             moved = f"Music {self.song_offset_ms:+d} ms"
             practice = f"{practice}, {moved}" if practice else moved
@@ -1738,7 +1811,9 @@ class PlayScreen(Screen):
         lines = (
             "Enter resume    Backspace restart    Esc quit",
             "[ ] speed    1 2 loop start and end    3 clear loop    T speed trainer    H wait mode"
-            "    A auto-play    - = music timing" + ("    W weak spot" if self._weak else ""),
+            "    A auto-play    - = music timing"
+            + ("    M practice modes" if features.enabled("practice_modes") else "")
+            + ("    W weak spot" if self._weak else ""),
         )
         width = self._overlay_w() - px(60)
         count = sum(len(chrome.hint_lines(text, line, width)) for line in lines)
