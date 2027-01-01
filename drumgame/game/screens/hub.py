@@ -345,7 +345,7 @@ class HubScreen(Screen):
         n = len(self.page.items)
         room = h - px(STATUS_H) - px(30) - top
         pitch = min(px(CARD_H + CARD_GAP), room // max(n, 1))
-        card_h = pitch - px(CARD_GAP)
+        card_h = pitch - min(px(CARD_GAP), pitch // 5)  # a long page closes up
         card_w = min(px(CARD_W), w // 2 - px(MARGIN))
         for i, item in enumerate(self.page.items):
             slide = self._slide(now, i, still)

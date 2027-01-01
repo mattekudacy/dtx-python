@@ -8,11 +8,11 @@ import itertools
 import queue
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 
-from drumgame import brand, features, replay, updates
+from drumgame import brand, features, progress, replay, updates
 from drumgame.chart.model import Chart
 from drumgame.config import Config, load_config
 from drumgame.game import pads
@@ -447,6 +447,7 @@ class Session:
             None if scores is None else History(path, matching),
             offsets.get(path) if path else 0,
             partial(offsets.set, path) if path else None,
+            progress.log_played if scores is None else None,
         )  # fmt: skip
         if weak:
             screen.set_weak_spots(weak)
@@ -895,6 +896,34 @@ def show_intro(session, songs, scores, choice, mode: str = "") -> bool:
     return go
 
 
+def chart_title(path: Path | None) -> str:
+    """The name of a chart in the progress list, even if its file has gone."""
+    if path is None:
+        return "Built-in demo"
+    try:
+        return load_chart(str(path), None).title or path.stem
+    except (OSError, ValueError, KeyError):
+        return f"{path.parent.name}/{path.name}"
+
+
+def run_progress(session: Session) -> None:
+    from drumgame.game.screens.progress import ProgressScreen
+
+    screen = ProgressScreen(session.surface, session.config, progress.load(), chart_title)
+    screen.sounds = session.sounds
+    screen.run()
+    if screen.quit_requested:
+        session.quit_requested = True
+
+
+def switched_on(page):
+    """`page` without the items whose feature is switched off."""
+    items = tuple(
+        i for i in page.items if i.action not in features.SHIPPED or features.enabled(i.action)
+    )
+    return replace(page, items=items)
+
+
 def show_title(session: Session, hub) -> bool:
     """The title screen, once, before the main menu `hub`. False if the window
     was closed on it."""
@@ -1054,7 +1083,7 @@ def menu(config: Config, args) -> int:
             if hub is None:
                 first = not hubs
                 hub = hubs[page.id] = HubScreen(
-                    session.surface, session.config, page, lambda: state["status"]
+                    session.surface, session.config, switched_on(page), lambda: state["status"]
                 )
                 hub.sounds = session.sounds
                 hub.new_version = lambda: newer.newer if session.config.check_updates else ""
@@ -1099,6 +1128,10 @@ def menu(config: Config, args) -> int:
 
                 session.play_chart(build("Timing test"), None)
                 session.caption(brand.TITLE)
+            elif item.action == "progress":
+                run_progress(session)
+                if session.quit_requested:
+                    break
             elif item.action == "today":
                 message = run_today(session, scores)
                 if session.quit_requested:

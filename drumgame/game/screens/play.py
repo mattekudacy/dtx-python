@@ -50,6 +50,7 @@ from drumgame.game.stretch import stretch
 from drumgame.game.video import VideoPlayer
 from drumgame.input.events import HitEvent
 from drumgame.input.keyboard_in import KeyboardInput
+from drumgame.progress import seconds_of
 from drumgame.replay import Ghost, Replay
 from drumgame.settings import OFFSET_RANGE
 from drumgame.song_offsets import LIMIT_MS
@@ -130,6 +131,7 @@ class PlayScreen(Screen):
         past: history.History | None = None,
         song_offset_ms: int = 0,
         save_song_offset: Callable[[int], None] | None = None,
+        log_time: Callable[[float], None] | None = None,
     ) -> None:
         """`audio` plays the click and `music` (decoded PCM, see
         `audio.load_music`); without it the game runs silent on the CPU clock.
@@ -221,6 +223,7 @@ class PlayScreen(Screen):
         self.replay = replay
         self.watching = watch and replay is not None
         self.past = past
+        self._log_time = log_time  # for a run with no history: how long was played
         self._kept = False  # this pass is in the history already
         self.picking: set[str] | None = None  # the auto-play card's choice, while it is up
         self._picked_at: dict[str, float] = {}
@@ -542,7 +545,12 @@ class PlayScreen(Screen):
         """Add this pass through the song to the history, once. One that was not
         `complete` was given up (reaching for Esc is not missing), so notes after the last hit
         are left out."""
-        if self.past is None or self._kept or self.watching:
+        if self._kept or self.watching:
+            return
+        if self.past is None:
+            if self._log_time is not None and self.recorded:
+                self._log_time(seconds_of(self.recorded, self.practice.speed))
+                self._kept = True
             return
         results, deltas = self.judge.results, self.judge.deltas
         played = [n.time for n, d in zip(self.judge.notes, deltas, strict=True) if d is not None]
