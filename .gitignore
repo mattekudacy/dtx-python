@@ -14,3 +14,6 @@ songs/
 .coverage
 coverage.xml
 htmlcov/
+
+# Local feature switches (see drumgame/features.py)
+.env

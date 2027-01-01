@@ -15,6 +15,16 @@ def _no_update_check(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _shipped_features(monkeypatch, tmp_path):
+    """A developer's own `.env` and switches do not reach the tests."""
+    from drumgame import features
+
+    monkeypatch.setattr(features, "ROOT", tmp_path / "no-checkout")
+    for name in features.SHIPPED:
+        monkeypatch.delenv(features.PREFIX + name.upper(), raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _key_hints_showing():
     """The hints are one switch for the whole program: put it back between tests."""
     from drumgame.game import chrome

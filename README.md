@@ -764,6 +764,19 @@ signatures and section names. DTX has no ghost notes or section names, and the g
 does not keep the difference between an open and a closed hi-hat, so every hi-hat
 note is written as closed.
 
+## Feature switches
+
+`drumgame/features.py` lists the features that can be turned off, and `SHIPPED`
+there is what a release does. Put unfinished work in as `False` until it is ready.
+
+In a source checkout you can override a switch with a `.env` file beside
+`pyproject.toml` (ignored by git), or with an environment variable, which wins:
+
+```bash
+echo DRUMGAME_TITLE_SCREEN=0 >> .env     # go straight to the main menu
+DRUMGAME_TITLE_SCREEN=1 uv run drumgame  # show it this once
+```
+
 ## Making a release
 
 1. Set `version` in `pyproject.toml` and merge it.

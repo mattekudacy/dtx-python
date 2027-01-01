@@ -11,7 +11,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from drumgame import brand, replay, updates
+from drumgame import brand, features, replay, updates
 from drumgame.chart.model import Chart
 from drumgame.config import Config, load_config
 from drumgame.game import pads
@@ -893,6 +893,8 @@ def show_intro(session, songs, scores, choice, mode: str = "") -> bool:
 def show_title(session: Session, hub) -> bool:
     """The title screen, once, before the main menu `hub`. False if the window
     was closed on it."""
+    if not features.enabled("title_screen"):
+        return True
     from drumgame.game.screens.title import TitleScreen
 
     number = version()
